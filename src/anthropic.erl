@@ -20,7 +20,8 @@ Opts:
     OS environment variable.
   `base_url` - API base URL, default `<<"https://api.anthropic.com">>`.
   `version` - `anthropic-version` header, default `<<"2023-06-01">>`.
-  `timeout` - request timeout in ms, default `60000`.
+  `connect_timeout` - connect timeout in ms, default `5000`.
+  `recv_timeout` - request timeout in ms, default `60000`.
   `max_retries` - retries for transient errors, default `2`.
 
 Returns `{ok, Client}` where `Client` is a map with atom keys, or
@@ -80,7 +81,8 @@ merge_defaults(ApiKey, Opts) ->
         api_key => ApiKey,
         base_url => <<"https://api.anthropic.com">>,
         version => <<"2023-06-01">>,
-        timeout => 60000,
+        connect_timeout => 5000,
+        recv_timeout => 60000,
         max_retries => 2
     },
     maps:merge(Defaults, Opts).
