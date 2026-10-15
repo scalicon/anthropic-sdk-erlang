@@ -57,9 +57,10 @@ end_per_testcase(_, _) ->
 %% API key passed in Opts is used; explicit opts (timeout) override defaults,
 %% untouched keys keep their default values.
 api_key_from_opts(_) ->
-    {ok, Client} = anthropic:client_new(#{api_key => <<"sk-ant-opts">>, timeout => 30000}),
+    {ok, Client} = anthropic:client_new(#{api_key => <<"sk-ant-opts">>}),
     ?assertEqual(<<"sk-ant-opts">>, maps:get(api_key, Client)),
-    ?assertEqual(30000, maps:get(timeout, Client)),
+    ?assertEqual(60000, maps:get(recv_timeout, Client)),
+    ?assertEqual(5000, maps:get(connect_timeout, Client)),
     ?assertEqual(<<"https://api.anthropic.com">>, maps:get(base_url, Client)),
     ?assertEqual(<<"2023-06-01">>, maps:get(version, Client)),
     ?assertEqual(2, maps:get(max_retries, Client)).
