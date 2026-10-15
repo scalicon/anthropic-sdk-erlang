@@ -15,13 +15,13 @@ Builds a client map holding the connection settings for the Anthropic API.
 `Opts` is merged over the defaults.
 
 Opts:
-  api_key - API key. If missing, falls back to the `ANTHROPIC_API_KEY`
+  `api_key` - API key. If missing, falls back to the `ANTHROPIC_API_KEY`
     application env of `anthropic-sdk-erlang`, then to the `ANTHROPIC_API_KEY`
     OS environment variable.
-  base_url - API base URL, default `<<"https://api.anthropic.com">>`.
-  version - `anthropic-version` header, default `<<"2023-06-01">>`.
-  timeout - request timeout in ms, default `60000`.
-  max_retries - retries for transient errors, default `2`.
+  `base_url` - API base URL, default `<<"https://api.anthropic.com">>`.
+  `version` - `anthropic-version` header, default `<<"2023-06-01">>`.
+  `timeout` - request timeout in ms, default `60000`.
+  `max_retries` - retries for transient errors, default `2`.
 
 Returns `{ok, Client}` where `Client` is a map with atom keys, or
 `{error, Reason}` when API key is integer, or no API key can be found.
@@ -49,7 +49,7 @@ Resolves the API key. The first match wins:
   3. `ANTHROPIC_API_KEY` OS environment variable (a string, converted to a
      binary).
 
-Returns `{error, Reason}` when the key is not found anywhere.
+Returns `{error, Reason}` when the key is not found anywhere or is retrieved as a non-empty binary.
 """.
 -spec get_api_key(Opts :: map()) -> {ok, binary()} | {error, binary()}.
 get_api_key(#{api_key := ApiKey}) when is_binary(ApiKey), ApiKey =/= <<>> ->
