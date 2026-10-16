@@ -6,7 +6,7 @@
 -module(anthropic_client_SUITE).
 
 -moduledoc """
-Common Test suite for `client:client_new/1`.
+Common Test suite for `client:new/1`.
 
 Groups:
   `client_successfully_created` - the client is built when the API key comes
@@ -66,7 +66,7 @@ api_key_from_opts(_) ->
 api_key_from_os_env(_) ->
     ?assertMatch({ok, #{api_key := <<"sk-ant-os-env">>}}, client:new(#{})).
 
-%% The key is not set anywhere: client_new/1 returns {error, _}.
+%% The key is not set anywhere: new/1 returns {error, _}.
 api_key_missing(_) ->
     ?assertMatch({error, _}, client:new(#{})).
 
