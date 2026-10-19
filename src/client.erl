@@ -11,24 +11,50 @@ Client configuration for the Anthropic API.
 
 -export([new/1]).
 
+-export_type([opts/0, client/0]).
+
+-doc "Options accepted by `new/1`. Every key is optional.".
+-type opts() :: #{
+    api_key => string(),
+    base_url => string(),
+    version => string(),
+    connect_timeout => timeout(),
+    recv_timeout => timeout(),
+    max_retries => non_neg_integer(),
+    beta => [string()]
+}.
+
+-doc "Client configuration returned by `new/1`. Every key is always present.".
+-type client() :: #{
+    api_key := string(),
+    base_url := string(),
+    version := string(),
+    connect_timeout := timeout(),
+    recv_timeout := timeout(),
+    max_retries := non_neg_integer(),
+    beta := [string()]
+}.
+
 -doc """
 Builds a client map holding the connection settings for the Anthropic API.
 
 `Opts` is merged over the defaults.
 
 Opts:
-  `api_key` - API key. If missing, falls back to the `ANTHROPIC_API_KEY`
+  `api_key` - API key, a string. If missing, falls back to the `ANTHROPIC_API_KEY`
     OS environment variable.
-  `base_url` - API base URL, default `<<"https://api.anthropic.com">>`.
-  `version` - `anthropic-version` header, default `<<"2023-06-01">>`.
+  `base_url` - API base URL, default `"https://api.anthropic.com"`.
+  `version` - `anthropic-version` header, default `"2023-06-01"`.
   `connect_timeout` - connect timeout in ms, default `5000`.
   `recv_timeout` - request timeout in ms, default `60000`.
   `max_retries` - retries for transient errors, default `2`.
+  `beta` - list of beta feature flags sent as the `anthropic-beta` header,
+    default `[]`.
 
 Returns `{ok, Client}` where `Client` is a map with atom keys, or
-`{error, Reason}` when API key is integer, or no API key can be found.
+`{error, Reason}` when `api_key` is not a non-empty string, or no API key can be found.
 """.
--spec new(Opts :: map()) -> {ok, map()} | {error, binary()}.
+-spec new(Opts :: opts()) -> {ok, client()} | {error, binary()}.
 new(Opts) ->
     case get_api_key(Opts) of
         {ok, ApiKey} ->
@@ -44,23 +70,23 @@ new(Opts) ->
 -doc """
 Resolves the API key. The first match wins:
 
-  1. `api_key` in `Opts`. If present it must be a non-empty binary, otherwise
+  1. `api_key` in `Opts`. If present it must be a non-empty string, otherwise
      `{error, _}` is returned (no fallback to the sources below).
-  2. `ANTHROPIC_API_KEY` OS environment variable (a string, converted to a
-     binary).
+  2. `ANTHROPIC_API_KEY` OS environment variable (a string).
 
-Returns `{error, Reason}` when the key is not found anywhere or is retrieved as a non-empty binary.
+Returns `{error, Reason}` when the key is not found anywhere or `api_key` in
+`Opts` is not a non-empty string.
 """.
--spec get_api_key(Opts :: map()) -> {ok, binary()} | {error, binary()}.
-get_api_key(#{api_key := ApiKey}) when is_binary(ApiKey), ApiKey =/= <<>> ->
+-spec get_api_key(Opts :: opts()) -> {ok, string()} | {error, binary()}.
+get_api_key(#{api_key := ApiKey}) when is_list(ApiKey), ApiKey =/= [] ->
     {ok, ApiKey};
 get_api_key(#{api_key := _}) ->
-    {error, <<"api_key must be a non-empty binary">>};
+    {error, <<"api_key must be a non-empty string">>};
 get_api_key(_) ->
     %%TODO  get from application env
     case os:getenv("ANTHROPIC_API_KEY") of
         [_ | _] = ApiKey ->
-            {ok, list_to_binary(ApiKey)};
+            {ok, ApiKey};
         _ ->
             {error, <<"ANTHROPIC_API_KEY is not set in config, app env, or environment">>}
     end.
@@ -70,14 +96,15 @@ Builds the client map: the default settings with the resolved `ApiKey`,
 overridden by every key in `Opts`. Keys in `Opts` that are not defaults are
 kept as is.
 """.
--spec merge_defaults(ApiKey :: binary(), Opts :: map()) -> map().
+-spec merge_defaults(ApiKey :: string(), Opts :: opts()) -> client().
 merge_defaults(ApiKey, Opts) ->
     Defaults = #{
         api_key => ApiKey,
-        base_url => <<"https://api.anthropic.com">>,
-        version => <<"2023-06-01">>,
+        base_url => "https://api.anthropic.com",
+        version => "2023-06-01",
         connect_timeout => 5000,
         recv_timeout => 60000,
-        max_retries => 2
+        max_retries => 2,
+        beta => []
     },
     maps:merge(Defaults, Opts).
