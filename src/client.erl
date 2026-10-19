@@ -21,7 +21,9 @@ Client configuration for the Anthropic API.
     connect_timeout => timeout(),
     recv_timeout => timeout(),
     max_retries => non_neg_integer(),
-    beta => [string()]
+    beta => [string()],
+    anthropic_user_profile_id => string(),
+    anthropic_workspace_id => string()
 }.
 
 -doc "Client configuration returned by `new/1`. Every key is always present.".
@@ -32,7 +34,9 @@ Client configuration for the Anthropic API.
     connect_timeout := timeout(),
     recv_timeout := timeout(),
     max_retries := non_neg_integer(),
-    beta := [string()]
+    beta := [string()],
+    anthropic_user_profile_id := string(),
+    anthropic_workspace_id := string()
 }.
 
 -doc """
@@ -50,6 +54,10 @@ Opts:
   `max_retries` - retries for transient errors, default `2`.
   `beta` - list of beta feature flags sent as the `anthropic-beta` header,
     default `[]`.
+  `anthropic_user_profile_id` - the user profile ID to attribute this request to.
+    Use when acting on behalf of a party other than your organization.
+    Requires the user-profiles beta header.
+  `anthropic_workspace_id` - header to select the Workspace for this request.
 
 Returns `{ok, Client}` where `Client` is a map with atom keys, or
 `{error, Reason}` when `api_key` is not a non-empty string, or no API key can be found.
@@ -105,6 +113,8 @@ merge_defaults(ApiKey, Opts) ->
         connect_timeout => 5000,
         recv_timeout => 60000,
         max_retries => 2,
-        beta => []
+        beta => [],
+        anthropic_user_profile_id = "",
+        anthropic_workspace_id = ""
     },
     maps:merge(Defaults, Opts).
