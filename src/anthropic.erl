@@ -17,12 +17,14 @@ Creates a message: sends `POST /v1/messages` and returns the decoded response.
 by the API, everything else (`system`, `tools`, `thinking`, ...) is optional.
 
 Returns `{ok, Response}`, where `Response` is the JSON body decoded into a map
-with binary keys.
+with binary keys. A non-2xx answer gives
+`{error, {http_error, #{status, request_id, body}}}`; a failed connection gives
+`{error, Reason}` from `httpc`.
 """.
 -spec message(
     Client :: client:client(),
     Params :: #{atom() | binary() | integer() => json:encode_value()}
-) -> {ok, #{binary() => json:decode_value()}}.
+) -> {ok, #{binary() => json:decode_value()}} | {error, term()}.
 message(Client, Params) ->
     {Request, Opts} = build_request(Client, Params),
     anthropic_http_client:request(post, Request, Opts).
