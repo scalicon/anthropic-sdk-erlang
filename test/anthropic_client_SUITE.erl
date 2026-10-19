@@ -53,18 +53,19 @@ end_per_testcase(_, _) ->
 %% API key passed in Opts is used; explicit opts (timeout) override defaults,
 %% untouched keys keep their default values.
 api_key_from_opts(_) ->
-    {ok, Client} = client:new(#{api_key => <<"sk-ant-opts">>}),
-    ?assertEqual(<<"sk-ant-opts">>, maps:get(api_key, Client)),
+    {ok, Client} = client:new(#{api_key => "sk-ant-opts"}),
+    ?assertEqual("sk-ant-opts", maps:get(api_key, Client)),
     ?assertEqual(60000, maps:get(recv_timeout, Client)),
     ?assertEqual(5000, maps:get(connect_timeout, Client)),
-    ?assertEqual(<<"https://api.anthropic.com">>, maps:get(base_url, Client)),
-    ?assertEqual(<<"2023-06-01">>, maps:get(version, Client)),
+    ?assertEqual("https://api.anthropic.com", maps:get(base_url, Client)),
+    ?assertEqual("2023-06-01", maps:get(version, Client)),
+    ?assertEqual([], maps:get(beta, Client)),
     ?assertEqual(2, maps:get(max_retries, Client)).
 
 %% No api_key in Opts or app env: the key is taken from the OS environment
 %% (set in init_per_testcase via os:putenv/2) and converted to a binary.
 api_key_from_os_env(_) ->
-    ?assertMatch({ok, #{api_key := <<"sk-ant-os-env">>}}, client:new(#{})).
+    ?assertMatch({ok, #{api_key := "sk-ant-os-env"}}, client:new(#{})).
 
 %% The key is not set anywhere: new/1 returns {error, _}.
 api_key_missing(_) ->
