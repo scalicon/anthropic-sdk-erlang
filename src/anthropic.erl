@@ -39,7 +39,7 @@ Params of `message/2`. Fields `model`, `max_tokens` and `messages` are required.
 Creates a message: sends `POST /v1/messages` and returns the decoded response.
 
 `Client` is a map from `client:new/1`; it must contain the keys `api_key`,
-`base_url`, `version`, `beta`, `recv_timeout` and `connect_timeout`.
+`base_url`, `version`, `recv_timeout` and `connect_timeout`.
 
 `Params` is the request body: `model`, `max_tokens` and `messages` are required
 by the API, everything else (`system`, `tools`, `thinking`, ...) is optional.
