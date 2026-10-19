@@ -90,11 +90,20 @@ build_request(#{
     version := Version,
     recv_timeout := Timeout,
     connect_timeout := ConnTimeout
-}, Body) ->
-    DecodedBody = json:encode(Body),
-    Headers = [
-        {"anthropic-version", Version},
-        {"x-api-key", ApiKey}
-    ],
+} = Client, Body) ->
+    Headers = [{"anthropic-version", Version}, {"x-api-key", ApiKey} | optional_headers(Client)],
     Url = BaseUrl ++ "/v1/messages",
-    {{Url, Headers, "application/json", DecodedBody}, [{timeout, Timeout}, {connect_timeout, ConnTimeout}]}.
+    {{Url, Headers, "application/json", json:encode(Body)}, [{timeout, Timeout}, {connect_timeout, ConnTimeout}]}.
+
+-doc "Headers set from client keys; a key that is missing or `\"\"` adds no header.".
+-spec optional_headers(Client :: client:client()) -> [{string(), string()}].
+optional_headers(Client) ->
+    [
+        {Header, Value}
+     || {Key, Header} <- [
+            {anthropic_user_profile_id, "anthropic-user-profile-id"},
+            {anthropic_workspace_id, "anthropic-workspace-id"}
+        ],
+        Value <- [maps:get(Key, Client, "")],
+        Value =/= ""
+    ].
