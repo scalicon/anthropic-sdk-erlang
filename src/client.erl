@@ -114,7 +114,7 @@ merge_defaults(ApiKey, Opts) ->
         recv_timeout => 60000,
         max_retries => 2,
         beta => [],
-        anthropic_user_profile_id = "",
-        anthropic_workspace_id = ""
+        anthropic_user_profile_id => "",
+        anthropic_workspace_id => ""
     },
     maps:merge(Defaults, Opts).

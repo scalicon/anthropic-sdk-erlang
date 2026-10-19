@@ -60,7 +60,9 @@ api_key_from_opts(_) ->
     ?assertEqual("https://api.anthropic.com", maps:get(base_url, Client)),
     ?assertEqual("2023-06-01", maps:get(version, Client)),
     ?assertEqual([], maps:get(beta, Client)),
-    ?assertEqual(2, maps:get(max_retries, Client)).
+    ?assertEqual(2, maps:get(max_retries, Client)),
+    ?assertEqual("", maps:get(anthropic_user_profile_id, Client)),
+    ?assertEqual("", maps:get(anthropic_workspace_id, Client)).
 
 %% No api_key in Opts or app env: the key is taken from the OS environment
 %% (set in init_per_testcase via os:putenv/2) and converted to a binary.
