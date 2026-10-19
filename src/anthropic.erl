@@ -7,6 +7,34 @@
 
 -export([message/2]).
 
+-doc "One input message.".
+-type message_param() :: #{
+    role := binary(),
+    content := binary() | [map()]
+}.
+
+-doc """
+Params of `message/2`. Fields `model`, `max_tokens` and `messages` are required.
+""".
+-type message_params() :: #{
+    model := binary(),
+    max_tokens := pos_integer(),
+    messages := [message_param()],
+    cache_control => map() | null,
+    container => map() | binary() | null,
+    diagnostics => map() | null,
+    inference_geo => binary() | null,
+    metadata => map(),
+    output_config => map(),
+    service_tier => binary(),
+    speed => binary() | null,
+    stop_sequences => [binary()],
+    system => binary() | [map()],
+    thinking => map(),
+    tool_choice => map(),
+    tools => [map()]
+}.
+
 -doc """
 Creates a message: sends `POST /v1/messages` and returns the decoded response.
 
@@ -23,7 +51,7 @@ with binary keys. A non-2xx answer gives
 """.
 -spec message(
     Client :: client:client(),
-    Params :: #{atom() | binary() | integer() => json:encode_value()}
+    Params :: message_params()
 ) -> {ok, #{binary() => json:decode_value()}} | {error, term()}.
 message(Client, Params) ->
     {Request, Opts} = build_request(Client, Params),
