@@ -47,15 +47,17 @@ by the API, everything else (`system`, `tools`, `thinking`, ...) is optional.
 Returns `{ok, Response}`, where `Response` is the JSON body decoded into a map
 with binary keys. A non-2xx answer gives
 `{error, {http_error, #{status, request_id, body}}}`; a failed connection gives
-`{error, Reason}` from `httpc`.
+`{error, Reason}` from `httpc`; missed required paramters gives {error, Reason}.
 """.
 -spec message(
     Client :: client:client(),
     Params :: message_params()
 ) -> {ok, #{binary() => json:decode_value()}} | {error, term()}.
-message(Client, Params) ->
+message(Client, #{model := _, max_tokens := _, messages := _} = Params) ->
     {Request, Opts} = build_request(Client, Params),
-    anthropic_http_client:request(post, Request, Opts).
+    anthropic_http_client:request(post, Request, Opts);
+message(_, _) ->
+    {error, <<"Missed required fields for message API. Please provide model, max_tokens, messages.">>}.
 
 %% ===================
 %% Internal functions
