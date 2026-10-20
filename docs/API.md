@@ -73,3 +73,167 @@ Override defaults:
     max_retries => 5
 }).
 ```
+
+## `anthropic:message/2`
+
+```erlang
+-spec message(Client :: client:client(), Params :: anthropic:message_params()) ->
+    {ok, #{binary() => json:decode_value()}} | {error, term()}.
+```
+
+Creates a message. It sends `POST /v1/messages` with `Params` as the JSON body
+and returns the generated message. The model receives a list of input messages
+and generates the next message in the conversation, so the call works for a
+single question and for a stateless multi-turn conversation.
+
+`Client` is the map returned by `client:new/1`. The client supplies the API key,
+the URL, the API version and the timeouts. `Params` holds only the request body.
+
+```erlang
+{ok, Client} = client:new(#{}),
+{ok, Message} = anthropic:message(Client, #{
+    model => <<"claude-haiku-4-5-20251001">>,
+    max_tokens => 1024,
+    messages => [#{role => <<"user">>, content => <<"What is 2+2?">>}]
+}).
+```
+
+### Params
+
+`Params` is a map with atom keys. Text values are binaries.
+
+| Key | Type | Required | Description |
+|-----|------|----------|-------------|
+| `model` | `binary()` | yes | The model that completes the prompt, for example `<<"claude-haiku-4-5-20251001">>`. |
+| `max_tokens` | `pos_integer()` | yes | Maximum number of tokens to generate. The model may stop before it reaches this number. Each model has its own maximum. |
+| `messages` | `[message_param()]` | yes | Input messages, see [Messages](#messages). |
+| `system` | `binary()` \| `[map()]` | no | System prompt: context and instructions for the model, such as a goal or a role. A list holds text blocks. There is no `system` role in `messages`. |
+| `stop_sequences` | `[binary()]` | no | Custom strings that make the model stop. When one is generated, `stop_reason` is `<<"stop_sequence">>` and `stop_sequence` holds the match. |
+| `tools` | `[map()]` | no | Definitions of tools the model may use. Each client tool has `name`, `description` and `input_schema` (a JSON schema). The model answers with `tool_use` blocks. |
+| `tool_choice` | `map()` | no | How the model uses the tools: a specific tool, any tool, decide by itself, or no tools. |
+| `thinking` | `map()` | no | Extended thinking configuration. When enabled, the response has `thinking` blocks before the answer. Needs a budget of at least 1024 tokens, which counts towards `max_tokens`. |
+| `metadata` | `map()` | no | Metadata about the request, for example `#{user_id => <<"...">>}`. |
+| `service_tier` | `binary()` | no | `<<"auto">>` uses priority capacity when it is available. `<<"standard_only">>` uses standard capacity. |
+| `speed` | `binary()` \| `null` | no | Inference speed mode: `<<"standard">>` or `<<"fast">>`. |
+| `cache_control` | `map()` \| `null` | no | Top-level cache control. Puts a `cache_control` marker on the last cacheable block of the request, for example `#{type => <<"ephemeral">>}`. |
+| `container` | `map()` \| `binary()` \| `null` | no | Container identifier to reuse across requests. |
+| `diagnostics` | `map()` \| `null` | no | Request diagnostics. With `previous_message_id` the response explains a prompt-cache divergence from that earlier request in `diagnostics`. |
+| `inference_geo` | `binary()` \| `null` | no | Geographic region for inference. When it is not set, the default of the workspace is used. |
+| `output_config` | `map()` | no | Output configuration, such as the output format. |
+
+Keys that are not listed are sent in the body unchanged. Nested values
+(`thinking`, `tools`, `metadata`, ...) are maps with atom or binary keys and follow
+the [Messages API reference](https://platform.claude.com/docs/en/api/messages/create).
+
+#### Messages
+
+Each element of `messages` is `#{role := binary(), content := binary() | [map()]}`.
+
+- `role` is `<<"user">>` or `<<"assistant">>`. The model works on alternating
+  `user` and `assistant` turns. Consecutive turns with the same role are merged
+  into one.
+- `content` is a binary or a list of content blocks, each with a `type`. A binary
+  is shorthand for one block `#{type => <<"text">>, text => Binary}`, so these two
+  messages are equivalent:
+
+```erlang
+#{role => <<"user">>, content => <<"Hello, Claude">>}
+#{role => <<"user">>, content => [#{type => <<"text">>, text => <<"Hello, Claude">>}]}
+```
+
+- When the last message has the `assistant` role, the response continues
+  directly from its content. This constrains the start of the answer.
+
+A conversation with several turns:
+
+```erlang
+messages => [
+    #{role => <<"user">>, content => <<"Hello there.">>},
+    #{role => <<"assistant">>, content => <<"Hi, I'm Claude. How can I help you?">>},
+    #{role => <<"user">>, content => <<"Can you explain LLMs in plain English?">>}
+]
+```
+
+### Request
+
+`message/2` sends:
+
+| Part | Value |
+|------|-------|
+| URL | `base_url` of the client + `/v1/messages` |
+| `content-type` | `application/json` |
+| `x-api-key` | `api_key` of the client |
+| `anthropic-version` | `version` of the client |
+| `anthropic-user-profile-id` | `anthropic_user_profile_id` of the client, only when it is not `""` |
+| `anthropic-workspace-id` | `anthropic_workspace_id` of the client, only when it is not `""` |
+| body | `Params` encoded as JSON |
+
+`connect_timeout` and `recv_timeout` of the client are the connect timeout and
+the response timeout of the request.
+
+### Return values
+
+| Result | When |
+|--------|------|
+| `{ok, Message}` | The API answered with a 2xx status. `Message` is the JSON body decoded into a map with binary keys, see [Response](#response). |
+| `{error, {http_error, Error}}` | The API answered with any other status. See [HTTP errors](#http-errors). |
+| `{error, Reason}` | The request did not get an answer, for example a refused connection or a timeout. `Reason` is the error from `httpc`. |
+| `{error, <<"Missed required fields for message API. Please provide model, max_tokens, messages.">>}` | `Params` has no `model`, `max_tokens` or `messages` key. No request is sent. |
+
+`anthropic:message/2` returns these results and does not raise for them.
+
+### Response
+
+`Message` is a map with binary keys.
+
+Example of a decoded response:
+
+```erlang
+#{<<"id">> => <<"msg_011Cg7Y2g7E7nBAqVAqpNQau">>,
+  <<"type">> => <<"message">>,
+  <<"role">> => <<"assistant">>,
+  <<"model">> => <<"claude-haiku-4-5-20251001">>,
+  <<"content">> => [#{<<"type">> => <<"text">>, <<"text">> => <<"2 + 2 = 4">>}],
+  <<"stop_reason">> => <<"end_turn">>,
+  <<"stop_sequence">> => null,
+  <<"stop_details">> => null,
+  <<"container">> => null,
+  <<"diagnostics">> => null,
+  <<"usage">> => #{<<"input_tokens">> => 13,
+                   <<"output_tokens">> => 13,
+                   <<"cache_creation_input_tokens">> => 0,
+                   <<"cache_read_input_tokens">> => 0,
+                   <<"cache_creation">> => #{<<"ephemeral_5m_input_tokens">> => 0,
+                                             <<"ephemeral_1h_input_tokens">> => 0},
+                   <<"service_tier">> => <<"standard">>,
+                   <<"inference_geo">> => <<"not_available">>,
+                   <<"speed">> => <<"standard">>}}
+```
+
+The text of the answer is in the first text block:
+
+```erlang
+[#{<<"text">> := Text} | _] = maps:get(<<"content">>, Message).
+```
+
+### HTTP errors
+
+`Error` is a map:
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `status` | `integer()` | HTTP status code, for example `400`, `401`, `429`, `529`. |
+| `request_id` | `string()` \| `undefined` | Value of the `request-id` response header. Quote it when you report a problem to Anthropic. |
+| `body` | `json:decode_value()` \| `binary()` | The response body decoded from JSON. A body that is not JSON is returned as a binary. |
+
+For an error returned by the API, `body` looks like this:
+
+```erlang
+{error, {http_error, #{
+    status => 401,
+    request_id => "req_011CgDb556GVvArpMegdsJ5N",
+    body => #{<<"type">> => <<"error">>,
+              <<"error">> => #{<<"type">> => <<"authentication_error">>,
+                               <<"message">> => <<"invalid x-api-key">>},
+              <<"request_id">> => <<"req_011CgDb556GVvArpMegdsJ5N">>}}}}
+```
