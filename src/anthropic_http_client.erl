@@ -15,7 +15,7 @@ Sends an HTTP request with no `httpc` HTTP options.
 Same as `request(Method, Request, [])`, see `request/3`.
 """.
 -spec request(
-    Method :: get | post,
+    Method :: post,
     {
         Url :: string(),
         Headers :: [{string(), string()}],
@@ -39,7 +39,7 @@ decoded into a map with binary keys. Any other status gives
 `{error, {http_error, #{status, request_id, body}}}`, see `process_response/1`.
 """.
 -spec request(
-    Method :: get | post,
+    Method :: post,
     {
         Url :: string(),
         Headers :: [{string(), string()}],
