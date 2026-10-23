@@ -55,7 +55,7 @@ The first match wins:
 | Result | When |
 |--------|------|
 | `{ok, Client}` | A key was found. `Client` is a map with atom keys. |
-| `{error, <<"api_key must be a non-empty string">>}` | `api_key` is in `Opts` but is not a non-empty string, for example `1`, `<<"sk-ant-...">>` or `""`. |
+| `{error, <<"api_key must be a non-empty string">>}` | `api_key` is in `Opts` but is not a non-empty string, for example `"sk-ant-..."`. |
 | `{error, <<"ANTHROPIC_API_KEY is not set in config, app env, or environment">>}` | `Opts` has no `api_key` and the `ANTHROPIC_API_KEY` environment variable is not set. |
 
 `client:new/1` does not raise for a missing or invalid key. It returns
