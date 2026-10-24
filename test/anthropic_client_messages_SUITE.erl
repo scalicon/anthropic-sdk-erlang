@@ -3,10 +3,10 @@
 %%
 %% Licensed under the MIT License. See LICENSE in the project root.
 
--module(anthropic_message_SUITE).
+-module(anthropic_client_messages_SUITE).
 
 -moduledoc """
-Common Test suite for `anthropic:message/2`.
+Common Test suite for `anthropic_client_messages:create/2`.
 
 The requests go to a local `anthropic_http_server` that answers with a canned
 HTTP response, so the tests check how the SDK handles each kind of answer.
@@ -38,7 +38,7 @@ end_per_suite(_) -> ok.
 
 init_per_testcase(Case, Config) ->
     {ok, Server, Port} = anthropic_http_server:start(gen_tcp, [], [response(Case)]),
-    {ok, Client} = client:new(#{
+    {ok, Client} = anthropic_client:new(#{
         api_key => "sk-ant-test",
         base_url => "http://127.0.0.1:" ++ integer_to_list(Port)
     }),
@@ -59,27 +59,27 @@ success(Config) ->
         <<"role">> := <<"assistant">>,
         <<"content">> := [#{<<"type">> := <<"text">>, <<"text">> := <<"2 + 2 = 4">>}],
         <<"stop_reason">> := <<"end_turn">>
-    }} = anthropic:message(client(Config), params()).
+    }} = anthropic_client_messages:create(client(Config), params()).
 
 http_error_json(Config) ->
     {error, {http_error, #{
         status := 401,
         request_id := "req_011Cg7Y2euYt81wRFoQuwggU",
         body := #{<<"error">> := #{<<"type">> := <<"authentication_error">>}}
-    }}} = anthropic:message(client(Config), params()).
+    }}} = anthropic_client_messages:create(client(Config), params()).
 
 http_error_not_json(Config) ->
     {error, {http_error, #{status := 500, body := <<"upstream down">>}}} =
-        anthropic:message(client(Config), params()).
+        anthropic_client_messages:create(client(Config), params()).
 
 missing_fields(Config) ->
-    [{error, _} = anthropic:message(client(Config), maps:remove(Field, params()))
+    [{error, _} = anthropic_client_messages:create(client(Config), maps:remove(Field, params()))
      || Field <- [model, max_tokens, messages]],
     ok.
 
 server_unreachable(Config) ->
     anthropic_http_server:stop(proplists:get_value(server, Config)),
-    {error, _} = anthropic:message(client(Config), params()).
+    {error, _} = anthropic_client_messages:create(client(Config), params()).
 
 %% ===================
 %% Helpers

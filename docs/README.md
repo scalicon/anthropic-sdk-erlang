@@ -7,12 +7,15 @@ applications. Its client configuration follows the official
 
 ## Usage
 
+`anthropic_client_messages:create/2` is the equivalent of `client.messages.create`
+in the [Python SDK](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#usage).
+
 ```erlang
 %% The key is read from the ANTHROPIC_API_KEY environment variable
 %% when `api_key` is not given.
-{ok, Client} = client:new(#{api_key => "sk-ant-..."}),
+{ok, Client} = anthropic_client:new(#{api_key => "sk-ant-..."}),
 
-{ok, Message} = anthropic:message(Client, #{
+{ok, Message} = anthropic_client_messages:create(Client, #{
     model => <<"claude-haiku-4-5-20251001">>,
     max_tokens => 1024,
     messages => [#{role => <<"user">>, content => <<"What is 2+2?">>}]
