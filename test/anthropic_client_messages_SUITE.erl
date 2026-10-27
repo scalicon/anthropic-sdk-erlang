@@ -52,7 +52,7 @@ init_per_testcase(Case, Config) ->
 end_per_testcase(server_unreachable, _) ->
     ok;
 end_per_testcase(_, Config) ->
-    anthropic_http_server:stop(proplists:get_value(server, Config)).
+    anthropic_https_server:stop(proplists:get_value(server, Config)).
 
 %% ===================
 %% Cases
@@ -83,7 +83,7 @@ missing_fields(Config) ->
     ok.
 
 server_unreachable(Config) ->
-    anthropic_http_server:stop(proplists:get_value(server, Config)),
+    anthropic_https_server:stop(proplists:get_value(server, Config)),
     {error, _} = anthropic_client_messages:create(client(Config), params()).
 
 %% ===================
@@ -92,8 +92,8 @@ server_unreachable(Config) ->
 
 client(Config) -> proplists:get_value(client, Config).
 
-%% The certificate and its key are those of `anthropic_https_SUITE`, whose
-%% data dir sits next to the compiled suites, as the data dir of this one does.
+%% The certificates are those of `anthropic_https_SUITE`, whose data dir is
+%% kept next to the compiled suites and shared by every suite that needs TLS.
 certs_dir(_) ->
     filename:join(filename:dirname(code:which(?MODULE)), "anthropic_https_SUITE_data").
 
