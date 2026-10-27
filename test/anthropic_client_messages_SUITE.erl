@@ -8,8 +8,11 @@
 -moduledoc """
 Common Test suite for `anthropic_client_messages:create/2`.
 
-The requests go to a local `anthropic_http_server` that answers with a canned
+The requests go to a local `anthropic_https_server` that answers with a canned
 HTTP response, so the tests check how the SDK handles each kind of answer.
+The server is TLS, with the certificate of `anthropic_https_SUITE`, and the
+client is given it as its `cacertfile`, so every case also goes through the
+verified connection a real request uses.
 
 Cases:
   `success` - a 200 answer is decoded into a map.
@@ -37,10 +40,12 @@ init_per_suite(Config) ->
 end_per_suite(_) -> ok.
 
 init_per_testcase(Case, Config) ->
-    {ok, Server, Port} = anthropic_http_server:start(gen_tcp, [], [response(Case)]),
+    CertsDir = certs_dir(Config),
+    {ok, Server, Port} = anthropic_https_server:start(CertsDir, [response(Case)]),
     {ok, Client} = anthropic_client:new(#{
         api_key => "sk-ant-test",
-        base_url => "http://127.0.0.1:" ++ integer_to_list(Port)
+        base_url => "https://localhost:" ++ integer_to_list(Port),
+        cacertfile => filename:join(CertsDir, "ca.pem")
     }),
     [{server, Server}, {client, Client} | Config].
 
@@ -86,6 +91,11 @@ server_unreachable(Config) ->
 %% ===================
 
 client(Config) -> proplists:get_value(client, Config).
+
+%% The certificate and its key are those of `anthropic_https_SUITE`, whose
+%% data dir sits next to the compiled suites, as the data dir of this one does.
+certs_dir(_) ->
+    filename:join(filename:dirname(code:which(?MODULE)), "anthropic_https_SUITE_data").
 
 params() ->
     #{
