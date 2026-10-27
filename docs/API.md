@@ -23,7 +23,8 @@ not listed below are kept in the result unchanged.
        max_retries => 2,
        beta => [],
        anthropic_user_profile_id => "",
-       anthropic_workspace_id => ""}}
+       anthropic_workspace_id => "",
+       cacertfile => undefined}}
 ```
 
 ### Options
@@ -39,6 +40,7 @@ not listed below are kept in the result unchanged.
 | `beta` | `[string()]`                      | `[]` | List of beta feature flags. |
 | `anthropic_user_profile_id` | `string()`                        | `""` | User profile ID to attribute the requests to. Use it when acting on behalf of a party other than your organization. `anthropic_client_messages:create/2` sends it as the `anthropic-user-profile-id` header. An empty string sends no header. |
 | `anthropic_workspace_id` | `string()`                        | `""` | Workspace ID to select the Workspace for the requests, for example `"wrkspc_..."`. `anthropic_client_messages:create/2` sends it as the `anthropic-workspace-id` header. An empty string sends no header. |
+| `cacertfile` | `file:filename()` or `undefined` | `undefined` | Path to a PEM file with the CA certificates the API server is verified against. See [Server certificate verification](#server-certificate-verification). |
 
 `api_key` is checked by `anthropic_client:new/1`. The other options are used as given.
 
@@ -49,6 +51,40 @@ The first match wins:
 1. `api_key` in `Opts`. It must be a non-empty string, otherwise
    `{error, _}` is returned and the environment is not consulted.
 2. The `ANTHROPIC_API_KEY` environment variable.
+
+### Server certificate verification
+
+`cacertfile` sets the trusted store for `https` requests. It is `undefined` by
+default, and then no `ssl` option is passed to `httpc`, which leaves the
+defaults of the OTP release in place:
+
+| OTP | Default behaviour without `cacertfile` |
+|-----|----------------------------------------|
+| 26 and later | The server certificate is verified against the trust store of the operating system, and the hostname is checked. This is the default of `httpc`, which is `httpc:ssl_verify_host_options(true)`. |
+| 25 and earlier | `{verify, verify_none}`. The connection is encrypted, but **any** certificate is accepted, so the API key can be read by anyone able to intercept the connection. Pass `cacertfile` on these releases. |
+
+With `cacertfile` set, every request is made with:
+
+```erlang
+{ssl, [{verify, verify_peer},
+       {cacertfile, CaCertFile},
+       {customize_hostname_check,
+        [{match_fun, public_key:pkix_verify_hostname_match_fun(https)}]}]}
+```
+
+Use it for a private CA, a corporate TLS proxy, or to verify the server on
+OTP 25 and earlier. Only the certificates in that file are trusted, the store
+of the operating system is then not consulted.
+
+No client certificate is ever sent: the SDK sets neither `certfile` nor `cert`,
+so it does not support mTLS.
+
+```erlang
+{ok, Client} = anthropic_client:new(#{
+    api_key => "sk-ant-...",
+    cacertfile => "/etc/ssl/certs/corporate-ca.pem"
+}).
+```
 
 ### Return values
 
@@ -188,7 +224,9 @@ messages => [
 | body | `Params` encoded as JSON |
 
 `connect_timeout` and `recv_timeout` of the client are the connect timeout and
-the response timeout of the request.
+the response timeout of the request. `cacertfile` of the client, when it is not
+`undefined`, adds the `ssl` option that verifies the server, see
+[Server certificate verification](#server-certificate-verification).
 
 ### Return values
 

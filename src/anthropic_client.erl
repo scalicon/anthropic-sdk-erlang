@@ -23,7 +23,8 @@ Client configuration for the Anthropic API.
     max_retries => non_neg_integer(),
     beta => [string()],
     anthropic_user_profile_id => string(),
-    anthropic_workspace_id => string()
+    anthropic_workspace_id => string(),
+    cacertfile => file:filename() | undefined
 }.
 
 -doc "Client configuration returned by `new/1`. Every key is always present.".
@@ -36,7 +37,8 @@ Client configuration for the Anthropic API.
     max_retries := non_neg_integer(),
     beta := [string()],
     anthropic_user_profile_id := string(),
-    anthropic_workspace_id := string()
+    anthropic_workspace_id := string(),
+    cacertfile := file:filename() | undefined
 }.
 
 -doc """
@@ -58,6 +60,13 @@ Opts:
     Use when acting on behalf of a party other than your organization.
     Requires the user-profiles beta header.
   `anthropic_workspace_id` - header to select the Workspace for this request.
+  `cacertfile` - path to a PEM file with the CA certificates used to verify the
+    server, default `undefined`. When set, requests are made with
+    `{verify, verify_peer}`, that file as the trusted store and a hostname
+    check. When `undefined`, no `ssl` option is passed and the defaults of
+    `httpc` apply: from OTP 26 that is `{verify, verify_peer}` with the trust
+    store of the operating system, up to OTP 25 it is `{verify, verify_none}`,
+    which accepts any certificate.
 
 Returns `{ok, Client}` where `Client` is a map with atom keys, or
 `{error, Reason}` when `api_key` is not a non-empty string, or no API key can be found.
@@ -115,6 +124,7 @@ merge_defaults(ApiKey, Opts) ->
         max_retries => 2,
         beta => [],
         anthropic_user_profile_id => "",
-        anthropic_workspace_id => ""
+        anthropic_workspace_id => "",
+        cacertfile => undefined
     },
     maps:merge(Defaults, Opts).

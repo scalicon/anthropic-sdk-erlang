@@ -79,7 +79,8 @@ Returns `{Request, HttpOpts}`:
     `base_url ++ "/v1/messages"`. `Headers` holds `anthropic-version`,
     `x-api-key` and, when `beta` is not empty, `anthropic-beta`.
     `ContentType` is `"application/json"`.
-  * `HttpOpts` is `[{timeout, RecvTimeout}, {connect_timeout, ConnectTimeout}]`.
+  * `HttpOpts` is `[{timeout, RecvTimeout}, {connect_timeout, ConnectTimeout}]`,
+    followed by the `ssl` option when the client has a `cacertfile`.
 """.
 -spec build_request(
     Client :: anthropic_client:client(),
@@ -91,7 +92,7 @@ Returns `{Request, HttpOpts}`:
         ContentType :: string(),
         Body :: iodata()
     },
-    HttpOpts :: [{timeout | connect_timeout, timeout()}]
+    HttpOpts :: [{timeout | connect_timeout, timeout()} | {ssl, [tuple()]}]
 }.
 build_request(#{
     api_key := ApiKey,
@@ -102,7 +103,34 @@ build_request(#{
 } = Client, Body) ->
     Headers = [{"anthropic-version", Version}, {"x-api-key", ApiKey} | optional_headers(Client)],
     Url = BaseUrl ++ "/v1/messages",
-    {{Url, Headers, "application/json", json:encode(Body)}, [{timeout, Timeout}, {connect_timeout, ConnTimeout}]}.
+    HttpOpts = [{timeout, Timeout}, {connect_timeout, ConnTimeout} | ssl_opts(Client)],
+    {{Url, Headers, "application/json", json:encode(Body)}, HttpOpts}.
+
+-doc """
+The `ssl` HTTP option built from `cacertfile`, or `[]` when it is `undefined`.
+
+A `cacertfile` is verified against: `httpc` is given `{verify, verify_peer}`,
+that file as the trusted store and the hostname check of `https`. Without one
+no `ssl` option is passed, so the defaults of `httpc` apply, which verify the
+server against the trust store of the operating system from OTP 26 and verify
+nothing up to OTP 25.
+""".
+-spec ssl_opts(Client :: anthropic_client:client()) -> [{ssl, [tuple()]}].
+ssl_opts(Client) ->
+    case maps:get(cacertfile, Client, undefined) of
+        undefined ->
+            [];
+        CaCertFile ->
+            [
+                {ssl, [
+                    {verify, verify_peer},
+                    {cacertfile, CaCertFile},
+                    {customize_hostname_check, [
+                        {match_fun, public_key:pkix_verify_hostname_match_fun(https)}
+                    ]}
+                ]}
+            ]
+    end.
 
 -doc "Headers set from client keys; a key that is missing or `\"\"` adds no header.".
 -spec optional_headers(Client :: anthropic_client:client()) -> [{string(), string()}].

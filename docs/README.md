@@ -28,6 +28,24 @@ io:format("~p~n", [maps:get(<<"content">>, Message)]).
 Both functions return `{error, Reason}` instead of raising. See the
 [API reference](API.md) for the options, the parameters and the errors.
 
+## TLS
+
+Requests to `https://api.anthropic.com` are verified with the trust store of
+the operating system, which `httpc` uses by default from OTP 26. Nothing needs
+to be configured.
+
+A private CA, a corporate TLS proxy, or an OTP release up to 25, where `httpc`
+verifies no certificate at all, needs `cacertfile`:
+
+```erlang
+{ok, Client} = anthropic_client:new(#{
+    api_key => "sk-ant-...",
+    cacertfile => "/etc/ssl/certs/corporate-ca.pem"
+}).
+```
+
+See [Server certificate verification](docs/API.md#server-certificate-verification).
+
 ## Documentation
 
 - [API reference](API.md): options, types, defaults, parameters, the response and errors.
