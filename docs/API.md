@@ -79,6 +79,12 @@ of the operating system is then not consulted.
 No client certificate is ever sent: the SDK sets neither `certfile` nor `cert`,
 so it does not support mTLS.
 
+The file is PEM. You can generate a self-signed one with a single `openssl`
+command, or create a certificate signing request (CSR) and have it signed by a
+certificate authority; both are described in
+[Creating an RSA Public/Private Key Pair and Certificate](https://techdocs.broadcom.com/us/en/vmware-cis/vsphere/vsphere-sdks-tools/9-1/ovf-tool-user-s-guide/ovf-package-signing/creating-an-rsa-public-private-key-pair-and-certificate.html).
+A certificate obtained from a CA may need to be converted to PEM first.
+
 ```erlang
 {ok, Client} = anthropic_client:new(#{
     api_key => "sk-ant-...",
