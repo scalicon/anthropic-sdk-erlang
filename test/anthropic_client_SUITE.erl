@@ -6,7 +6,7 @@
 -module(anthropic_client_SUITE).
 
 -moduledoc """
-Common Test suite for `client:new/1`.
+Common Test suite for `anthropic_client:new/1`.
 
 Groups:
   `client_successfully_created` - the client is built when the API key comes
@@ -53,26 +53,29 @@ end_per_testcase(_, _) ->
 %% API key passed in Opts is used; explicit opts (timeout) override defaults,
 %% untouched keys keep their default values.
 api_key_from_opts(_) ->
-    {ok, Client} = client:new(#{api_key => <<"sk-ant-opts">>}),
-    ?assertEqual(<<"sk-ant-opts">>, maps:get(api_key, Client)),
+    {ok, Client} = anthropic_client:new(#{api_key => "sk-ant-opts"}),
+    ?assertEqual("sk-ant-opts", maps:get(api_key, Client)),
     ?assertEqual(60000, maps:get(recv_timeout, Client)),
     ?assertEqual(5000, maps:get(connect_timeout, Client)),
-    ?assertEqual(<<"https://api.anthropic.com">>, maps:get(base_url, Client)),
-    ?assertEqual(<<"2023-06-01">>, maps:get(version, Client)),
-    ?assertEqual(2, maps:get(max_retries, Client)).
+    ?assertEqual("https://api.anthropic.com", maps:get(base_url, Client)),
+    ?assertEqual("2023-06-01", maps:get(version, Client)),
+    ?assertEqual([], maps:get(beta, Client)),
+    ?assertEqual(2, maps:get(max_retries, Client)),
+    ?assertEqual("", maps:get(anthropic_user_profile_id, Client)),
+    ?assertEqual("", maps:get(anthropic_workspace_id, Client)).
 
 %% No api_key in Opts or app env: the key is taken from the OS environment
 %% (set in init_per_testcase via os:putenv/2) and converted to a binary.
 api_key_from_os_env(_) ->
-    ?assertMatch({ok, #{api_key := <<"sk-ant-os-env">>}}, client:new(#{})).
+    ?assertMatch({ok, #{api_key := "sk-ant-os-env"}}, anthropic_client:new(#{})).
 
 %% The key is not set anywhere: new/1 returns {error, _}.
 api_key_missing(_) ->
-    ?assertMatch({error, _}, client:new(#{})).
+    ?assertMatch({error, _}, anthropic_client:new(#{})).
 
 %% The api_key in Opts but it is not binary.
 api_key_not_binary(_) ->
-    ?assertMatch({error, _}, client:new(#{api_key => 1})).
+    ?assertMatch({error, _}, anthropic_client:new(#{api_key => 1})).
 
 %% ===================
 %% Helper functions

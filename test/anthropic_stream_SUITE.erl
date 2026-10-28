@@ -10,15 +10,17 @@ all() -> [response].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(anthropic),
-    {ok, Server, Port} = anthropic_stream_server:start(),
-    [{server, Server}, {port, Port} | Config].
+    CertsDir = filename:join(filename:dirname(code:which(?MODULE)), "anthropic_https_SUITE_data"),
+    {ok, Server, Port} = anthropic_stream_server:start(CertsDir),
+    [{server, Server}, {port, Port}, {certs_dir, CertsDir} | Config].
 
 end_per_suite(Config) ->
     anthropic_stream_server:stop(proplists:get_value(server, Config)).
 
 response(Config) ->
-    URL = "http://127.0.0.1:" ++ integer_to_list(proplists:get_value(port, Config)) ++ "/",
-    HTTPOptions = [{timeout, 5000}],
+    URL = "https://localhost:" ++ integer_to_list(proplists:get_value(port, Config)) ++ "/",
+    CaCertFile = filename:join(proplists:get_value(certs_dir, Config), "ca.pem"),
+    HTTPOptions = [{ssl, [{verify, verify_peer}, {cacertfile, CaCertFile}]}, {timeout, 5000}],
     {ok, Id} = httpc:request(get, {URL, []}, HTTPOptions,
         [{sync, false}, {stream, self}]),
     receive
