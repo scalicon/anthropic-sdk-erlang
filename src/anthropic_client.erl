@@ -13,8 +13,8 @@ Client configuration for the Anthropic API.
 
 -export_type([opts/0, client/0]).
 
--doc "Options accepted by `new/1`. Every key is optional.".
--type opts() :: #{
+-doc "Client configuration returned by `new/1`.".
+-type client() :: #{
     api_key => string(),
     base_url => string(),
     version => string(),
@@ -27,19 +27,8 @@ Client configuration for the Anthropic API.
     cacertfile => file:filename() | undefined
 }.
 
--doc "Client configuration returned by `new/1`. Every key is always present.".
--type client() :: #{
-    api_key := string(),
-    base_url := string(),
-    version := string(),
-    connect_timeout := timeout(),
-    recv_timeout := timeout(),
-    max_retries := non_neg_integer(),
-    beta := [string()],
-    anthropic_user_profile_id := string(),
-    anthropic_workspace_id := string(),
-    cacertfile := file:filename() | undefined
-}.
+-doc "Options accepted by `new/1`.".
+-type opts() :: client().
 
 -doc """
 Builds a client map holding the connection settings for the Anthropic API.
