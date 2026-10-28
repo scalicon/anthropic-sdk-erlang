@@ -115,22 +115,19 @@ no `ssl` option is passed, so the defaults of `httpc` apply, which verify the
 server against the trust store of the operating system from OTP 26 and verify
 nothing up to OTP 25.
 """.
--spec ssl_opts(Client :: anthropic_client:client()) -> [{ssl, [tuple()]}].
-ssl_opts(Client) ->
-    case maps:get(cacertfile, Client, undefined) of
-        [_ | _] = CaCertFile ->
-            [
-                {ssl, [
-                    {verify, verify_peer},
-                    {cacertfile, CaCertFile},
-                    {customize_hostname_check, [
-                        {match_fun, public_key:pkix_verify_hostname_match_fun(https)}
-                    ]}
+-spec ssl_opts(Client :: anthropic_client:client()) -> [{ssl, [tuple()]}] | [].
+ssl_opts(#{cacertfile := [_ | _] = CaCertFile}) ->
+        [
+            {ssl, [
+                {verify, verify_peer},
+                {cacertfile, CaCertFile},
+                {customize_hostname_check, [
+                    {match_fun, public_key:pkix_verify_hostname_match_fun(https)}
                 ]}
-            ];
-        _ ->
-            []
-    end.
+            ]}
+        ];
+ssl_opts(_) ->
+    [].
 
 -doc "Headers set from client keys; a key that is missing or `\"\"` adds no header.".
 -spec optional_headers(Client :: anthropic_client:client()) -> [{string(), string()}].

@@ -29,18 +29,18 @@ not listed below are kept in the result unchanged.
 
 ### Options
 
-| Key | Type                              | Default | Description |
-|-----|-----------------------------------|---------|-------------|
-| `api_key` | `string()`, non-empty             | `ANTHROPIC_API_KEY` environment variable | API key. See [API key resolution](#api-key-resolution). |
-| `base_url` | `string()`                        | `"https://api.anthropic.com"` | Base URL of the API. |
-| `version` | `string()`                        | `"2023-06-01"` | Value of the `anthropic-version` header. |
+| Key | Type                            | Default | Description |
+|-----|---------------------------------|---------|-------------|
+| `api_key` | `string()`, non-empty           | `ANTHROPIC_API_KEY` environment variable | API key. See [API key resolution](#api-key-resolution). |
+| `base_url` | `string()`                      | `"https://api.anthropic.com"` | Base URL of the API. |
+| `version` | `string()`                      | `"2023-06-01"` | Value of the `anthropic-version` header. |
 | `connect_timeout` | `non_neg_integer()`, milliseconds | `5000` | Time allowed to establish a connection. |
 | `recv_timeout` | `non_neg_integer()`, milliseconds | `60000` | Time allowed to receive a response. |
-| `max_retries` | `non_neg_integer()`               | `2` | Maximum number of retries for transient errors. |
-| `beta` | `[string()]`                      | `[]` | List of beta feature flags. |
-| `anthropic_user_profile_id` | `string()`                        | `""` | User profile ID to attribute the requests to. Use it when acting on behalf of a party other than your organization. `anthropic_client_messages:create/2` sends it as the `anthropic-user-profile-id` header. An empty string sends no header. |
-| `anthropic_workspace_id` | `string()`                        | `""` | Workspace ID to select the Workspace for the requests, for example `"wrkspc_..."`. `anthropic_client_messages:create/2` sends it as the `anthropic-workspace-id` header. An empty string sends no header. |
-| `cacertfile` | `file:filename()` or `undefined` | `undefined` | Path to a PEM file with the CA certificates the API server is verified against. See [Server certificate verification](#server-certificate-verification). |
+| `max_retries` | `non_neg_integer()`             | `2` | Maximum number of retries for transient errors. |
+| `beta` | `[string()]`                    | `[]` | List of beta feature flags. |
+| `anthropic_user_profile_id` | `string()`                      | `""` | User profile ID to attribute the requests to. Use it when acting on behalf of a party other than your organization. `anthropic_client_messages:create/2` sends it as the `anthropic-user-profile-id` header. An empty string sends no header. |
+| `anthropic_workspace_id` | `string()`                      | `""` | Workspace ID to select the Workspace for the requests, for example `"wrkspc_..."`. `anthropic_client_messages:create/2` sends it as the `anthropic-workspace-id` header. An empty string sends no header. |
+| `cacertfile` | `file:filename()` | `undefined` | Path to a PEM file with the CA certificates the API server is verified against. See [Server certificate verification](#server-certificate-verification). |
 
 `api_key` is checked by `anthropic_client:new/1`. The other options are used as given.
 
