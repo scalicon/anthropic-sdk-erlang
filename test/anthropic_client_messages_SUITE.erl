@@ -15,10 +15,10 @@ client is given it as its `cacertfile`, so every case also goes through the
 verified connection a real request uses.
 
 Cases:
-  `success` - a 200 answer is decoded into a map.
-  `http_error_json` - a 401 with a JSON body gives `{http_error, ...}` with
+  `http_200` - a 200 answer is decoded into a map.
+  `http_401` - a 401 with a JSON body gives `{http_error, ...}` with
     status, `request-id` header and the decoded body.
-  `http_error_not_json` - a 500 with a plain text body keeps the raw binary.
+  `http_500` - a 500 with a plain text body keeps the raw binary.
   `missing_fields` - `{error, _}` is returned without any request.
   `server_unreachable` - `{error, _}` from `httpc` when nothing listens.
 """.
@@ -26,9 +26,9 @@ Cases:
 -compile(export_all).
 
 all() -> [
-    success,
-    http_error_json,
-    http_error_not_json,
+    http_200,
+    http_401,
+    http_500,
     missing_fields,
     server_unreachable
 ].
@@ -40,11 +40,11 @@ init_per_suite(Config) ->
 end_per_suite(_) -> ok.
 
 init_per_testcase(Case, Config) ->
-    CertsDir = certs_dir(Config),
+    CertsDir = filename:join(filename:dirname(code:which(?MODULE)), "anthropic_https_SUITE_data"),
     {ok, Server, Port} = anthropic_https_server:start(CertsDir, [response(Case)]),
     {ok, Client} = anthropic_client:new(#{
         api_key => "sk-ant-test",
-        base_url => "https://localhost:" ++ integer_to_list(Port),
+        base_url => "https://127.0.0.1:" ++ integer_to_list(Port),
         cacertfile => filename:join(CertsDir, "ca.pem")
     }),
     [{server, Server}, {client, Client} | Config].
@@ -58,7 +58,8 @@ end_per_testcase(_, Config) ->
 %% Cases
 %% ===================
 
-success(Config) ->
+%% A 200 answer is decoded into a map with the message fields.
+http_200(Config) ->
     {ok, #{
         <<"id">> := <<"msg_011Cg7Y2g7E7nBAqVAqpNQau">>,
         <<"role">> := <<"assistant">>,
@@ -66,22 +67,26 @@ success(Config) ->
         <<"stop_reason">> := <<"end_turn">>
     }} = anthropic_client_messages:create(client(Config), params()).
 
-http_error_json(Config) ->
+%% A JSON error body gives `{http_error, ...}` with status, `request-id` and the decoded body.
+http_401(Config) ->
     {error, {http_error, #{
         status := 401,
         request_id := "req_011Cg7Y2euYt81wRFoQuwggU",
         body := #{<<"error">> := #{<<"type">> := <<"authentication_error">>}}
     }}} = anthropic_client_messages:create(client(Config), params()).
 
-http_error_not_json(Config) ->
+%% A non-JSON error body is kept as the raw binary.
+http_500(Config) ->
     {error, {http_error, #{status := 500, body := <<"upstream down">>}}} =
         anthropic_client_messages:create(client(Config), params()).
 
+%% Each required param, dropped in turn, fails before any request is sent.
 missing_fields(Config) ->
     [{error, _} = anthropic_client_messages:create(client(Config), maps:remove(Field, params()))
      || Field <- [model, max_tokens, messages]],
     ok.
 
+%% With nothing listening, the `httpc` failure comes back as `{error, _}`.
 server_unreachable(Config) ->
     anthropic_https_server:stop(proplists:get_value(server, Config)),
     {error, _} = anthropic_client_messages:create(client(Config), params()).
@@ -91,11 +96,6 @@ server_unreachable(Config) ->
 %% ===================
 
 client(Config) -> proplists:get_value(client, Config).
-
-%% The certificates are those of `anthropic_https_SUITE`, whose data dir is
-%% kept next to the compiled suites and shared by every suite that needs TLS.
-certs_dir(_) ->
-    filename:join(filename:dirname(code:which(?MODULE)), "anthropic_https_SUITE_data").
 
 params() ->
     #{
@@ -129,12 +129,12 @@ error_body() ->
 
 %% Canned HTTP answer for each case. Cases that never reach the server
 %% (`missing_fields`, `server_unreachable`) get a harmless empty object.
-response(success) ->
+response(http_200) ->
     http(<<"200 OK">>, json, ok_body());
-response(http_error_json) ->
+response(http_401) ->
     http(<<"401 Unauthorized">>, json, error_body(),
         [{<<"request-id">>, <<"req_011Cg7Y2euYt81wRFoQuwggU">>}]);
-response(http_error_not_json) ->
+response(http_500) ->
     http(<<"500 Internal Server Error">>, text, <<"upstream down">>);
 response(_) ->
     http(<<"200 OK">>, json, <<"{}">>).

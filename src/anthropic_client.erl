@@ -95,10 +95,10 @@ Returns `{error, Reason}` when the key is not found anywhere or `api_key` in
 `Opts` is not a non-empty string.
 """.
 -spec get_api_key(Opts :: opts()) -> {ok, string()} | {error, binary()}.
-get_api_key(#{api_key := ApiKey}) when is_list(ApiKey), ApiKey =/= [] ->
+get_api_key(#{api_key := [_ | _] = ApiKey}) ->
     {ok, ApiKey};
 get_api_key(#{api_key := _}) ->
-    {error, <<"api_key must be a non-empty string">>};
+    {error, <<"api_key MUST be a non-empty string">>};
 get_api_key(_) ->
     %%TODO  get from application env
     case os:getenv("ANTHROPIC_API_KEY") of

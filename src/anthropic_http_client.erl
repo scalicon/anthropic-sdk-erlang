@@ -7,24 +7,7 @@
 
 -moduledoc "Thin HTTP layer over `httpc`.".
 
--export([request/2, request/3]).
-
--doc """
-Sends an HTTP request with no `httpc` HTTP options.
-
-Same as `request(Method, Request, [])`, see `request/3`.
-""".
--spec request(
-    Method :: post,
-    {
-        Url :: string(),
-        Headers :: [{string(), string()}],
-        ContentType :: string(),
-        Body :: iodata()
-    }
-) -> {ok, map()} | {error, term()}.
-request(Method, Request) ->
-    request(Method, Request, []).
+-export([request/3]).
 
 -doc """
 Sends an HTTP request with `httpc:request/4` and decodes the JSON response.

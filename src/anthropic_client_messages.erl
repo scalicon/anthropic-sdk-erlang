@@ -118,9 +118,7 @@ nothing up to OTP 25.
 -spec ssl_opts(Client :: anthropic_client:client()) -> [{ssl, [tuple()]}].
 ssl_opts(Client) ->
     case maps:get(cacertfile, Client, undefined) of
-        undefined ->
-            [];
-        CaCertFile ->
+        [_ | _] = CaCertFile ->
             [
                 {ssl, [
                     {verify, verify_peer},
@@ -129,7 +127,9 @@ ssl_opts(Client) ->
                         {match_fun, public_key:pkix_verify_hostname_match_fun(https)}
                     ]}
                 ]}
-            ]
+            ];
+        _ ->
+            []
     end.
 
 -doc "Headers set from client keys; a key that is missing or `\"\"` adds no header.".
