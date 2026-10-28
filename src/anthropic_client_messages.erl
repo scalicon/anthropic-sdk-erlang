@@ -117,15 +117,15 @@ nothing up to OTP 25.
 """.
 -spec ssl_opts(Client :: anthropic_client:client()) -> [{ssl, [tuple()]}] | [].
 ssl_opts(#{cacertfile := [_ | _] = CaCertFile}) ->
-        [
-            {ssl, [
-                {verify, verify_peer},
-                {cacertfile, CaCertFile},
-                {customize_hostname_check, [
-                    {match_fun, public_key:pkix_verify_hostname_match_fun(https)}
-                ]}
+    [
+        {ssl, [
+            {verify, verify_peer},
+            {cacertfile, CaCertFile},
+            {customize_hostname_check, [
+                {match_fun, public_key:pkix_verify_hostname_match_fun(https)}
             ]}
-        ];
+        ]}
+    ];
 ssl_opts(_) ->
     [].
 
