@@ -7,12 +7,12 @@
 -export([start/1, stop/1]).
 
 start(DataDir) ->
-    anthropic_https_server:start(DataDir, [
+    anthropic_https_server:start(DataDir, {raw, [
         <<"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n">>,
         chunk(<<"data: hello\n\n">>),
         chunk(<<"data: done\n\n">>),
         <<"0\r\n\r\n">>
-    ]).
+    ]}).
 
 stop(Server) -> anthropic_https_server:stop(Server).
 

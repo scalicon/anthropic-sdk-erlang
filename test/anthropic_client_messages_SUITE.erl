@@ -8,8 +8,8 @@
 -moduledoc """
 Common Test suite for `anthropic_client_messages:create/2`.
 
-The requests go to a local `anthropic_https_server` that answers with a canned
-HTTP response, so the tests check how the SDK handles each kind of answer.
+The requests go to a local `anthropic_https_server` (an `httpd`) that answers with a
+canned HTTP response, so the tests check how the SDK handles each kind of answer.
 The server is TLS, with the certificate of `anthropic_https_SUITE`, and the
 client is given it as its `cacertfile`, so every case also goes through the
 verified connection a real request uses.
@@ -41,7 +41,7 @@ end_per_suite(_) -> ok.
 
 init_per_testcase(Case, Config) ->
     CertsDir = filename:join(filename:dirname(code:which(?MODULE)), "anthropic_https_SUITE_data"),
-    {ok, Server, Port} = anthropic_https_server:start(CertsDir, [response(Case)]),
+    {ok, Server, Port} = anthropic_https_server:start(CertsDir, response(Case)),
     {ok, Client} = anthropic_client:new(#{
         api_key => "sk-ant-test",
         base_url => "https://127.0.0.1:" ++ integer_to_list(Port),
@@ -127,27 +127,14 @@ error_body() ->
         }
     }).
 
-%% Canned HTTP answer for each case. Cases that never reach the server
-%% (`missing_fields`, `server_unreachable`) get a harmless empty object.
+%% Canned answer {Code, Headers, Body} for each case. Cases that never reach
+%% the server (`missing_fields`, `server_unreachable`) get a harmless empty object.
 response(http_200) ->
-    http(<<"200 OK">>, json, ok_body());
+    {200, [{content_type, "application/json"}], ok_body()};
 response(http_401) ->
-    http(<<"401 Unauthorized">>, json, error_body(),
-        [{<<"request-id">>, <<"req_011Cg7Y2euYt81wRFoQuwggU">>}]);
+    {401, [{content_type, "application/json"}, {"request-id", "req_011Cg7Y2euYt81wRFoQuwggU"}],
+        error_body()};
 response(http_500) ->
-    http(<<"500 Internal Server Error">>, text, <<"upstream down">>);
+    {500, [{content_type, "text/plain"}], <<"upstream down">>};
 response(_) ->
-    http(<<"200 OK">>, json, <<"{}">>).
-
-http(Status, Type, Body) -> http(Status, Type, Body, []).
-
-http(Status, Type, Body, Headers) ->
-    All = [{<<"content-type">>, content_type(Type)},
-           {<<"content-length">>, integer_to_binary(byte_size(Body))},
-           {<<"connection">>, <<"close">>} | Headers],
-    iolist_to_binary([<<"HTTP/1.1 ">>, Status, <<"\r\n">>,
-        [[K, <<": ">>, V, <<"\r\n">>] || {K, V} <- All],
-        <<"\r\n">>, Body]).
-
-content_type(json) -> <<"application/json">>;
-content_type(text) -> <<"text/plain">>.
+    {200, [{content_type, "application/json"}], <<"{}">>}.
