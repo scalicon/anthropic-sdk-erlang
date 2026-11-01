@@ -4,9 +4,10 @@
 %% Licensed under the MIT License. See LICENSE in the project root.
 
 -module(anthropic_https_server).
+-behaviour(httpd).
 
 -export([start/2, stop/1]).
--export([do/1]).
+-export([do/1, store/2]).
 
 -include_lib("inets/include/httpd.hrl").
 
@@ -23,25 +24,30 @@ start(DataDir, Response) ->
         {socket_type, {ssl, [
             {certfile, filename:join(Root, "cert.pem")},
             {keyfile, filename:join(Root, "key.pem")}
-        ]}}
+        ]}},
+        {response, Response}
     ]),
-    ets:new(?MODULE, [named_table, public, ordered_set]),
-    ets:insert(?MODULE, {default, Response}),
     [{port, Port}] = httpd:info(Pid, [port]),
     {ok, Pid, Port}.
 
 stop(Pid) ->
-    ets:delete(?MODULE),
     inets:stop(httpd, Pid).
 
-%% Every request gets the Response given to start/2: {Code, Headers, Body}, or
-%% {raw, iodata()} to send those bytes as they are (chunked streams, malformed answers).
-do(#mod{socket_type = SocketType, socket = Socket, data = Data}) ->
-    case ets:lookup_element(?MODULE, default, 2) of
-        {raw, Bytes} ->
-            httpd_socket:deliver(SocketType, Socket, Bytes),
-            {proceed, [{response, {already_sent, 200, iolist_size(Bytes)}} | Data]};
-        {Code, RespHeaders, Body} ->
-            All = [{code, Code}, {content_length, integer_to_list(byte_size(Body))} | RespHeaders],
-            {proceed, [{response, {response, All, Body}} | Data]}
+%% httpd callback for the `response` option given to start/2. Response is a
+%% 3-tuple {Code, Head, Body}:
+%%   Code - HTTP status code, e.g. 200 or 401;
+%%   Head - httpd header list, e.g. [{content_type, "application/json"},
+%%          {"request-id", "req_..."}]; do/1 adds `code` and `content_length`;
+%%   Body - response body, a binary or an iolist.
+store({response, {_, _, _} = Response}, _) ->
+    {ok, {response, Response}}.
+
+do(#mod{config_db = ConfigDB, data = Data}) ->
+    case {proplists:get_value(status, Data), proplists:get_value(response, Data)} of
+        {undefined, undefined} ->
+            {Code, Head, Body} = httpd_util:lookup(ConfigDB, response),
+            Length = integer_to_list(iolist_size(Body)),
+            {proceed, [{response, {response, [{code, Code}, {content_length, Length} | Head], Body}} | Data]};
+        _ ->
+            {proceed, Data}
     end.

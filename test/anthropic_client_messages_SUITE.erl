@@ -8,7 +8,8 @@
 -moduledoc """
 Common Test suite for `anthropic_client_messages:create/2`.
 
-The requests go to a local `anthropic_https_server` (an `httpd`) that answers with a
+The requests go to a local `anthropic_https_server` (an [`httpd`]
+(https://www.erlang.org/doc/apps/inets/httpd.html)) that answers with a
 canned HTTP response, so the tests check how the SDK handles each kind of answer.
 The server is TLS, with the certificate of `anthropic_https_SUITE`, and the
 client is given it as its `cacertfile`, so every case also goes through the
@@ -113,9 +114,24 @@ ok_body() ->
         <<"type">> => <<"message">>,
         <<"role">> => <<"assistant">>,
         <<"content">> => [#{<<"type">> => <<"text">>, <<"text">> => <<"2 + 2 = 4">>}],
+        <<"container">> => null,
         <<"stop_reason">> => <<"end_turn">>,
         <<"stop_sequence">> => null,
-        <<"usage">> => #{<<"input_tokens">> => 13, <<"output_tokens">> => 13}
+        <<"stop_details">> => null,
+        <<"usage">> => #{
+            <<"input_tokens">> => 13,
+            <<"cache_creation_input_tokens">> => 0,
+            <<"cache_read_input_tokens">> => 0,
+            <<"cache_creation">> => #{
+                <<"ephemeral_5m_input_tokens">> => 0,
+                <<"ephemeral_1h_input_tokens">> => 0
+            },
+            <<"output_tokens">> => 13,
+            <<"service_tier">> => <<"standard">>,
+            <<"inference_geo">> => <<"not_available">>,
+            <<"speed">> => <<"standard">>
+        },
+        <<"diagnostics">> => null
     }).
 
 error_body() ->
@@ -130,11 +146,53 @@ error_body() ->
 %% Canned answer {Code, Headers, Body} for each case. Cases that never reach
 %% the server (`missing_fields`, `server_unreachable`) get a harmless empty object.
 response(http_200) ->
-    {200, [{content_type, "application/json"}], ok_body()};
+    {200, [{content_type, "application/json"}, {"request-id", "req_011CgYEeCeEyCy68sAVLRBgf"}
+           | api_headers()], ok_body()};
 response(http_401) ->
-    {401, [{content_type, "application/json"}, {"request-id", "req_011Cg7Y2euYt81wRFoQuwggU"}],
-        error_body()};
+    {401, [{content_type, "application/json"}, {"request-id", "req_011Cg7Y2euYt81wRFoQuwggU"}
+           | auth_error_headers()], error_body()};
 response(http_500) ->
-    {500, [{content_type, "text/plain"}], <<"upstream down">>};
+    {500, [{content_type, "text/plain"} | api_headers()], <<"upstream down">>};
 response(_) ->
-    {200, [{content_type, "application/json"}], <<"{}">>}.
+    {200, [{content_type, "application/json"} | api_headers()], <<"{}">>}.
+
+%% Headers of a real /v1/messages answer. `connection` and `content-length`
+%% are left to httpd and the server; organization and workspace ids are dummies.
+api_headers() ->
+    [{"date", "Fri, 31 Dec 2029 10:07:12 GMT"},
+     {"server", "cloudflare"},
+     {"vary", "Accept-Encoding"},
+     {"anthropic-ratelimit-input-tokens-limit", "500000"},
+     {"anthropic-ratelimit-input-tokens-remaining", "500000"},
+     {"anthropic-ratelimit-input-tokens-reset", "2029-12-31T10:07:12Z"},
+     {"anthropic-ratelimit-output-tokens-limit", "80000"},
+     {"anthropic-ratelimit-output-tokens-remaining", "80000"},
+     {"anthropic-ratelimit-output-tokens-reset", "2026-10-30T10:07:12Z"},
+     {"anthropic-ratelimit-requests-limit", "1000"},
+     {"anthropic-ratelimit-requests-remaining", "999"},
+     {"anthropic-ratelimit-requests-reset", "2029-12-31T10:07:11Z"},
+     {"anthropic-ratelimit-tokens-limit", "580000"},
+     {"anthropic-ratelimit-tokens-remaining", "580000"},
+     {"anthropic-ratelimit-tokens-reset", "2026-10-30T10:07:12Z"},
+     {"strict-transport-security", "max-age=31536000; includeSubDomains; preload"},
+     {"traceresponse", "00-cefe5ba34324807f97230356fc6df42d-f7a81da48be4a0b8-01"},
+     {"anthropic-organization-id", "00000000-0000-0000-0000-000000000000"},
+     {"anthropic-workspace-id", "wrkspc_00000000000000000000000000"},
+     {"server-timing", "x-originResponse;dur=704"},
+     {"x-robots-tag", "none"},
+     {"content-security-policy", "default-src 'none'; frame-ancestors 'none'"},
+     {"cf-cache-status", "DYNAMIC"},
+     {"cf-ray", "a5299c8ff8c4b7fb-SOF"}].
+
+%% Headers of a real 401 answer (invalid x-api-key): no rate limit or
+%% organization headers, but `cache-control` and `x-should-retry`.
+auth_error_headers() ->
+    [{"cache-control", "no-store"},
+     {"date", "Fri, 31 Dec 2029 10:10:21 GMT"},
+     {"server", "cloudflare"},
+     {"server-timing", "x-originResponse;dur="},
+     {"x-should-retry", "false"},
+     {"x-robots-tag", "none"},
+     {"content-security-policy", "default-src 'none'; frame-ancestors 'none'"},
+     {"cf-cache-status", "DYNAMIC"},
+     {"cf-ray", "a529a1349baddc3a-SOF"}].
