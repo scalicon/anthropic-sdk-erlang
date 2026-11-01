@@ -17,6 +17,8 @@ verified connection a real request uses.
 
 Cases:
   `http_200` - a 200 answer is decoded into a map.
+  `http_400` - the 400 the API sends to a plain `http://` request gives
+    `{http_error, ...}` with no `request_id` and the decoded body.
   `http_401` - a 401 with a JSON body gives `{http_error, ...}` with
     status, `request-id` header and the decoded body.
   `http_500` - a 500 with a plain text body keeps the raw binary.
@@ -28,6 +30,7 @@ Cases:
 
 all() -> [
     http_200,
+    http_400,
     http_401,
     http_500,
     missing_fields,
@@ -68,6 +71,18 @@ http_200(Config) ->
         <<"stop_reason">> := <<"end_turn">>
     }} = anthropic_client_messages:create(client(Config), params()).
 
+%% The API refuses a plain `http://` request with a 400 that has no `request-id`.
+http_400(Config) ->
+    {error, {http_error, #{
+        status := 400,
+        body := #{<<"error">> := #{
+            <<"type">> := <<"invalid_request_error">>,
+            <<"message">> := <<"This request was sent over HTTP. Only HTTPS is supported for API use. "
+                               "Consider revoking your API key, as it was sent in plaintext over "
+                               "the internet with this request.">>
+        }}
+    }}} = anthropic_client_messages:create(client(Config), params()).
+
 %% A JSON error body gives `{http_error, ...}` with status, `request-id` and the decoded body.
 http_401(Config) ->
     {error, {http_error, #{
@@ -104,6 +119,21 @@ params() ->
         max_tokens => 1024,
         messages => [#{role => <<"user">>, content => <<"What is 2+2?">>}]
     }.
+
+%% Canned answer {Code, Headers, Body} for each case. Cases that never reach
+%% the server (`missing_fields`, `server_unreachable`) get a harmless empty object.
+response(http_200) ->
+    {200, [{content_type, "application/json"}, {"request-id", "req_011CgYEeCeEyCy68sAVLRBgf"}
+           | api_headers()], ok_body()};
+response(http_400) ->
+    {400, [{content_type, "application/json"}], http_only_body()};
+response(http_401) ->
+    {401, [{content_type, "application/json"}, {"request-id", "req_011Cg7Y2euYt81wRFoQuwggU"}
+           | auth_error_headers()], error_body()};
+response(http_500) ->
+    {500, [{content_type, "text/plain"} | api_headers()], <<"upstream down">>};
+response(_) ->
+    {200, [{content_type, "application/json"} | api_headers()], <<"{}">>}.
 
 json(Term) -> iolist_to_binary(json:encode(Term)).
 
@@ -143,18 +173,16 @@ error_body() ->
         }
     }).
 
-%% Canned answer {Code, Headers, Body} for each case. Cases that never reach
-%% the server (`missing_fields`, `server_unreachable`) get a harmless empty object.
-response(http_200) ->
-    {200, [{content_type, "application/json"}, {"request-id", "req_011CgYEeCeEyCy68sAVLRBgf"}
-           | api_headers()], ok_body()};
-response(http_401) ->
-    {401, [{content_type, "application/json"}, {"request-id", "req_011Cg7Y2euYt81wRFoQuwggU"}
-           | auth_error_headers()], error_body()};
-response(http_500) ->
-    {500, [{content_type, "text/plain"} | api_headers()], <<"upstream down">>};
-response(_) ->
-    {200, [{content_type, "application/json"} | api_headers()], <<"{}">>}.
+%% Body of the 400 the API sends to a plain `http://` request.
+http_only_body() ->
+    json(#{
+        <<"error">> => #{
+            <<"type">> => <<"invalid_request_error">>,
+            <<"message">> => <<"This request was sent over HTTP. Only HTTPS is supported for API use. "
+                               "Consider revoking your API key, as it was sent in plaintext over "
+                               "the internet with this request.">>
+        }
+    }).
 
 %% Headers of a real /v1/messages answer. `connection` and `content-length`
 %% are left to httpd and the server; organization and workspace ids are dummies.
