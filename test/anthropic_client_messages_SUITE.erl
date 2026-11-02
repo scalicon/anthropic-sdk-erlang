@@ -8,14 +8,17 @@
 -moduledoc """
 Common Test suite for `anthropic_client_messages:create/2`.
 
-The requests go to a local `anthropic_https_server` that answers with a canned
-HTTP response, so the tests check how the SDK handles each kind of answer.
+The requests go to a local `anthropic_https_server` (an [`httpd`]
+(https://www.erlang.org/doc/apps/inets/httpd.html)) that answers with a
+canned HTTP response, so the tests check how the SDK handles each kind of answer.
 The server is TLS, with the certificate of `anthropic_https_SUITE`, and the
 client is given it as its `cacertfile`, so every case also goes through the
 verified connection a real request uses.
 
 Cases:
   `http_200` - a 200 answer is decoded into a map.
+  `http_400` - the 400 the API sends to a plain `http://` request gives
+    `{http_error, ...}` with no `request_id` and the decoded body.
   `http_401` - a 401 with a JSON body gives `{http_error, ...}` with
     status, `request-id` header and the decoded body.
   `http_500` - a 500 with a plain text body keeps the raw binary.
@@ -27,6 +30,7 @@ Cases:
 
 all() -> [
     http_200,
+    http_400,
     http_401,
     http_500,
     missing_fields,
@@ -41,7 +45,7 @@ end_per_suite(_) -> ok.
 
 init_per_testcase(Case, Config) ->
     CertsDir = filename:join(filename:dirname(code:which(?MODULE)), "anthropic_https_SUITE_data"),
-    {ok, Server, Port} = anthropic_https_server:start(CertsDir, [response(Case)]),
+    {ok, Server, Port} = anthropic_https_server:start(CertsDir, response(Case)),
     {ok, Client} = anthropic_client:new(#{
         api_key => "sk-ant-test",
         base_url => "https://127.0.0.1:" ++ integer_to_list(Port),
@@ -66,6 +70,18 @@ http_200(Config) ->
         <<"content">> := [#{<<"type">> := <<"text">>, <<"text">> := <<"2 + 2 = 4">>}],
         <<"stop_reason">> := <<"end_turn">>
     }} = anthropic_client_messages:create(client(Config), params()).
+
+%% The API refuses a plain `http://` request with a 400 that has no `request-id`.
+http_400(Config) ->
+    {error, {http_error, #{
+        status := 400,
+        body := #{<<"error">> := #{
+            <<"type">> := <<"invalid_request_error">>,
+            <<"message">> := <<"This request was sent over HTTP. Only HTTPS is supported for API use. "
+                               "Consider revoking your API key, as it was sent in plaintext over "
+                               "the internet with this request.">>
+        }}
+    }}} = anthropic_client_messages:create(client(Config), params()).
 
 %% A JSON error body gives `{http_error, ...}` with status, `request-id` and the decoded body.
 http_401(Config) ->
@@ -104,6 +120,21 @@ params() ->
         messages => [#{role => <<"user">>, content => <<"What is 2+2?">>}]
     }.
 
+%% Canned answer {Code, Headers, Body} for each case. Cases that never reach
+%% the server (`missing_fields`, `server_unreachable`) get a harmless empty object.
+response(http_200) ->
+    {200, [{content_type, "application/json"}, {"request-id", "req_011CgYEeCeEyCy68sAVLRBgf"}
+           | api_headers()], ok_body()};
+response(http_400) ->
+    {400, [{content_type, "application/json"}], http_only_body()};
+response(http_401) ->
+    {401, [{content_type, "application/json"}, {"request-id", "req_011Cg7Y2euYt81wRFoQuwggU"}
+           | auth_error_headers()], error_body()};
+response(http_500) ->
+    {500, [{content_type, "text/plain"} | api_headers()], <<"upstream down">>};
+response(_) ->
+    {200, [{content_type, "application/json"} | api_headers()], <<"{}">>}.
+
 json(Term) -> iolist_to_binary(json:encode(Term)).
 
 ok_body() ->
@@ -113,9 +144,24 @@ ok_body() ->
         <<"type">> => <<"message">>,
         <<"role">> => <<"assistant">>,
         <<"content">> => [#{<<"type">> => <<"text">>, <<"text">> => <<"2 + 2 = 4">>}],
+        <<"container">> => null,
         <<"stop_reason">> => <<"end_turn">>,
         <<"stop_sequence">> => null,
-        <<"usage">> => #{<<"input_tokens">> => 13, <<"output_tokens">> => 13}
+        <<"stop_details">> => null,
+        <<"usage">> => #{
+            <<"input_tokens">> => 13,
+            <<"cache_creation_input_tokens">> => 0,
+            <<"cache_read_input_tokens">> => 0,
+            <<"cache_creation">> => #{
+                <<"ephemeral_5m_input_tokens">> => 0,
+                <<"ephemeral_1h_input_tokens">> => 0
+            },
+            <<"output_tokens">> => 13,
+            <<"service_tier">> => <<"standard">>,
+            <<"inference_geo">> => <<"not_available">>,
+            <<"speed">> => <<"standard">>
+        },
+        <<"diagnostics">> => null
     }).
 
 error_body() ->
@@ -127,27 +173,54 @@ error_body() ->
         }
     }).
 
-%% Canned HTTP answer for each case. Cases that never reach the server
-%% (`missing_fields`, `server_unreachable`) get a harmless empty object.
-response(http_200) ->
-    http(<<"200 OK">>, json, ok_body());
-response(http_401) ->
-    http(<<"401 Unauthorized">>, json, error_body(),
-        [{<<"request-id">>, <<"req_011Cg7Y2euYt81wRFoQuwggU">>}]);
-response(http_500) ->
-    http(<<"500 Internal Server Error">>, text, <<"upstream down">>);
-response(_) ->
-    http(<<"200 OK">>, json, <<"{}">>).
+%% Body of the 400 the API sends to a plain `http://` request.
+http_only_body() ->
+    json(#{
+        <<"error">> => #{
+            <<"type">> => <<"invalid_request_error">>,
+            <<"message">> => <<"This request was sent over HTTP. Only HTTPS is supported for API use. "
+                               "Consider revoking your API key, as it was sent in plaintext over "
+                               "the internet with this request.">>
+        }
+    }).
 
-http(Status, Type, Body) -> http(Status, Type, Body, []).
+%% Headers of a real /v1/messages answer. `connection` and `content-length`
+%% are left to httpd and the server; organization and workspace ids are dummies.
+api_headers() ->
+    [{"date", "Fri, 31 Dec 2029 10:07:12 GMT"},
+     {"server", "cloudflare"},
+     {"vary", "Accept-Encoding"},
+     {"anthropic-ratelimit-input-tokens-limit", "500000"},
+     {"anthropic-ratelimit-input-tokens-remaining", "500000"},
+     {"anthropic-ratelimit-input-tokens-reset", "2029-12-31T10:07:12Z"},
+     {"anthropic-ratelimit-output-tokens-limit", "80000"},
+     {"anthropic-ratelimit-output-tokens-remaining", "80000"},
+     {"anthropic-ratelimit-output-tokens-reset", "2026-10-30T10:07:12Z"},
+     {"anthropic-ratelimit-requests-limit", "1000"},
+     {"anthropic-ratelimit-requests-remaining", "999"},
+     {"anthropic-ratelimit-requests-reset", "2029-12-31T10:07:11Z"},
+     {"anthropic-ratelimit-tokens-limit", "580000"},
+     {"anthropic-ratelimit-tokens-remaining", "580000"},
+     {"anthropic-ratelimit-tokens-reset", "2026-10-30T10:07:12Z"},
+     {"strict-transport-security", "max-age=31536000; includeSubDomains; preload"},
+     {"traceresponse", "00-cefe5ba34324807f97230356fc6df42d-f7a81da48be4a0b8-01"},
+     {"anthropic-organization-id", "00000000-0000-0000-0000-000000000000"},
+     {"anthropic-workspace-id", "wrkspc_00000000000000000000000000"},
+     {"server-timing", "x-originResponse;dur=704"},
+     {"x-robots-tag", "none"},
+     {"content-security-policy", "default-src 'none'; frame-ancestors 'none'"},
+     {"cf-cache-status", "DYNAMIC"},
+     {"cf-ray", "a5299c8ff8c4b7fb-SOF"}].
 
-http(Status, Type, Body, Headers) ->
-    All = [{<<"content-type">>, content_type(Type)},
-           {<<"content-length">>, integer_to_binary(byte_size(Body))},
-           {<<"connection">>, <<"close">>} | Headers],
-    iolist_to_binary([<<"HTTP/1.1 ">>, Status, <<"\r\n">>,
-        [[K, <<": ">>, V, <<"\r\n">>] || {K, V} <- All],
-        <<"\r\n">>, Body]).
-
-content_type(json) -> <<"application/json">>;
-content_type(text) -> <<"text/plain">>.
+%% Headers of a real 401 answer (invalid x-api-key): no rate limit or
+%% organization headers, but `cache-control` and `x-should-retry`.
+auth_error_headers() ->
+    [{"cache-control", "no-store"},
+     {"date", "Fri, 31 Dec 2029 10:10:21 GMT"},
+     {"server", "cloudflare"},
+     {"server-timing", "x-originResponse;dur="},
+     {"x-should-retry", "false"},
+     {"x-robots-tag", "none"},
+     {"content-security-policy", "default-src 'none'; frame-ancestors 'none'"},
+     {"cf-cache-status", "DYNAMIC"},
+     {"cf-ray", "a529a1349baddc3a-SOF"}].

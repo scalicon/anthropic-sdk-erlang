@@ -4,48 +4,50 @@
 %% Licensed under the MIT License. See LICENSE in the project root.
 
 -module(anthropic_https_server).
+-behaviour(httpd).
+
 -export([start/2, stop/1]).
+-export([do/1, store/2]).
+
+-include_lib("inets/include/httpd.hrl").
 
 start(DataDir, Response) ->
-    {ok, Listen} = ssl:listen(0, [
-        binary, {active, false}, {packet, http_bin}, {ip, {127, 0, 0, 1}}, {reuseaddr, true},
-        {certfile, filename:join(DataDir, "cert.pem")},
-        {keyfile, filename:join(DataDir, "key.pem")}
+    Root = filename:absname(DataDir),
+    {ok, Pid} = inets:start(httpd, [
+        {server_name, "localhost"},
+        {server_root, Root},
+        {document_root, Root},
+        {bind_address, {127, 0, 0, 1}},
+        {port, 0},
+        {keep_alive, false},
+        {modules, [?MODULE]},
+        {socket_type, {ssl, [
+            {certfile, filename:join(Root, "cert.pem")},
+            {keyfile, filename:join(Root, "key.pem")}
+        ]}},
+        {response, Response}
     ]),
-    {ok, {_, Port}} = ssl:sockname(Listen),
-    Pid = spawn(fun() ->
-        receive start -> accept(Listen, Response) end
-    end),
-    ok = ssl:controlling_process(Listen, Pid),
-    Pid ! start,
-    {ok, {Listen, Pid}, Port}.
+    [{port, Port}] = httpd:info(Pid, [port]),
+    {ok, Pid, Port}.
 
-stop({Listen, Pid}) ->
-    ssl:close(Listen),
-    exit(Pid, shutdown),
-    ok.
+stop(Pid) ->
+    inets:stop(httpd, Pid).
 
-accept(Listen, Response) ->
-    case ssl:transport_accept(Listen) of
-        {ok, Socket} ->
-            case ssl:handshake(Socket, 5000) of
-                {ok, Connection} ->
-                    respond(Connection, Response),
-                    accept(Listen, Response);
-                {error, _} ->
-                    ssl:close(Socket),
-                    accept(Listen, Response)
-            end;
-        {error, closed} -> ok;
-        {error, _} -> accept(Listen, Response)
-    end.
+%% httpd callback for the `response` option given to start/2. Response is a
+%% 3-tuple {Code, Head, Body}:
+%%   Code - HTTP status code, e.g. 200 or 401;
+%%   Head - httpd header list, e.g. [{content_type, "application/json"},
+%%          {"request-id", "req_..."}]; do/1 adds `code` and `content_length`;
+%%   Body - response body, a binary or an iolist.
+store({response, {_, _, _} = Response}, _) ->
+    {ok, {response, Response}}.
 
-%% Discard request headers and return the fixed response, then close.
-respond(Socket, Response) ->
-    case ssl:recv(Socket, 0, 5000) of
-        {ok, http_eoh} ->
-            lists:foreach(fun(Part) -> ssl:send(Socket, Part) end, Response),
-            ssl:close(Socket);
-        {ok, _} -> respond(Socket, Response);
-        {error, _} -> ssl:close(Socket)
+do(#mod{config_db = ConfigDB, data = Data}) ->
+    case {proplists:get_value(status, Data), proplists:get_value(response, Data)} of
+        {undefined, undefined} ->
+            {Code, Head, Body} = httpd_util:lookup(ConfigDB, response),
+            Length = integer_to_list(iolist_size(Body)),
+            {proceed, [{response, {response, [{code, Code}, {content_length, Length} | Head], Body}} | Data]};
+        _ ->
+            {proceed, Data}
     end.

@@ -4,17 +4,23 @@
 %% Licensed under the MIT License. See LICENSE in the project root.
 
 -module(anthropic_stream_SUITE).
--export([all/0, init_per_suite/1, end_per_suite/1, response/1]).
+
+-compile(export_all).
 
 all() -> [response].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(anthropic),
+    Config.
+
+end_per_suite(_) -> ok.
+
+init_per_testcase(_, Config) ->
     CertsDir = filename:join(filename:dirname(code:which(?MODULE)), "anthropic_https_SUITE_data"),
     {ok, Server, Port} = anthropic_stream_server:start(CertsDir),
     [{server, Server}, {port, Port}, {certs_dir, CertsDir} | Config].
 
-end_per_suite(Config) ->
+end_per_testcase(_, Config) ->
     anthropic_stream_server:stop(proplists:get_value(server, Config)).
 
 response(Config) ->
