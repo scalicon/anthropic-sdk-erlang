@@ -170,6 +170,7 @@ the URL, the API version and the timeouts. `Params` holds only the request body.
 | `messages` | `[message_param()]` | yes | Input messages, see [Messages](#messages). |
 | `system` | `binary()` \| `[map()]` | no | System prompt: context and instructions for the model, such as a goal or a role. A list holds text blocks. There is no `system` role in `messages`. |
 | `stop_sequences` | `[binary()]` | no | Custom strings that make the model stop. When one is generated, `stop_reason` is `<<"stop_sequence">>` and `stop_sequence` holds the match. |
+| `stream` | `boolean()` | no | Receive the answer as a stream of server-sent events, see [Streaming](#streaming). With `true` the result is a stream to read the events from. Default `false`. |
 | `tools` | `[map()]` | no | Definitions of tools the model may use. Each client tool has `name`, `description` and `input_schema` (a JSON schema). The model answers with `tool_use` blocks. |
 | `tool_choice` | `map()` | no | How the model uses the tools: a specific tool, any tool, decide by itself, or no tools. |
 | `thinking` | `map()` | no | Extended thinking configuration. When enabled, the response has `thinking` blocks before the answer. Needs a budget of at least 1024 tokens, which counts towards `max_tokens`. |
@@ -300,3 +301,155 @@ For an error returned by the API, `body` looks like this:
                                <<"message">> => <<"invalid x-api-key">>},
               <<"request_id">> => <<"req_011CgDb556GVvArpMegdsJ5N">>}}}}
 ```
+
+## Streaming
+
+`anthropic_client_messages:create/2` with `stream => true` makes the API answer with a stream of server-sent events, 
+so that the first words arrive long before the message is finished.
+
+There are two ways to read it, as in the
+[Python SDK](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#streaming-responses):
+
+| Erlang | Python | Gives |
+|--------|--------|-------|
+| `create(Client, Params#{stream => true})` | `client.messages.create(stream=True)` | `{ok, anthropic_stream:stream()}`: the raw events, nothing accumulated. |
+| `stream(Client, Params)` | `client.messages.stream()` | `{ok, anthropic_message_stream:stream()}`: the raw events, the events derived from them and the message accumulated along the way. |
+
+Either way the stream is read one event at a time with `next/1`, which returns
+`{ok, Event, Stream}` with the stream to pass to the next call, then `eos`
+once the answer is complete:
+
+```erlang
+{ok, Stream} = anthropic_client_messages:create(Client, #{
+    model => <<"claude-haiku-4-5-20251001">>,
+    max_tokens => 1024,
+    messages => [#{role => <<"user">>, content => <<"What is 2+2?">>}],
+    stream => true
+}),
+print(Stream).
+
+print(Stream) ->
+    case anthropic_stream:next(Stream) of
+        {ok, #{<<"delta">> := #{<<"type">> := <<"text_delta">>, <<"text">> := Text}}, Next} ->
+            io:format("~ts", [Text]),
+            print(Next);
+        {ok, _Event, Next} ->
+            print(Next);
+        eos ->
+            ok;
+        {error, _} = Error ->
+            Error
+    end.
+```
+
+The request is sent and its answer started by `create/2` or `stream/2`, so a
+refused request fails there, before any event is read. The events are taken
+from the mailbox of the process that opened the stream, so `next/1` must be
+called from that process. `close/1` ends a stream before it is complete, for
+example when the user has seen enough; the rest of the answer is never
+received.
+
+`recv_timeout` of the client is the time allowed between two parts of the
+answer, not for the answer as a whole, so it does not limit how long a message
+may take.
+
+### Events
+
+Each event is the JSON of the event decoded into a map with binary keys, and
+its `type` says what it carries. An answer is a `message_start`, then a
+`content_block_start`, any number of `content_block_delta` and a
+`content_block_stop` per content block, then a `message_delta` and a
+`message_stop`. Keep-alive events are not passed on. The events and their
+fields are described in the
+[streaming reference](https://platform.claude.com/docs/en/api/messages-streaming).
+
+The text of the answer arrives in the `text_delta` of a `content_block_delta`:
+
+```erlang
+#{<<"type">> => <<"content_block_delta">>,
+  <<"index">> => 0,
+  <<"delta">> => #{<<"type">> => <<"text_delta">>, <<"text">> => <<"2 + 2 = ">>}}
+```
+
+### The message while it is written
+
+`anthropic_client_messages:stream/2` accumulates the answer while it is read,
+so it ends with the same message a request without `stream` returns. This is
+the equivalent of `client.messages.stream` in the Python SDK. `Params` is the
+same as for `create/2`; `stream` needs not be given.
+
+`anthropic_message_stream:next/1` hands out each raw event first, then the
+events derived from it, which carry what the message holds so far. A derived
+event has atom keys and a raw one binary keys, so a clause can only match the
+kind it means. `anthropic_message_stream:snapshot/1` is the message as it
+stands after the items read so far, and `final_message/1` reads the rest of
+the stream and returns the message.
+
+```erlang
+{ok, Stream} = anthropic_client_messages:stream(Client, Params),
+{ok, Message} = anthropic_message_stream:final_message(Stream).
+```
+
+| Derived event | Carries |
+|---------------|---------|
+| `#{type => text, index, text, snapshot}` | The fragment of text, and the text of the block so far. |
+| `#{type => thinking, index, thinking, snapshot}` | The fragment of thinking, and the thinking of the block so far. |
+| `#{type => input_json, index, partial_json, snapshot}` | The JSON fragment of a tool call, and the JSON collected so far. It is text: the arguments only parse once the call is complete. |
+| `#{type => citation, index, citation, snapshot}` | The citation, and every citation of the block so far. |
+| `#{type => signature, index, signature}` | The signature of a thinking block, which arrives whole. |
+| `#{type => content_block_stop, index, content_block}` | The content block, complete. For a tool call its `input` is decoded by now. |
+| `#{type => message_stop, message}` | The message, complete. |
+
+A stream closed early with `anthropic_message_stream:close/1` keeps its
+snapshot, the message as far as it got. `final_message/1` gives
+`{error, empty_stream}` when the answer carried no event.
+
+### Text only
+
+`anthropic_message_stream:fold_text/3` reads the rest of the stream and calls
+`Fun` with each fragment of text and nothing else, the equivalent of
+`text_stream` in the Python SDK.
+
+```erlang
+{ok, Stream} = anthropic_client_messages:stream(Client, Params),
+Print = fun(Text, ok) -> io:format("~ts", [Text]), ok end,
+{ok, ok} = anthropic_message_stream:fold_text(Print, ok, Stream).
+```
+
+The text of a message that is already complete, however it was received, comes
+from `anthropic_message_accumulator:text/1`, the equivalent of
+`get_final_text()`. It joins every text block of the message, and a message
+that carries none, because the turn was a tool call or a thinking block only,
+gives `{error, no_text_content}`.
+
+```erlang
+{ok, Message} = anthropic_message_stream:final_message(Stream),
+{ok, <<"2 + 2 = 4">>} = anthropic_message_accumulator:text(Message).
+```
+
+### Return values
+
+Opening a stream with `create/2` or `stream/2`:
+
+| Result | When |
+|--------|------|
+| `{ok, Stream}` | The answer has started. |
+| `{error, {http_error, Error}}` | The API refused the request. See [HTTP errors](#http-errors). |
+| `{error, timeout}` | The answer did not start within `recv_timeout`. |
+| `{error, Reason}` | The request did not get an answer, for example a refused connection. `Reason` is the error from `httpc`. |
+| `{error, <<"Missed required fields for message API. Please provide model, max_tokens, messages.">>}` | `Params` has no `model`, `max_tokens` or `messages` key. No request is sent. |
+
+Reading it with `next/1`:
+
+| Result | When |
+|--------|------|
+| `{ok, Event, Stream}` | The next event. Pass `Stream` to the next call. |
+| `eos` | The answer is complete. |
+| `{error, {api_error, Body}}` | The API reported an error in the middle of the answer, for example an overloaded server. `Body` is the decoded error. The events that arrived before it are handed out first. |
+| `{error, timeout}` | No part of the answer arrived within `recv_timeout`. |
+| `{error, Reason}` | The connection failed. `Reason` is the error from `httpc`. |
+
+`anthropic_message_stream:next/1` can also give
+`{error, {unexpected_event, Type}}` or `{error, {invalid_tool_input, Json}}`
+when the answer itself is not well formed. After `eos` or an error the stream
+is over; do not call `next/1` on it again.

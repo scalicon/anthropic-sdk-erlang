@@ -7,19 +7,29 @@
 
 -moduledoc "Thin HTTP layer over `httpc`.".
 
--export([request/3]).
+-export([request/2, request/3, request/4, process_response/1]).
 
 -doc """
-Sends an HTTP request with `httpc:request/4` and decodes the JSON response.
+Sends an HTTP request with no `httpc` HTTP options.
 
-`Request` is the `httpc` request tuple `{Url, Headers, ContentType, Body}`.
+Same as `request(Method, Request, [])`, see `request/3`.
+""".
+-spec request(
+    Method :: post,
+    {
+        Url :: string(),
+        Headers :: [{string(), string()}],
+        ContentType :: string(),
+        Body :: iodata()
+    }
+) -> {ok, map()} | {error, term()}.
+request(Method, Request) ->
+    request(Method, Request, []).
 
-`HttpOpts` are the `httpc` HTTP options, for example `{timeout, Ms}` and
-`{connect_timeout, Ms}`.
+-doc """
+Sends an HTTP request with no `httpc` options.
 
-Returns `{ok, Decoded}` for a 2xx status, where `Decoded` is the response body
-decoded into a map with binary keys. Any other status gives
-`{error, {http_error, #{status, request_id, body}}}`, see `process_response/1`.
+Same as `request(Method, Request, HttpOpts, [])`, see `request/4`.
 """.
 -spec request(
     Method :: post,
@@ -32,11 +42,36 @@ decoded into a map with binary keys. Any other status gives
     HttpOpts :: [{atom(), term()}]
 ) -> {ok, map()} | {error, term()}.
 request(Method, Request, HttpOpts) ->
-    process_response(httpc:request(Method, Request, HttpOpts, [{body_format, binary}])).
+    request(Method, Request, HttpOpts, []).
 
-%% ===================
-%% Internal functions
-%% ===================
+-doc """
+Sends an HTTP request with `httpc:request/4` and decodes the JSON response.
+
+`Request` is the `httpc` request tuple `{Url, Headers, ContentType, Body}`.
+
+`HttpOpts` are the `httpc` HTTP options, for example `{timeout, Ms}` and
+`{connect_timeout, Ms}`.
+
+`Opts` are the `httpc` options; the body is always asked for as a binary.
+
+Returns `{ok, Decoded}` for a 2xx status, where `Decoded` is the response body
+decoded into a map with binary keys, or `{ok, RequestId}` for an asynchronous
+request. Any other status gives
+`{error, {http_error, #{status, request_id, body}}}`, see `process_response/1`.
+""".
+-spec request(
+    Method :: post,
+    {
+        Url :: string(),
+        Headers :: [{string(), string()}],
+        ContentType :: string(),
+        Body :: iodata()
+    },
+    HttpOpts :: [{atom(), term()}],
+    Opts :: [{atom(), term()}]
+) -> {ok, map() | reference()} | {error, term()}.
+request(Method, Request, HttpOpts, Opts) ->
+    process_response(httpc:request(Method, Request, HttpOpts, [{body_format, binary} | Opts])).
 
 -doc """
 Decodes the body of an `httpc` response.
@@ -45,6 +80,9 @@ Takes the `{ok, {{HttpVersion, Code, Reason}, Headers, Body}}` result of
 `httpc:request/4` and returns:
 
   * `{ok, DecodedBody}` for a 2xx status code;
+  * `{ok, RequestId}` unchanged for an asynchronous request, which has no body
+    to decode yet. `anthropic_stream` calls this function again with each
+    response `httpc` then delivers to it;
   * `{error, {http_error, #{status, request_id, body}}}` for any other status.
     `request_id` is the `request-id` response header (or `undefined`); `body` is
     the decoded JSON error, or the raw binary when it is not JSON;
@@ -56,9 +94,10 @@ Takes the `{ok, {{HttpVersion, Code, Reason}, Headers, Body}}` result of
         Headers :: [{string(), string()}],
         Body :: binary()
     }}
+    | {ok, reference()}
     | {error, term()}
 ) ->
-    {ok, map()}
+    {ok, map() | reference()}
     | {error,
         {http_error, #{
             status := integer(),
@@ -66,6 +105,8 @@ Takes the `{ok, {{HttpVersion, Code, Reason}, Headers, Body}}` result of
             body := json:decode_value() | binary()
         }}}
     | {error, term()}.
+process_response({ok, RequestId}) when is_reference(RequestId) ->
+    {ok, RequestId};
 process_response({ok, {{_, Code, _}, _, Body}}) when Code >= 200, Code =< 299 ->
     {ok, decode_response_body(Body)};
 process_response({ok, {{_, Code, _}, Headers, Body}}) ->

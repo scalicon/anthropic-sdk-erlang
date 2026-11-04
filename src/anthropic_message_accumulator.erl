@@ -1,0 +1,307 @@
+%% Copyright (c) 2026 Scalicon Inc.
+%% SPDX-License-Identifier: MIT
+%%
+%% Licensed under the MIT License. See LICENSE in the project root.
+
+-module(anthropic_message_accumulator).
+
+-moduledoc """
+Folds the events of a streamed message into the message it describes.
+
+The result has the same shape as the body of a non-streaming
+`anthropic_client_messages:create/2` and is complete once `message_stop`
+arrives. This is the equivalent of `get_final_message()` in the Python SDK and
+of `Message.Accumulate` in the Go SDK.
+
+```erlang
+1> {ok, Snapshot} = anthropic_message_accumulator:accumulate(Event, undefined),
+2> {ok, Message} = anthropic_message_accumulator:accumulate(NextEvent, Snapshot).
+```
+
+The accumulator is pure, so the snapshot of a stream that was cut short is
+still the message as far as it got.
+""".
+
+-export([accumulate/2, build_events/2, text/1]).
+
+-export_type([message/0, snapshot/0, derived_event/0]).
+
+-doc "An accumulated message, shaped like the body of a non-streaming answer.".
+-type message() :: #{binary() => json:decode_value()}.
+
+-doc "An accumulated message, or `undefined` before `message_start` arrives.".
+-type snapshot() :: message() | undefined.
+
+-doc "A raw stream event, decoded from the `data` field of an SSE event.".
+-type event() :: #{binary() => json:decode_value()}.
+
+-doc """
+An event built from a raw event and the snapshot it was folded into.
+
+Its keys are atoms, so it can never be taken for a raw event of the API, whose
+keys are binaries. `type` says what it carries:
+
+  * `text` and `thinking` - the fragment this event added, and `snapshot`,
+    everything the block holds so far;
+  * `input_json` - the JSON fragment of a tool call, and `snapshot`, the JSON
+    collected so far. That is text, not a decoded object: the arguments of a
+    call only parse once the call is complete;
+  * `citation` - the citation this event added, and `snapshot`, every citation
+    of the block so far;
+  * `signature` - the signature of a thinking block, which arrives whole;
+  * `content_block_stop` - the content block, complete;
+  * `message_stop` - the message, complete.
+
+`index` is the content block the event belongs to, as the raw event numbered
+it.
+""".
+-type derived_event() :: #{type := atom(), _ => _}.
+
+-doc """
+Folds one event into the snapshot of the message.
+
+`Snapshot` is `undefined` for the first event, which the API sends as
+`message_start`; every later call takes the snapshot returned by the previous
+one. An event of an unknown type leaves the snapshot unchanged, so that a type
+added to the API later does not break the fold.
+
+Returns `{ok, Snapshot}`, or:
+
+  * `{error, {unexpected_event, Type}}` when an event other than
+    `message_start` opens the stream;
+  * `{error, {unknown_content_block, Index}}` when a delta addresses a content
+    block that never started;
+  * `{error, {invalid_tool_input, Json}}` when the JSON input of a tool call
+    does not parse once the block is complete.
+""".
+-spec accumulate(Event :: event(), Snapshot :: snapshot()) ->
+    {ok, message()} | {error, term()}.
+accumulate(#{<<"type">> := <<"message_start">>, <<"message">> := Message}, _) ->
+    {ok, Message};
+accumulate(#{<<"type">> := Type}, undefined) ->
+    {error, {unexpected_event, Type}};
+accumulate(#{<<"type">> := <<"content_block_start">>, <<"content_block">> := Block}, Snapshot) ->
+    {ok, update_content(Snapshot, content(Snapshot) ++ [Block])};
+accumulate(#{<<"type">> := <<"content_block_delta">>, <<"index">> := Index, <<"delta">> := Delta}, Snapshot) ->
+    with_block(Index, Snapshot, fun(Block) -> {ok, apply_delta(Delta, Block)} end);
+accumulate(#{<<"type">> := <<"content_block_stop">>, <<"index">> := Index}, Snapshot) ->
+    with_block(Index, Snapshot, fun close_block/1);
+accumulate(#{<<"type">> := <<"message_delta">>} = Event, Snapshot) ->
+    Delta = maps:get(<<"delta">>, Event, #{}),
+    Usage = maps:get(<<"usage">>, Event, #{}),
+    {ok, apply_usage(Usage, apply_message_delta(Delta, Snapshot))};
+accumulate(_, Snapshot) ->
+    {ok, Snapshot}.
+
+-doc """
+Builds the derived events of one raw event.
+
+This is the equivalent of the events `client.messages.stream` yields on top of
+the raw ones in the Python SDK: a fragment comes with what the block holds so
+far, and a block or a message comes complete once it is.
+
+`Snapshot` is the snapshot `accumulate/2` returned for `Event`, so a derived
+event can carry what the message holds at that point. A raw event that adds
+nothing of its own, such as `message_start`, or a delta of a type this version
+does not know, gives the empty list.
+
+```erlang
+1> {ok, Snapshot} = anthropic_message_accumulator:accumulate(Event, Previous),
+2> Derived = anthropic_message_accumulator:build_events(Event, Snapshot).
+[#{type => text, index => 0, text => <<" there!">>, snapshot => <<"Hello there!">>}]
+```
+""".
+-spec build_events(Event :: event(), Snapshot :: snapshot()) -> [derived_event()].
+build_events(_, undefined) ->
+    [];
+build_events(#{<<"type">> := <<"content_block_delta">>, <<"index">> := Index, <<"delta">> := Delta}, Snapshot) ->
+    case block_at(Index, Snapshot) of
+        {ok, Block} -> delta_events(Delta, Index, Block);
+        error -> []
+    end;
+build_events(#{<<"type">> := <<"content_block_stop">>, <<"index">> := Index}, Snapshot) ->
+    case block_at(Index, Snapshot) of
+        {ok, Block} -> [#{type => content_block_stop, index => Index, content_block => Block}];
+        error -> []
+    end;
+build_events(#{<<"type">> := <<"message_stop">>}, Snapshot) ->
+    [#{type => message_stop, message => Snapshot}];
+build_events(_, _) ->
+    [].
+
+-doc """
+The text of a message: the `text` of every text block of it, joined.
+
+This is `get_final_text()` of the Python SDK. A message that carries no text
+block at all, because the turn was a tool call or a thinking block only, gives
+`{error, no_text_content}` rather than an empty binary.
+""".
+-spec text(Message :: message()) -> {ok, binary()} | {error, no_text_content}.
+text(Message) ->
+    case [Text || #{<<"type">> := <<"text">>, <<"text">> := Text} <- content(Message)] of
+        [] -> {error, no_text_content};
+        Texts -> {ok, iolist_to_binary(Texts)}
+    end.
+
+%% ===================
+%% Internal functions
+%% ===================
+
+-doc "The content blocks of the snapshot.".
+-spec content(Snapshot :: message()) -> [map()].
+content(Snapshot) ->
+    maps:get(<<"content">>, Snapshot, []).
+
+-doc "Replaces the content blocks of the snapshot.".
+-spec update_content(Snapshot :: message(), Blocks :: [map()]) -> message().
+update_content(Snapshot, Blocks) ->
+    Snapshot#{<<"content">> => Blocks}.
+
+-doc """
+Applies `Fun` to the content block at `Index` and puts the result back into the
+snapshot. A block that never started gives `{error, {unknown_content_block, Index}}`.
+""".
+-spec with_block(
+    Index :: non_neg_integer(),
+    Snapshot :: message(),
+    Fun :: fun((map()) -> {ok, map()} | {error, term()})
+) -> {ok, message()} | {error, term()}.
+with_block(Index, Snapshot, Fun) ->
+    Blocks = content(Snapshot),
+    case Index < length(Blocks) of
+        true ->
+            {Before, [Block | After]} = lists:split(Index, Blocks),
+            case Fun(Block) of
+                {ok, Updated} -> {ok, update_content(Snapshot, Before ++ [Updated | After])};
+                {error, _} = Error -> Error
+            end;
+        false ->
+            {error, {unknown_content_block, Index}}
+    end.
+
+-doc "The content block at `Index`, or `error` when no such block started.".
+-spec block_at(Index :: non_neg_integer(), Snapshot :: message()) -> {ok, map()} | error.
+block_at(Index, Snapshot) ->
+    Blocks = content(Snapshot),
+    case is_integer(Index) andalso Index >= 0 andalso Index < length(Blocks) of
+        true -> {ok, lists:nth(Index + 1, Blocks)};
+        false -> error
+    end.
+
+-doc """
+Builds the derived events of one `content_block_delta`.
+
+`Block` is the block the delta was already folded into, so what it holds is
+the snapshot the event carries. A delta of an unknown type gives no event.
+""".
+-spec delta_events(Delta :: map(), Index :: non_neg_integer(), Block :: map()) -> [derived_event()].
+delta_events(#{<<"type">> := <<"text_delta">>, <<"text">> := Text}, Index, Block) ->
+    [#{type => text, index => Index, text => Text, snapshot => maps:get(<<"text">>, Block, <<>>)}];
+delta_events(#{<<"type">> := <<"thinking_delta">>, <<"thinking">> := Thinking}, Index, Block) ->
+    [#{
+        type => thinking,
+        index => Index,
+        thinking => Thinking,
+        snapshot => maps:get(<<"thinking">>, Block, <<>>)
+    }];
+delta_events(#{<<"type">> := <<"input_json_delta">>, <<"partial_json">> := Json}, Index, Block) ->
+    [#{
+        type => input_json,
+        index => Index,
+        partial_json => Json,
+        snapshot => maps:get(partial_json, Block, <<>>)
+    }];
+delta_events(#{<<"type">> := <<"signature_delta">>, <<"signature">> := Signature}, Index, _Block) ->
+    [#{type => signature, index => Index, signature => Signature}];
+delta_events(#{<<"type">> := <<"citations_delta">>, <<"citation">> := Citation}, Index, Block) ->
+    [#{
+        type => citation,
+        index => Index,
+        citation => Citation,
+        snapshot => nullable_list(maps:get(<<"citations">>, Block, []))
+    }];
+delta_events(_, _, _) ->
+    [].
+
+-doc """
+Applies one `content_block_delta` to the content block it addresses.
+
+Text, thinking and the partial JSON of a tool call are appended to what the
+block holds so far; a signature replaces it; a citation is appended to the
+citations of the block. A delta of an unknown type leaves the block unchanged.
+
+The partial JSON of a tool call cannot be decoded before the call is complete,
+so it is collected under the key `partial_json`, which `close_block/1` turns
+into the `input` of the block. The key is an atom, so it can never collide
+with a field of the API, whose keys are binaries.
+""".
+-spec apply_delta(Delta :: map(), Block :: map()) -> map().
+apply_delta(#{<<"type">> := <<"text_delta">>, <<"text">> := Text}, Block) ->
+    Block#{<<"text">> => <<(maps:get(<<"text">>, Block, <<>>))/binary, Text/binary>>};
+apply_delta(#{<<"type">> := <<"thinking_delta">>, <<"thinking">> := Thinking}, Block) ->
+    Block#{<<"thinking">> => <<(maps:get(<<"thinking">>, Block, <<>>))/binary, Thinking/binary>>};
+apply_delta(#{<<"type">> := <<"input_json_delta">>, <<"partial_json">> := Json}, Block) ->
+    Block#{partial_json => <<(maps:get(partial_json, Block, <<>>))/binary, Json/binary>>};
+apply_delta(#{<<"type">> := <<"signature_delta">>, <<"signature">> := Signature}, Block) ->
+    Block#{<<"signature">> => Signature};
+apply_delta(#{<<"type">> := <<"citations_delta">>, <<"citation">> := Citation}, Block) ->
+    Citations = maps:get(<<"citations">>, Block, null),
+    Block#{<<"citations">> => nullable_list(Citations) ++ [Citation]};
+apply_delta(_, Block) ->
+    Block.
+
+-doc "`null`, which the API sends for an empty list, read as the empty list.".
+-spec nullable_list(json:decode_value()) -> list().
+nullable_list(null) -> [];
+nullable_list(List) when is_list(List) -> List.
+
+-doc """
+Completes a content block on `content_block_stop`.
+
+Only a tool call needs anything: the JSON collected from its
+`input_json_delta` events is decoded into the `input` of the block. A block
+whose input arrived empty keeps the `input` that `content_block_start` gave it.
+""".
+-spec close_block(Block :: map()) -> {ok, map()} | {error, term()}.
+close_block(#{partial_json := <<>>} = Block) ->
+    {ok, maps:remove(partial_json, Block)};
+close_block(#{partial_json := Json} = Block) ->
+    try json:decode(Json) of
+        Input -> {ok, maps:remove(partial_json, Block#{<<"input">> => Input})}
+    catch
+        error:_ -> {error, {invalid_tool_input, Json}}
+    end;
+close_block(Block) ->
+    {ok, Block}.
+
+-doc """
+Applies the `delta` of a `message_delta` to the snapshot.
+
+`stop_reason`, `stop_sequence` and `stop_details` are always sent, and `null`
+is their final value when the turn carries no such detail, so they replace
+whatever the snapshot holds. Any other field, such as `container`, is applied
+only when the API actually sent a value for it.
+""".
+-spec apply_message_delta(Delta :: map(), Snapshot :: message()) -> message().
+apply_message_delta(Delta, Snapshot) ->
+    AlwaysSent = [<<"stop_reason">>, <<"stop_sequence">>, <<"stop_details">>],
+    Replaced = maps:with(AlwaysSent, Delta),
+    Set = drop_nulls(maps:without(AlwaysSent, Delta)),
+    maps:merge(maps:merge(Snapshot, Replaced), Set).
+
+-doc """
+Applies the `usage` of a `message_delta` to the snapshot.
+
+Every count is a cumulative total for the whole message, so it overwrites
+rather than adds. The counts that do not apply to the turn are left out, and
+there `message_start` keeps the last word.
+""".
+-spec apply_usage(Usage :: map(), Snapshot :: message()) -> message().
+apply_usage(Usage, Snapshot) ->
+    Current = maps:get(<<"usage">>, Snapshot, #{}),
+    Snapshot#{<<"usage">> => maps:merge(Current, drop_nulls(Usage))}.
+
+-doc "Drops the keys the API sent as `null`, which mean \"does not apply\".".
+-spec drop_nulls(Map :: map()) -> map().
+drop_nulls(Map) ->
+    maps:filter(fun(_, Value) -> Value =/= null end, Map).

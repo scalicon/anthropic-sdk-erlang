@@ -46,6 +46,33 @@ verifies no certificate at all, needs `cacertfile`:
 
 See [Server certificate verification](docs/API.md#server-certificate-verification).
 
+## Streaming
+
+`anthropic_client_messages:create/2` with `stream => true` makes the API answer with a stream of server-sent events, 
+so that the first words arrive long before the message is finished.
+
+```erlang
+{ok, Stream} = anthropic_client_messages:create(Client, #{
+    model => <<"claude-haiku-4-5-20251001">>,
+    max_tokens => 1024,
+    messages => [#{role => <<"user">>, content => <<"What is 2+2?">>}],
+    stream => true
+}),
+{ok, Event, Stream1} = anthropic_stream:next(Stream).
+```
+
+This is the equivalent of
+[streaming responses](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#streaming-responses)
+in the Python SDK: the raw events, one per `next/1`, then `eos`.
+
+Use `anthropic_client_messages:stream/2`, the equivalent of
+`client.messages.stream`, to have the message accumulated while it is read:
+
+```erlang
+{ok, Stream} = anthropic_client_messages:stream(Client, Params),
+{ok, Message} = anthropic_message_stream:final_message(Stream).
+```
+
 ## Documentation
 
 - [API reference](API.md): options, types, defaults, parameters, the response and errors.
