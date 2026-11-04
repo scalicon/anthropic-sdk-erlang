@@ -14,7 +14,7 @@ The requests go to a local `anthropic_stream_server` that answers with a canned
 `anthropic_https_server`.
 
 Cases:
-  `final_message` - `final_message/1` of `stream/2` reads the whole stream
+  `get_final_message` - `get_final_message/1` of `stream/2` reads the whole stream
     back into the message it describes.
   `raw_events` - `create/2` with `stream => true` gives every event but
     `ping`, in order, then `eos`.
@@ -24,7 +24,7 @@ Cases:
   `derived_events` - the events built on top of the raw ones, in order.
   `stream_message_close_early` - a message stream closed early keeps the
     message as far as it got.
-  `fold_text` - `fold_text/3` sees the text and nothing else.
+  `text_stream` - `text_stream/3` sees the text and nothing else.
   `final_text` - the text of a message, joined over its text blocks.
   `api_error_event` - an `error` event gives `{error, {api_error, Body}}`.
   `http_error` - a non-2xx answer, which the API does not stream, gives
@@ -39,13 +39,13 @@ Cases:
 -compile(export_all).
 
 all() -> [
-    final_message,
+    get_final_message,
     raw_events,
     close_early,
     stream_message,
     derived_events,
     stream_message_close_early,
-    fold_text,
+    text_stream,
     final_text,
     api_error_event,
     http_error,
@@ -78,7 +78,7 @@ end_per_testcase(_, Config) ->
 %% Cases
 %% ===================
 
-final_message(Config) ->
+get_final_message(Config) ->
     {ok, Message} = read_message(client(Config)),
     #{
         <<"id">> := <<"msg_011Cg7Y2g7E7nBAqVAqpNQau">>,
@@ -124,13 +124,13 @@ stream_message(Config) ->
     %% Every text fragment comes with the text of its block so far, and the
     %% snapshot is a message from the first event on.
     {ok, Stream} = anthropic_client_messages:stream(client(Config), params()),
-    undefined = anthropic_message_stream:snapshot(Stream),
+    undefined = anthropic_message_stream:current_message_snapshot(Stream),
     {eos, Items} = drain(fun anthropic_message_stream:next/1, Stream),
     [{<<"Hello">>, <<"Hello">>}, {<<" there!">>, <<"Hello there!">>}] =
         [{Text, Block} || #{type := text, text := Text, snapshot := Block} <- Items],
     #{type := message_stop, message := Message} = lists:last(Items),
     #{<<"id">> := <<"msg_011Cg7Y2g7E7nBAqVAqpNQau">>} = Message,
-    %% The message is the one `final_message/1` gives.
+    %% The message is the one `get_final_message/1` gives.
     {ok, Message} = read_message(client(Config)).
 
 derived_events(Config) ->
@@ -158,12 +158,12 @@ stream_message_close_early(Config) ->
     Stream1 = skip_to_text(Stream),
     ok = anthropic_message_stream:close(Stream1),
     #{<<"content">> := [#{<<"text">> := <<"Hello">>}], <<"stop_reason">> := null} =
-        anthropic_message_stream:snapshot(Stream1).
+        anthropic_message_stream:current_message_snapshot(Stream1).
 
-fold_text(Config) ->
+text_stream(Config) ->
     {ok, Stream} = anthropic_client_messages:stream(client(Config), params()),
     Append = fun(Text, Acc) -> [Text | Acc] end,
-    {ok, Reversed} = anthropic_message_stream:fold_text(Append, [], Stream),
+    {ok, Reversed} = anthropic_message_stream:text_stream(Append, [], Stream),
     [<<"Hello">>, <<" there!">>] = lists:reverse(Reversed).
 
 final_text(Config) ->
@@ -222,7 +222,7 @@ stream_params() -> (params())#{stream => true}.
 
 read_message(Client) ->
     {ok, Stream} = anthropic_client_messages:stream(Client, params()),
-    anthropic_message_stream:final_message(Stream).
+    anthropic_message_stream:get_final_message(Stream).
 
 %% Reads a stream with `Next` to its end: `{eos | Error, Items}`.
 drain(Next, Stream) ->

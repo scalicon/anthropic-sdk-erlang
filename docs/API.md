@@ -381,14 +381,25 @@ same as for `create/2`; `stream` needs not be given.
 `anthropic_message_stream:next/1` hands out each raw event first, then the
 events derived from it, which carry what the message holds so far. A derived
 event has atom keys and a raw one binary keys, so a clause can only match the
-kind it means. `anthropic_message_stream:snapshot/1` is the message as it
-stands after the items read so far, and `final_message/1` reads the rest of
-the stream and returns the message.
+kind it means.
 
 ```erlang
 {ok, Stream} = anthropic_client_messages:stream(Client, Params),
-{ok, Message} = anthropic_message_stream:final_message(Stream).
+{ok, Message} = anthropic_message_stream:get_final_message(Stream).
 ```
+
+The functions of `anthropic_message_stream` are named after the
+[streaming helpers](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#streaming-helpers)
+of the Python SDK:
+
+| Erlang | Python | Does |
+|--------|--------|------|
+| `next/1` | `for event in stream` | Returns the next raw or derived event. |
+| `text_stream/3` | [`stream.text_stream`](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#streaming-helpers) | Reads the rest of the stream and folds a function over the fragments of text. |
+| `get_final_message/1` | [`stream.get_final_message()`](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#streaming-helpers) | Reads the rest of the stream and returns the message. |
+| `current_message_snapshot/1` | `stream.current_message_snapshot` | Returns the message as it stands after the items read so far, `undefined` before the first one. |
+| `close/1` | `stream.close()` | Closes the stream before it has ended. |
+| `anthropic_message_accumulator:text/1` | `stream.get_final_text()` | Joins the text blocks of a complete message. |
 
 | Derived event | Carries |
 |---------------|---------|
@@ -401,19 +412,21 @@ the stream and returns the message.
 | `#{type => message_stop, message}` | The message, complete. |
 
 A stream closed early with `anthropic_message_stream:close/1` keeps its
-snapshot, the message as far as it got. `final_message/1` gives
-`{error, empty_stream}` when the answer carried no event.
+snapshot, `current_message_snapshot/1`, the message as far as it got.
+`get_final_message/1` gives `{error, empty_stream}` when the answer carried no
+event.
 
 ### Text only
 
-`anthropic_message_stream:fold_text/3` reads the rest of the stream and calls
-`Fun` with each fragment of text and nothing else, the equivalent of
-`text_stream` in the Python SDK.
+`anthropic_message_stream:text_stream/3` reads the rest of the stream and
+calls `Fun` with each fragment of text and nothing else, the equivalent of
+[`text_stream`](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#streaming-helpers)
+in the Python SDK. It returns `{ok, Acc}` or an error of `next/1`.
 
 ```erlang
 {ok, Stream} = anthropic_client_messages:stream(Client, Params),
 Print = fun(Text, ok) -> io:format("~ts", [Text]), ok end,
-{ok, ok} = anthropic_message_stream:fold_text(Print, ok, Stream).
+{ok, ok} = anthropic_message_stream:text_stream(Print, ok, Stream).
 ```
 
 The text of a message that is already complete, however it was received, comes
@@ -423,7 +436,7 @@ that carries none, because the turn was a tool call or a thinking block only,
 gives `{error, no_text_content}`.
 
 ```erlang
-{ok, Message} = anthropic_message_stream:final_message(Stream),
+{ok, Message} = anthropic_message_stream:get_final_message(Stream),
 {ok, <<"2 + 2 = 4">>} = anthropic_message_accumulator:text(Message).
 ```
 

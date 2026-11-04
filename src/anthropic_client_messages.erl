@@ -87,11 +87,11 @@ This is the equivalent of `client.messages.stream` in the Python SDK: it
 sends the same request as `create/2` with `stream => true` and wraps the raw
 stream into an `anthropic_message_stream:stream()`, whose `next/1` hands out
 the raw events together with the events derived from them and whose
-`final_message/1` returns the message they describe.
+`get_final_message/1` returns the message they describe.
 
 ```erlang
 {ok, Stream} = anthropic_client_messages:stream(Client, Params),
-{ok, Message} = anthropic_message_stream:final_message(Stream).
+{ok, Message} = anthropic_message_stream:get_final_message(Stream).
 ```
 
 `Client` and `Params` are the same as for `create/2`; `stream` is set by this

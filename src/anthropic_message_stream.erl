@@ -18,8 +18,13 @@ request without `stream` returns.
 {ok, Stream} = anthropic_client_messages:stream(Client, Params),
 {ok, Item, Stream1} = anthropic_message_stream:next(Stream),
 ...
-{ok, Message} = anthropic_message_stream:final_message(StreamN).
+{ok, Message} = anthropic_message_stream:get_final_message(StreamN).
 ```
+
+The functions are named after the
+[streaming helpers](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#streaming-helpers)
+of the Python SDK: `text_stream/3`, `get_final_message/1` and
+`current_message_snapshot/1`.
 
 `next/1` hands out each raw event first, then the events derived from it by
 `anthropic_message_accumulator:build_events/2`. Raw events have binary keys
@@ -28,7 +33,7 @@ and derived ones atom keys, so a clause can only match the kind it means.
 Like `anthropic_stream`, it must be read from the process that opened it.
 """.
 
--export([new/1, next/1, snapshot/1, final_message/1, fold_text/3, close/1]).
+-export([new/1, next/1, current_message_snapshot/1, get_final_message/1, text_stream/3, close/1]).
 
 -export_type([stream/0, item/0]).
 
@@ -78,8 +83,8 @@ next(#{raw := Raw, snapshot := Snapshot} = Stream) ->
 The message as it stands after the items read so far, or `undefined` before
 the first one. This is `current_message_snapshot` of the Python SDK.
 """.
--spec snapshot(Stream :: stream()) -> anthropic_message_accumulator:snapshot().
-snapshot(#{snapshot := Snapshot}) ->
+-spec current_message_snapshot(Stream :: stream()) -> anthropic_message_accumulator:snapshot().
+current_message_snapshot(#{snapshot := Snapshot}) ->
     Snapshot.
 
 -doc """
@@ -89,12 +94,12 @@ This is `get_final_message()` of the Python SDK. Returns `{ok, Message}`, an
 error of `next/1`, or `{error, empty_stream}` when the answer carried no
 event at all.
 """.
--spec final_message(Stream :: stream()) ->
+-spec get_final_message(Stream :: stream()) ->
     {ok, anthropic_message_accumulator:message()} | {error, term()}.
-final_message(Stream) ->
+get_final_message(Stream) ->
     case next(Stream) of
-        {ok, _Item, NewStream} -> final_message(NewStream);
-        eos -> final_snapshot(snapshot(Stream));
+        {ok, _Item, NewStream} -> get_final_message(NewStream);
+        eos -> final_snapshot(current_message_snapshot(Stream));
         {error, _} = Error -> Error
     end.
 
@@ -107,15 +112,15 @@ over. Returns `{ok, Acc}` or an error of `next/1`.
 
 ```erlang
 Print = fun(Text, ok) -> io:format("~ts", [Text]), ok end,
-{ok, ok} = anthropic_message_stream:fold_text(Print, ok, Stream).
+{ok, ok} = anthropic_message_stream:text_stream(Print, ok, Stream).
 ```
 """.
--spec fold_text(Fun :: fun((Text :: binary(), Acc :: term()) -> term()), Acc :: term(), Stream :: stream()) ->
+-spec text_stream(Fun :: fun((Text :: binary(), Acc :: term()) -> term()), Acc :: term(), Stream :: stream()) ->
     {ok, term()} | {error, term()}.
-fold_text(Fun, Acc, Stream) ->
+text_stream(Fun, Acc, Stream) ->
     case next(Stream) of
-        {ok, #{type := text, text := Text}, NewStream} -> fold_text(Fun, Fun(Text, Acc), NewStream);
-        {ok, _Item, NewStream} -> fold_text(Fun, Acc, NewStream);
+        {ok, #{type := text, text := Text}, NewStream} -> text_stream(Fun, Fun(Text, Acc), NewStream);
+        {ok, _Item, NewStream} -> text_stream(Fun, Acc, NewStream);
         eos -> {ok, Acc};
         {error, _} = Error -> Error
     end.

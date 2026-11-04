@@ -70,7 +70,7 @@ Use `anthropic_client_messages:stream/2`, the equivalent of
 
 ```erlang
 {ok, Stream} = anthropic_client_messages:stream(Client, Params),
-{ok, Message} = anthropic_message_stream:final_message(Stream).
+{ok, Message} = anthropic_message_stream:get_final_message(Stream).
 ```
 
 ## Documentation
