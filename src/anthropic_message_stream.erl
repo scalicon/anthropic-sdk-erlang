@@ -98,7 +98,7 @@ event at all.
     {ok, anthropic_message_accumulator:message()} | {error, term()}.
 get_final_message(Stream) ->
     case next(Stream) of
-        {ok, _Item, NewStream} -> get_final_message(NewStream);
+        {ok, _, NewStream} -> get_final_message(NewStream);
         eos -> final_snapshot(current_message_snapshot(Stream));
         {error, _} = Error -> Error
     end.
@@ -120,7 +120,7 @@ Print = fun(Text, ok) -> io:format("~ts", [Text]), ok end,
 text_stream(Fun, Acc, Stream) ->
     case next(Stream) of
         {ok, #{type := text, text := Text}, NewStream} -> text_stream(Fun, Fun(Text, Acc), NewStream);
-        {ok, _Item, NewStream} -> text_stream(Fun, Acc, NewStream);
+        {ok, _, NewStream} -> text_stream(Fun, Acc, NewStream);
         eos -> {ok, Acc};
         {error, _} = Error -> Error
     end.

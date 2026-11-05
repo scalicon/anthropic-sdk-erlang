@@ -238,7 +238,7 @@ drain(Next, Stream, Acc) ->
 skip_to_text(Stream) ->
     case anthropic_message_stream:next(Stream) of
         {ok, #{type := text}, Stream1} -> Stream1;
-        {ok, _Item, Stream1} -> skip_to_text(Stream1)
+        {ok, _, Stream1} -> skip_to_text(Stream1)
     end.
 
 %% ===================

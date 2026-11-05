@@ -119,7 +119,7 @@ next(#{request_id := RequestId, timeout := Timeout, sse := Sse} = Stream) ->
         {http, {RequestId, stream, Chunk}} ->
             {SseEvents, NewSse} = anthropic_sse:decode(Chunk, Sse),
             next(Stream#{sse := NewSse, pending := decode_events(SseEvents)});
-        {http, {RequestId, stream_end, _Headers}} ->
+        {http, {RequestId, stream_end, _}} ->
             eos;
         {http, {RequestId, {error, Reason}}} ->
             {error, Reason}

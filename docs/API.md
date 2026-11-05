@@ -333,7 +333,7 @@ print(Stream) ->
         {ok, #{<<"delta">> := #{<<"type">> := <<"text_delta">>, <<"text">> := Text}}, Next} ->
             io:format("~ts", [Text]),
             print(Next);
-        {ok, _Event, Next} ->
+        {ok, _, Next} ->
             print(Next);
         eos ->
             ok;

@@ -211,7 +211,7 @@ delta_events(#{<<"type">> := <<"input_json_delta">>, <<"partial_json">> := Json}
         partial_json => Json,
         snapshot => maps:get(partial_json, Block, <<>>)
     }];
-delta_events(#{<<"type">> := <<"signature_delta">>, <<"signature">> := Signature}, Index, _Block) ->
+delta_events(#{<<"type">> := <<"signature_delta">>, <<"signature">> := Signature}, Index, _) ->
     [#{type => signature, index => Index, signature => Signature}];
 delta_events(#{<<"type">> := <<"citations_delta">>, <<"citation">> := Citation}, Index, Block) ->
     [#{
