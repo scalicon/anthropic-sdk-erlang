@@ -70,20 +70,21 @@ decode(Chunk, #{buffer := Buffer} = State) ->
 %% ===================
 
 -doc """
-Takes one `\\n`-terminated line off `Rest` at a time until the tail holds no
-complete line, which is then kept in the buffer. `Acc` holds the events
-decoded so far, most recent first.
+Takes one line off `Rest` at a time until the tail holds no complete line,
+which is then kept in the buffer. A line ends with `\\r\\n`, `\\n` or `\\r`; a
+`\\r` that ends `Rest` is kept in the buffer too, as the `\\n` of it may come
+with the next chunk. `Acc` holds the events decoded so far, most recent first.
 """.
 -spec decode_lines(Rest :: binary(), State :: decoder(), Acc :: [event()]) -> {[event()], decoder()}.
 decode_lines(Rest, State, Acc) ->
-    case binary:split(Rest, <<"\n">>) of
-        [Tail] ->
-            {lists:reverse(Acc), State#{buffer := Tail}};
-        [Line, Tail] ->
-            case decode_line(strip_cr(Line), State) of
+    case binary:split(Rest, [<<"\r\n">>, <<"\n">>, <<"\r">>]) of
+        [Line, Tail] when Tail =/= <<>>; binary_part(Rest, byte_size(Rest), -1) =/= <<"\r">> ->
+            case decode_line(Line, State) of
                 {event, Event, NewState} -> decode_lines(Tail, NewState, [Event | Acc]);
                 {continue, NewState} -> decode_lines(Tail, NewState, Acc)
-            end
+            end;
+        _ ->
+            {lists:reverse(Acc), State#{buffer := Rest}}
     end.
 
 -doc """
@@ -132,13 +133,3 @@ split_field(Line) ->
 -spec join_data(Data :: [binary()]) -> binary().
 join_data(Data) ->
     iolist_to_binary(lists:join(<<"\n">>, lists:reverse(Data))).
-
--doc "Drops the `\\r` of a `\\r\\n` line ending.".
--spec strip_cr(Line :: binary()) -> binary().
-strip_cr(<<>>) ->
-    <<>>;
-strip_cr(Line) ->
-    case binary:last(Line) of
-        $\r -> binary:part(Line, 0, byte_size(Line) - 1);
-        _ -> Line
-    end.

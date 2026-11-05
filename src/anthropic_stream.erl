@@ -13,19 +13,22 @@ This is the Erlang counterpart of `Stream` in the Python SDK, which
 loop in the Go SDK:
 
 ```erlang
-{ok, Stream} = anthropic_stream:open(Request, HttpOpts),
+{ok, Stream} = anthropic_client_messages:create(Client, Params#{stream => true}),
 {ok, Event, Stream1} = anthropic_stream:next(Stream),
 ...
 eos = anthropic_stream:next(StreamN).
 ```
 
 `httpc` delivers the body of an asynchronous request to the calling process
-chunk by chunk; `next/1` takes the next chunk out of the mailbox only when the
-caller asks for an event, decodes it with `anthropic_sse` and decodes the
-`data` of each event from JSON. `ping` events are dropped and an `error` event
-gives `{error, {api_error, Body}}`, as in both SDKs.
+one chunk at a time, and only the next one when `next/1` asks for it, so an
+answer is read from the connection no faster than the caller consumes it.
+`next/1` decodes each chunk with `anthropic_sse` and the `data` of each event
+from JSON. `ping` events are dropped and an `error` event gives
+`{error, {api_error, Body}}`, as in both SDKs. Every other event is handed
+out, including one of a type this version does not know, which the Python SDK
+drops.
 
-The messages of `httpc` go to the process that called `open/2`, so `next/1`
+The messages of `httpc` go to the process that opened the stream, so `next/1`
 and `close/1` must be called from that process too.
 """.
 
@@ -48,11 +51,13 @@ reported by `anthropic_http_client`.
 -doc """
 An open stream. Create it with `open/2` and thread it through `next/1`.
 
-`pending` holds what the last chunk decoded to and `next/1` has not handed out
-yet: events, and at most one error, which comes last.
+`handler` is the `httpc` process to ask for the next chunk. `pending` holds
+what the last chunk decoded to and `next/1` has not handed out yet: events,
+and at most one error, which comes last.
 """.
 -opaque stream() :: #{
     request_id := reference(),
+    handler := pid(),
     timeout := timeout(),
     sse := anthropic_sse:decoder(),
     pending := [event() | {error, error()}]
@@ -61,6 +66,9 @@ yet: events, and at most one error, which comes last.
 -doc """
 Sends `Request` and waits for the answer to start.
 
+Internal to `anthropic_client_messages:create/2`, which users open a stream
+with by passing `stream => true`.
+
 `Request` is the `httpc` request tuple `{Url, Headers, ContentType, Body}`.
 
 `HttpOpts` are the `httpc` HTTP options. `timeout` is taken out of them and
@@ -68,12 +76,13 @@ used as the time allowed between two chunks of the body, so that a stream is
 not cut off for taking long overall; the other options are passed to `httpc`
 as they are.
 
-As in the Python SDK, an answer that is not a stream fails here, before any
-event is read. Returns `{ok, Stream}`, or:
+A refused request fails here, before any event is read. Returns
+`{ok, Stream}`, or:
 
   * `{error, {http_error, #{status, request_id, body}}}` for a non-2xx answer,
     which the API sends in full rather than as a stream;
-  * `{error, {not_a_stream, Body}}` for a 2xx answer sent in full;
+  * `{error, {not_a_stream, Body}}` for a 2xx answer other than `200`, which
+    `httpc` does not stream;
   * `{error, timeout}` when the answer does not start in time;
   * `{error, Reason}` from `httpc` when the request itself failed.
 """.
@@ -88,11 +97,9 @@ event is read. Returns `{ok, Stream}`, or:
 ) -> {ok, stream()} | {error, term()}.
 open(Request, HttpOpts) ->
     {Timeout, Rest} = take_timeout(HttpOpts),
-    case anthropic_http_client:request(post, Request, Rest, [{sync, false}, {stream, self}]) of
-        {ok, RequestId} when is_reference(RequestId) ->
-            await_start(RequestId, Timeout);
-        {error, Reason} ->
-            {error, Reason}
+    case anthropic_http_client:stream_request(post, Request, Rest) of
+        {ok, RequestId} -> await_start(RequestId, Timeout);
+        {error, _} = Error -> Error
     end.
 
 -doc """
@@ -114,7 +121,8 @@ next(#{pending := [{error, _} = Error | _], request_id := RequestId}) ->
     cancel(RequestId, Error);
 next(#{pending := [Event | Rest]} = Stream) ->
     {ok, Event, Stream#{pending := Rest}};
-next(#{request_id := RequestId, timeout := Timeout, sse := Sse} = Stream) ->
+next(#{request_id := RequestId, handler := Handler, timeout := Timeout, sse := Sse} = Stream) ->
+    ok = anthropic_http_client:stream_next(Handler),
     receive
         {http, {RequestId, stream, Chunk}} ->
             {SseEvents, NewSse} = anthropic_sse:decode(Chunk, Sse),
@@ -155,17 +163,23 @@ take_timeout(HttpOpts) ->
 -doc """
 Waits for the first message `httpc` sends for the request.
 
-A streamed answer starts with `stream_start`, and its body follows one message
-per chunk, which `next/1` receives. An answer that is not streamed, which is
-what the API sends for an error, arrives as a single message holding the whole
-response instead.
+A streamed answer starts with `stream_start`, which names the `httpc` process
+that holds the body; `next/1` asks it for one chunk at a time. An answer that
+is not streamed, which is what the API sends for an error, arrives as a single
+message holding the whole response instead.
 """.
 -spec await_start(RequestId :: reference(), Timeout :: timeout()) ->
     {ok, stream()} | {error, term()}.
 await_start(RequestId, Timeout) ->
     receive
-        {http, {RequestId, stream_start, _}} ->
-            {ok, #{request_id => RequestId, timeout => Timeout, sse => anthropic_sse:new(), pending => []}};
+        {http, {RequestId, stream_start, _, Handler}} ->
+            {ok, #{
+                request_id => RequestId,
+                handler => Handler,
+                timeout => Timeout,
+                sse => anthropic_sse:new(),
+                pending => []
+            }};
         {http, {RequestId, {error, Reason}}} ->
             {error, Reason};
         {http, {RequestId, Response}} ->
@@ -180,12 +194,13 @@ await_start(RequestId, Timeout) ->
 -doc """
 Cancels the request and drops the messages `httpc` already sent for it.
 
-`httpc:cancel_request/1` does not take back what is in the mailbox, so the
-leftovers are flushed before returning `Result` to the caller.
+Cancelling does not take back what is in the mailbox. As `httpc` sends a chunk
+only when asked for one, at most one message is there, and it is flushed
+before returning `Result` to the caller.
 """.
 -spec cancel(RequestId :: reference(), Result :: ok | {error, error()}) -> ok | {error, error()}.
 cancel(RequestId, Result) ->
-    ok = httpc:cancel_request(RequestId),
+    ok = anthropic_http_client:cancel_request(RequestId),
     flush(RequestId),
     Result.
 
@@ -193,8 +208,7 @@ cancel(RequestId, Result) ->
 -spec flush(RequestId :: reference()) -> ok.
 flush(RequestId) ->
     receive
-        {http, {RequestId, _}} -> flush(RequestId);
-        {http, {RequestId, _, _}} -> flush(RequestId)
+        {http, Message} when element(1, Message) =:= RequestId -> flush(RequestId)
     after 0 ->
         ok
     end.

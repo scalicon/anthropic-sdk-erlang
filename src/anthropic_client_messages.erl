@@ -64,8 +64,8 @@ defaults to `false`:
 
 A non-2xx answer gives `{error, {http_error, #{status, request_id, body}}}`,
 streamed or not; a failed connection gives `{error, Reason}` from `httpc`;
-missed required paramters gives {error, Reason}. A streamed answer can also
-fail with any error of `anthropic_stream:open/2`.
+missing required parameters give `{error, Reason}`. A streamed answer can also
+fail with `{error, timeout}` when it does not start within `recv_timeout`.
 """.
 -spec create(
     Client :: anthropic_client:client(),
@@ -87,7 +87,8 @@ This is the equivalent of `client.messages.stream` in the Python SDK: it
 sends the same request as `create/2` with `stream => true` and wraps the raw
 stream into an `anthropic_message_stream:stream()`, whose `next/1` hands out
 the raw events together with the events derived from them and whose
-`get_final_message/1` returns the message they describe.
+`get_final_message/1` and `get_final_text/1` return the message they describe
+and its text.
 
 ```erlang
 {ok, Stream} = anthropic_client_messages:stream(Client, Params),
@@ -95,7 +96,7 @@ the raw events together with the events derived from them and whose
 ```
 
 `Client` and `Params` are the same as for `create/2`; `stream` is set by this
-function and needs not be given. `recv_timeout` of the client is the time
+function and need not be given. `recv_timeout` of the client is the time
 allowed between two chunks of the answer, not for the answer as a whole.
 
 Returns `{ok, Stream}` or an error of `create/2`.

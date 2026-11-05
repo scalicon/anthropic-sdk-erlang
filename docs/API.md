@@ -135,8 +135,8 @@ Select a workspace and a user profile for every request made with the client:
 ## `anthropic_client_messages:create/2`
 
 ```erlang
--spec create(Client :: anthropic_client:client(), Params ::message_params()) ->
-    {ok, #{binary() => json:decode_value()}} | {error, term()}.
+-spec create(Client :: anthropic_client:client(), Params :: message_params()) ->
+    {ok, #{binary() => json:decode_value()} | anthropic_stream:stream()} | {error, term()}.
 ```
 
 Creates a message. It sends `POST /v1/messages` with `Params` as the JSON body
@@ -218,12 +218,13 @@ messages => [
 
 ### Request
 
-`message/2` sends:
+`create/2` sends:
 
 | Part | Value |
 |------|-------|
 | URL | `base_url` of the client + `/v1/messages` |
 | `content-type` | `application/json` |
+| `accept` | `text/event-stream`, only with `stream => true` |
 | `x-api-key` | `api_key` of the client |
 | `anthropic-version` | `version` of the client |
 | `anthropic-user-profile-id` | `anthropic_user_profile_id` of the client, only when it is not `""` |
@@ -240,6 +241,7 @@ the response timeout of the request. `cacertfile` of the client, when it is not
 | Result | When |
 |--------|------|
 | `{ok, Message}` | The API answered with a 2xx status. `Message` is the JSON body decoded into a map with binary keys, see [Response](#response). |
+| `{ok, Stream}` | Only with `stream => true`: the answer has started. Read it with `anthropic_stream:next/1`, see [Streaming](#streaming). |
 | `{error, {http_error, Error}}` | The API answered with any other status. See [HTTP errors](#http-errors). |
 | `{error, Reason}` | The request did not get an answer, for example a refused connection or a timeout. `Reason` is the error from `httpc`. |
 | `{error, <<"Missed required fields for message API. Please provide model, max_tokens, messages.">>}` | `Params` has no `model`, `max_tokens` or `messages` key. No request is sent. |
@@ -304,124 +306,650 @@ For an error returned by the API, `body` looks like this:
 
 ## Streaming
 
-`anthropic_client_messages:create/2` with `stream => true` makes the API answer with a stream of server-sent events, 
-so that the first words arrive long before the message is finished.
+Without streaming, `anthropic_client_messages:create/2` returns only when the
+whole message has been generated, which can take a long time for a long answer.
+With streaming, the API sends the message in small parts while it is being
+written, as [server-sent events](https://platform.claude.com/docs/en/api/messages-streaming).
+Your code gets the first words almost at once and can show them to the user
+straight away.
 
-There are two ways to read it, as in the
+There are two ways to stream a message, the same two as in the
 [Python SDK](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#streaming-responses):
 
-| Erlang | Python | Gives |
-|--------|--------|-------|
-| `create(Client, Params#{stream => true})` | `client.messages.create(stream=True)` | `{ok, anthropic_stream:stream()}`: the raw events, nothing accumulated. |
-| `stream(Client, Params)` | `client.messages.stream()` | `{ok, anthropic_message_stream:stream()}`: the raw events, the events derived from them and the message accumulated along the way. |
+| Erlang | Python | You get |
+|--------|--------|---------|
+| `anthropic_client_messages:create(Client, Params#{stream => true})` | `client.messages.create(stream=True)` | An `anthropic_stream:stream()`. It hands out the raw events of the API one by one and keeps nothing. |
+| `anthropic_client_messages:stream(Client, Params)` | `client.messages.stream()` | An `anthropic_message_stream:stream()`. It hands out the same events, adds easier events on top of them (for example, the text added so far), and builds the complete message while you read. |
 
-Either way the stream is read one event at a time with `next/1`, which returns
-`{ok, Event, Stream}` with the stream to pass to the next call, then `eos`
-once the answer is complete:
+Which one to use:
+
+- Use **`stream/2`** in most cases. It gives you the final message, its text,
+  and tool calls with their input already decoded, without any work on your
+  side.
+- Use **`create/2` with `stream => true`** when you only need to pass the raw
+  events on, for example to forward them to a browser, and don't need the
+  final message.
+
+### Step by step: print an answer while it is written
+
+This complete module prints the answer to a question word by word, as it
+arrives. It is in the project as
+[`examples/stream_example.erl`](../examples/stream_example.erl):
 
 ```erlang
-{ok, Stream} = anthropic_client_messages:create(Client, #{
-    model => <<"claude-haiku-4-5-20251001">>,
-    max_tokens => 1024,
-    messages => [#{role => <<"user">>, content => <<"What is 2+2?">>}],
-    stream => true
-}),
-print(Stream).
+-module(stream_example).
+-export([run/0]).
+
+run() ->
+    %% 1. Create a client. The API key is read from ANTHROPIC_API_KEY.
+    {ok, Client} = anthropic_client:new(#{}),
+
+    %% 2. Send the request with `stream => true`.
+    {ok, Stream} = anthropic_client_messages:create(Client, #{
+        model => <<"claude-haiku-4-5-20251001">>,
+        max_tokens => 1024,
+        messages => [#{role => <<"user">>, content => <<"Write a haiku about Erlang.">>}],
+        stream => true
+    }),
+
+    %% 3. Read the events until the answer is complete.
+    print(Stream).
 
 print(Stream) ->
     case anthropic_stream:next(Stream) of
-        {ok, #{<<"delta">> := #{<<"type">> := <<"text_delta">>, <<"text">> := Text}}, Next} ->
+        %% A piece of the text of the answer.
+        {ok, #{<<"type">> := <<"content_block_delta">>,
+               <<"delta">> := #{<<"type">> := <<"text_delta">>, <<"text">> := Text}}, Next} ->
             io:format("~ts", [Text]),
             print(Next);
-        {ok, _, Next} ->
+        %% Any other event: the start of the message, the end of a block, ...
+        {ok, _Event, Next} ->
             print(Next);
+        %% 4. The answer is complete.
         eos ->
-            ok;
-        {error, _} = Error ->
-            Error
+            io:format("~n");
+        %% 5. Something went wrong in the middle of the answer.
+        {error, Reason} ->
+            {error, Reason}
     end.
 ```
 
-The request is sent and its answer started by `create/2` or `stream/2`, so a
-refused request fails there, before any event is read. The events are taken
-from the mailbox of the process that opened the stream, so `next/1` must be
-called from that process. `close/1` ends a stream before it is complete, for
-example when the user has seen enough; the rest of the answer is never
-received.
+Run it from the root of the project, with `ANTHROPIC_API_KEY` set:
 
-`recv_timeout` of the client is the time allowed between two parts of the
-answer, not for the answer as a whole, so it does not limit how long a message
-may take.
+```erlang
+$ rebar3 shell
+1> c("examples/stream_example").
+{ok,stream_example}
+2> stream_example:run().
+Processes spawn and die,
+messages fly through the mailbox,
+the system lives on.
+ok
+```
+
+What happens at each step:
+
+1. **Create a client.** This is the same client as for a request without
+   streaming. See [`anthropic_client:new/1`](#anthropic_clientnew1).
+2. **Send the request.** `create/2` sends the request and waits until the API
+   starts to answer. If the API refuses the request, for example because the
+   API key is wrong, `create/2` returns `{error, {http_error, ...}}` right
+   away and there is no stream to read. See [Opening a stream](#opening-a-stream).
+3. **Read the events.** Each call to `anthropic_stream:next/1` returns
+   `{ok, Event, Next}`. `Event` is one event of the answer, and `Next` is the
+   stream to pass to the following call. Always continue with `Next`; don't
+   call `next/1` again with a stream you already passed to it.
+4. **The end.** When the answer is complete, `next/1` returns `eos` (end of
+   stream). The connection is closed, and there is nothing to clean up.
+5. **Errors.** The API can report an error in the middle of an answer, for
+   example when it is overloaded. `next/1` then returns `{error, Reason}`, and
+   the stream is over. See [Reading a stream](#reading-a-stream).
+
+The same with `stream/2` is shorter, because it already picks out the text for
+you. It is `run_text/0` of the same example, see
+[`anthropic_message_stream:text_stream/3`](#anthropic_message_streamtext_stream3):
+
+```erlang
+run_text() ->
+    {ok, Client} = anthropic_client:new(#{}),
+    {ok, Stream} = anthropic_client_messages:stream(Client, #{
+        model => <<"claude-haiku-4-5-20251001">>,
+        max_tokens => 1024,
+        messages => [#{role => <<"user">>, content => <<"Write a haiku about Erlang.">>}]
+    }),
+    Print = fun(Text, ok) -> io:format("~ts", [Text]), ok end,
+    {ok, ok} = anthropic_message_stream:text_stream(Print, ok, Stream),
+    io:format("~n").
+```
+
+### Rules for every stream
+
+- **One process.** The parts of the answer are delivered to the mailbox of the
+  process that opened the stream. Call `next/1` and `close/1` from that same
+  process. To read a stream in another process, open it in that process, see
+  [Reading in another process](#reading-in-another-process).
+- **Read on demand.** The next part of the answer is read from the connection
+  only when you call `next/1`. A slow reader does not fill its mailbox.
+- **Timeouts.** `recv_timeout` of the client is how long `create/2` and
+  `stream/2` wait for the answer to start, and how long `next/1` waits for the
+  next part. It is not a limit for the whole answer, so a long answer is never
+  cut off while parts keep arriving. See [Timeouts](#timeouts).
+- **Read to the end, or close.** Read a stream until `next/1` returns `eos`
+  or an error. If you stop before that, call `close/1`: the request is
+  cancelled, the rest of the answer is never received, and nothing of it is
+  left in your mailbox. See [Stopping early](#stopping-early).
 
 ### Events
 
-Each event is the JSON of the event decoded into a map with binary keys, and
-its `type` says what it carries. An answer is a `message_start`, then a
-`content_block_start`, any number of `content_block_delta` and a
-`content_block_stop` per content block, then a `message_delta` and a
-`message_stop`. Keep-alive events are not passed on. The events and their
-fields are described in the
-[streaming reference](https://platform.claude.com/docs/en/api/messages-streaming).
+An event is one part of the answer. `anthropic_stream:next/1` returns it as a
+map with binary keys, decoded from the JSON the API sent. Its `type` says
+what the event carries.
 
-The text of the answer arrives in the `text_delta` of a `content_block_delta`:
+Every answer has the same order of events:
+
+1. `message_start`: the message begins. It holds the message with an empty
+   `content`.
+2. For each content block of the message (a text, a tool call, a thinking
+   block, ...):
+   1. `content_block_start`: the block begins. `index` is its position in
+      `content`, starting from `0`.
+   2. Any number of `content_block_delta`: a piece of the block.
+   3. `content_block_stop`: the block is complete.
+3. `message_delta`: the final details of the message, such as `stop_reason`
+   and `usage`.
+4. `message_stop`: the message is complete. After it, `next/1` returns `eos`.
+
+For example, the question "What is 2+2?" gives these events, one per call to
+`next/1`:
 
 ```erlang
+#{<<"type">> => <<"message_start">>,
+  <<"message">> => #{<<"id">> => <<"msg_011Cg7Y2g7E7nBAqVAqpNQau">>,
+                     <<"type">> => <<"message">>,
+                     <<"role">> => <<"assistant">>,
+                     <<"model">> => <<"claude-haiku-4-5-20251001">>,
+                     <<"content">> => [],
+                     <<"stop_reason">> => null,
+                     <<"stop_sequence">> => null,
+                     <<"usage">> => #{<<"input_tokens">> => 13, <<"output_tokens">> => 1}}}
+
+#{<<"type">> => <<"content_block_start">>,
+  <<"index">> => 0,
+  <<"content_block">> => #{<<"type">> => <<"text">>, <<"text">> => <<>>}}
+
 #{<<"type">> => <<"content_block_delta">>,
   <<"index">> => 0,
-  <<"delta">> => #{<<"type">> => <<"text_delta">>, <<"text">> => <<"2 + 2 = ">>}}
+  <<"delta">> => #{<<"type">> => <<"text_delta">>, <<"text">> => <<"2 + 2">>}}
+
+#{<<"type">> => <<"content_block_delta">>,
+  <<"index">> => 0,
+  <<"delta">> => #{<<"type">> => <<"text_delta">>, <<"text">> => <<" = 4">>}}
+
+#{<<"type">> => <<"content_block_stop">>, <<"index">> => 0}
+
+#{<<"type">> => <<"message_delta">>,
+  <<"delta">> => #{<<"stop_reason">> => <<"end_turn">>, <<"stop_sequence">> => null},
+  <<"usage">> => #{<<"output_tokens">> => 13}}
+
+#{<<"type">> => <<"message_stop">>}
 ```
+
+The kind of piece a `content_block_delta` carries is the `type` of its
+`delta`:
+
+| `delta` type | Block type | Carries |
+|--------------|------------|---------|
+| `text_delta` | `text` | `text`: a piece of the text. |
+| `input_json_delta` | `tool_use` | `partial_json`: a piece of the JSON input of a tool call. The pieces only form valid JSON once the block is complete. |
+| `thinking_delta` | `thinking` | `thinking`: a piece of the thinking of the model. |
+| `signature_delta` | `thinking` | `signature`: the signature of the thinking block, sent once, before `content_block_stop`. |
+| `citations_delta` | `text` | `citation`: a citation of the text block. |
+
+Two kinds of events are handled for you:
+
+- `ping` events keep the connection alive and are never returned.
+- An `error` event ends the stream with `{error, {api_error, Body}}`, see
+  [Reading a stream](#reading-a-stream).
+
+Events of a type that this version of the SDK does not know yet are returned
+as they are, so new features of the API reach your code without an SDK
+update. (The Python SDK drops them.) All events and their fields are
+described in the
+[streaming reference](https://platform.claude.com/docs/en/api/messages-streaming).
 
 ### The message while it is written
 
-`anthropic_client_messages:stream/2` accumulates the answer while it is read,
-so it ends with the same message a request without `stream` returns. This is
-the equivalent of `client.messages.stream` in the Python SDK. `Params` is the
-same as for `create/2`; `stream` needs not be given.
+`anthropic_client_messages:stream/2` sends the same request as `create/2` with
+`stream => true`. While you read the events, it also builds the message from
+them, so at the end you have the same message a request without streaming
+returns. It is the equivalent of `client.messages.stream` in the Python SDK.
 
-`anthropic_message_stream:next/1` hands out each raw event first, then the
-events derived from it, which carry what the message holds so far. A derived
-event has atom keys and a raw one binary keys, so a clause can only match the
-kind it means.
+`anthropic_message_stream:next/1` returns two kinds of events:
+
+- **Raw events**, the same maps with binary keys that `anthropic_stream:next/1`
+  returns, see [Events](#events).
+- **Derived events**, maps with atom keys, built by the SDK to save you work.
+  The `text` event, for example, carries the new piece of text and also all
+  the text of its block so far.
+
+Since one kind has atom keys and the other binary keys, a pattern such as
+`#{type := text}` can only match a derived event, and `#{<<"type">> := ...}`
+only a raw one.
+
+For the answer "2 + 2 = 4" from [Events](#events), `next/1` returns:
 
 ```erlang
-{ok, Stream} = anthropic_client_messages:stream(Client, Params),
-{ok, Message} = anthropic_message_stream:get_final_message(Stream).
+#{<<"type">> => <<"message_start">>, ...}                                  %% raw
+#{<<"type">> => <<"content_block_start">>, <<"index">> => 0, ...}          %% raw
+#{<<"type">> => <<"content_block_delta">>, <<"index">> => 0, ...}          %% raw
+#{type => text, index => 0, text => <<"2 + 2">>, snapshot => <<"2 + 2">>}  %% derived
+#{<<"type">> => <<"content_block_delta">>, <<"index">> => 0, ...}          %% raw
+#{type => text, index => 0, text => <<" = 4">>, snapshot => <<"2 + 2 = 4">>}
+#{type => content_block_stop, index => 0,
+  content_block => #{<<"type">> => <<"text">>, <<"text">> => <<"2 + 2 = 4">>}}
+#{<<"type">> => <<"message_delta">>, ...}                                  %% raw
+#{type => message_stop, message => Message}                                %% derived
 ```
 
-The functions of `anthropic_message_stream` are named after the
+Each `content_block_delta` is followed by its derived event. The raw
+`content_block_stop` and `message_stop` are **replaced** by derived events of
+the same name that carry the complete block and the complete message, as in
+the Python SDK, so each stop arrives only once.
+
+| Derived event | When | Carries |
+|---------------|------|---------|
+| `#{type => text, index, text, snapshot}` | After a `text_delta`. | `text`: the new piece. `snapshot`: all the text of the block so far. |
+| `#{type => thinking, index, thinking, snapshot}` | After a `thinking_delta`. | `thinking`: the new piece. `snapshot`: all the thinking of the block so far. |
+| `#{type => input_json, index, partial_json, snapshot}` | After an `input_json_delta`. | `partial_json`: the new piece of JSON. `snapshot`: all the JSON of the tool call so far, as a binary. The Python SDK gives a partially parsed object here instead; in Erlang, wait for `content_block_stop` to get the decoded input. |
+| `#{type => citation, index, citation, snapshot}` | After a `citations_delta`. | `citation`: the new citation. `snapshot`: all citations of the block so far. |
+| `#{type => signature, index, signature}` | After a `signature_delta`. | `signature`: the signature of the thinking block. |
+| `#{type => content_block_stop, index, content_block}` | Instead of the raw `content_block_stop`. | `content_block`: the complete block. For a tool call, `input` is the decoded JSON map. |
+| `#{type => message_stop, message}` | Instead of the raw `message_stop`. | `message`: the complete message, the same map as the [Response](#response) of `create/2`. |
+
+You rarely need to call `next/1` yourself. These functions read the stream for
+you and are named after the
 [streaming helpers](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#streaming-helpers)
 of the Python SDK:
 
 | Erlang | Python | Does |
 |--------|--------|------|
-| `next/1` | `for event in stream` | Returns the next raw or derived event. |
-| `text_stream/3` | [`stream.text_stream`](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#streaming-helpers) | Reads the rest of the stream and folds a function over the fragments of text. |
-| `get_final_message/1` | [`stream.get_final_message()`](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#streaming-helpers) | Reads the rest of the stream and returns the message. |
-| `current_message_snapshot/1` | `stream.current_message_snapshot` | Returns the message as it stands after the items read so far, `undefined` before the first one. |
-| `close/1` | `stream.close()` | Closes the stream before it has ended. |
-| `anthropic_message_accumulator:text/1` | `stream.get_final_text()` | Joins the text blocks of a complete message. |
+| [`next/1`](#anthropic_message_streamnext1) | `for event in stream` | Returns the next raw or derived event. |
+| [`text_stream/3`](#anthropic_message_streamtext_stream3) | `stream.text_stream` | Reads the rest of the stream and calls your function with each piece of text. |
+| [`get_final_message/1`](#anthropic_message_streamget_final_message1) | `stream.get_final_message()` | Reads the rest of the stream and returns the complete message. |
+| [`get_final_text/1`](#anthropic_message_streamget_final_text1) | `stream.get_final_text()` | Reads the rest of the stream and returns the text of the message. |
+| [`current_message_snapshot/1`](#anthropic_message_streamcurrent_message_snapshot1) | `stream.current_message_snapshot` | Returns the message as built from the events read so far. |
+| [`close/1`](#anthropic_message_streamclose1) | `stream.close()` | Stops the stream before the answer is complete. |
 
-| Derived event | Carries |
-|---------------|---------|
-| `#{type => text, index, text, snapshot}` | The fragment of text, and the text of the block so far. |
-| `#{type => thinking, index, thinking, snapshot}` | The fragment of thinking, and the thinking of the block so far. |
-| `#{type => input_json, index, partial_json, snapshot}` | The JSON fragment of a tool call, and the JSON collected so far. It is text: the arguments only parse once the call is complete. |
-| `#{type => citation, index, citation, snapshot}` | The citation, and every citation of the block so far. |
-| `#{type => signature, index, signature}` | The signature of a thinking block, which arrives whole. |
-| `#{type => content_block_stop, index, content_block}` | The content block, complete. For a tool call its `input` is decoded by now. |
-| `#{type => message_stop, message}` | The message, complete. |
+### Use cases
 
-A stream closed early with `anthropic_message_stream:close/1` keeps its
-snapshot, `current_message_snapshot/1`, the message as far as it got.
-`get_final_message/1` gives `{error, empty_stream}` when the answer carried no
-event.
+The examples below use this `Params`, and a `Client` from
+[`anthropic_client:new/1`](#anthropic_clientnew1):
 
-### Text only
+```erlang
+Params = #{
+    model => <<"claude-haiku-4-5-20251001">>,
+    max_tokens => 1024,
+    messages => [#{role => <<"user">>, content => <<"What is 2+2?">>}]
+}.
+```
 
-`anthropic_message_stream:text_stream/3` reads the rest of the stream and
-calls `Fun` with each fragment of text and nothing else, the equivalent of
-[`text_stream`](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#streaming-helpers)
-in the Python SDK. It returns `{ok, Acc}` or an error of `next/1`.
+#### Get the whole message, or only its text
+
+When you don't need the pieces, but still want the answer to start arriving
+early (for example, to avoid a timeout on a long answer):
+
+```erlang
+{ok, Stream} = anthropic_client_messages:stream(Client, Params),
+{ok, Message} = anthropic_message_stream:get_final_message(Stream),
+io:format("stop reason: ~ts~n", [maps:get(<<"stop_reason">>, Message)]).
+```
+
+Only the text, with the text of every text block joined:
+
+```erlang
+{ok, Stream} = anthropic_client_messages:stream(Client, Params),
+case anthropic_message_stream:get_final_text(Stream) of
+    {ok, Text} -> io:format("~ts~n", [Text]);
+    {error, no_text_content} -> io:format("The answer has no text, only tool calls.~n");
+    {error, Reason} -> io:format("Failed: ~p~n", [Reason])
+end.
+```
+
+#### Print the text and keep the message
+
+`text_stream/3` gives you only the text. To print the text as it arrives and
+also get the complete message at the end, read the derived events yourself:
+
+```erlang
+print_and_keep(Stream) ->
+    case anthropic_message_stream:next(Stream) of
+        {ok, #{type := text, text := Text}, Next} ->
+            io:format("~ts", [Text]),
+            print_and_keep(Next);
+        {ok, _Event, Next} ->
+            print_and_keep(Next);
+        eos ->
+            io:format("~n"),
+            {ok, anthropic_message_stream:current_message_snapshot(Stream)};
+        {error, Reason} ->
+            {error, Reason}
+    end.
+```
+
+At `eos`, the snapshot of the stream is the complete message.
+
+#### Streaming a tool call
+
+When the model calls a tool, the input of the call arrives in pieces of JSON.
+You don't have to join them: the derived `content_block_stop` event carries
+the whole block, with `input` already decoded into a map.
+
+```erlang
+Tools = [#{
+    name => <<"get_weather">>,
+    description => <<"Get the current weather in a city">>,
+    input_schema => #{
+        type => <<"object">>,
+        properties => #{city => #{type => <<"string">>}},
+        required => [<<"city">>]
+    }
+}],
+{ok, Stream} = anthropic_client_messages:stream(Client, #{
+    model => <<"claude-haiku-4-5-20251001">>,
+    max_tokens => 1024,
+    tools => Tools,
+    messages => [#{role => <<"user">>, content => <<"What is the weather in Lviv?">>}]
+}),
+{ok, Calls} = tool_calls(Stream, []).
+
+%% Collects every tool call of the answer.
+tool_calls(Stream, Calls) ->
+    case anthropic_message_stream:next(Stream) of
+        {ok, #{type := content_block_stop,
+               content_block := #{<<"type">> := <<"tool_use">>} = Call}, Next} ->
+            tool_calls(Next, [Call | Calls]);
+        {ok, _Event, Next} ->
+            tool_calls(Next, Calls);
+        eos ->
+            {ok, lists:reverse(Calls)};
+        {error, Reason} ->
+            {error, Reason}
+    end.
+```
+
+Each call is a map such as:
+
+```erlang
+#{<<"type">> => <<"tool_use">>,
+  <<"id">> => <<"toolu_01T1x1fJ34qAmk2tNTrN7Up6">>,
+  <<"name">> => <<"get_weather">>,
+  <<"input">> => #{<<"city">> => <<"Lviv">>}}
+```
+
+Run the tool, then send its result back in a new request. The
+[tool use guide](https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview)
+describes that loop. If the model sends JSON that does not parse, `next/1`
+returns `{error, {invalid_tool_input, Json}}`.
+
+#### Extended thinking
+
+With [extended thinking](https://platform.claude.com/docs/en/build-with-claude/extended-thinking)
+enabled, the model thinks before it answers, and the thinking is streamed
+too, as `thinking` events before the `text` events:
+
+```erlang
+{ok, Stream} = anthropic_client_messages:stream(Client, Params#{
+    max_tokens => 4096,
+    thinking => #{type => <<"enabled">>, budget_tokens => 2048}
+}),
+print_thinking(Stream).
+
+print_thinking(Stream) ->
+    case anthropic_message_stream:next(Stream) of
+        {ok, #{type := thinking, thinking := Thinking}, Next} ->
+            io:format("[thinking] ~ts", [Thinking]),
+            print_thinking(Next);
+        {ok, #{type := text, text := Text}, Next} ->
+            io:format("~ts", [Text]),
+            print_thinking(Next);
+        {ok, _Event, Next} ->
+            print_thinking(Next);
+        eos ->
+            ok;
+        {error, Reason} ->
+            {error, Reason}
+    end.
+```
+
+#### Stopping early
+
+Call `close/1` when you don't need the rest of the answer, for example when
+the user cancels it. The request is cancelled, so the rest is never received.
+`current_message_snapshot/1` still gives the message as far as it got:
+
+```erlang
+{ok, Stream} = anthropic_client_messages:stream(Client, Params),
+{ok, _MessageStart, Stream1} = anthropic_message_stream:next(Stream),
+ok = anthropic_message_stream:close(Stream1),
+Partial = anthropic_message_stream:current_message_snapshot(Stream1).
+```
+
+Don't call `next/1` on a stream after `close/1`. Calling `close/1` on a stream
+that has already ended does no harm.
+
+#### Errors in the middle of an answer
+
+The API can fail after the answer has started, for example when it is
+overloaded. The events that arrived before the error are returned first, then
+`next/1` returns `{error, {api_error, Body}}`, where `Body` is the decoded
+error:
+
+```erlang
+handle(Stream) ->
+    case anthropic_message_stream:next(Stream) of
+        {ok, _Event, Next} ->
+            handle(Next);
+        eos ->
+            ok;
+        {error, {api_error, #{<<"error">> := #{<<"type">> := <<"overloaded_error">>}}}} ->
+            %% Try again later.
+            {error, overloaded};
+        {error, timeout} ->
+            %% No part of the answer arrived within recv_timeout.
+            {error, timeout};
+        {error, Reason} ->
+            {error, Reason}
+    end.
+```
+
+The error types are listed in
+[Errors](https://platform.claude.com/docs/en/api/errors). After an error the
+stream is over; to try again, send the request again.
+
+#### Reading in another process
+
+A stream belongs to the process that opened it. To read an answer in a
+separate process, for example to keep a `gen_server` free, open the stream in
+that process and send the text to whoever needs it:
+
+```erlang
+start_reader(Client, Params, Parent) ->
+    spawn_link(fun() ->
+        {ok, Stream} = anthropic_client_messages:stream(Client, Params),
+        Send = fun(Text, ok) -> Parent ! {text, self(), Text}, ok end,
+        Result = anthropic_message_stream:text_stream(Send, ok, Stream),
+        Parent ! {done, self(), Result}
+    end).
+```
+
+The parent receives `{text, Reader, Text}` for each piece of text, then
+`{done, Reader, {ok, ok}}`, or `{done, Reader, {error, Reason}}` if the stream
+failed.
+
+#### Timeouts
+
+`recv_timeout` of the client (`60000` milliseconds by default) works
+differently for a stream than for a request without streaming:
+
+| Request | `recv_timeout` is the time allowed for |
+|---------|----------------------------------------|
+| `create/2` without `stream` | The whole answer. |
+| `create/2` with `stream => true`, `stream/2` | The answer to start, and then each next part of it. |
+
+So a stream can run much longer than `recv_timeout`, as long as the parts keep
+coming. When no part arrives in time, `next/1` returns `{error, timeout}` and
+the request is cancelled. `connect_timeout` is the time allowed to connect,
+as for any request.
+
+### Opening a stream
+
+`create/2` with `stream => true` and `stream/2` return:
+
+| Result | When |
+|--------|------|
+| `{ok, Stream}` | The answer has started. Read it with `next/1`. |
+| `{error, {http_error, Error}}` | The API refused the request, for example because of a wrong API key or a missing parameter. See [HTTP errors](#http-errors). |
+| `{error, timeout}` | The answer did not start within `recv_timeout`. |
+| `{error, {not_a_stream, Body}}` | The server answered with a success status other than `200` and sent the whole body at once. The Anthropic API does not do this; it can happen with a proxy in between. |
+| `{error, Reason}` | The request did not get an answer, for example a refused connection. `Reason` is the error from `httpc`. |
+| `{error, <<"Missed required fields for message API. Please provide model, max_tokens, messages.">>}` | `Params` has no `model`, `max_tokens` or `messages` key. No request is sent. |
+
+### Reading a stream
+
+`anthropic_stream:next/1` and `anthropic_message_stream:next/1` return:
+
+| Result | When |
+|--------|------|
+| `{ok, Event, Stream}` | The next event. Pass `Stream` to the next call. |
+| `eos` | The answer is complete. |
+| `{error, {api_error, Body}}` | The API reported an error in the middle of the answer, for example an overloaded server. `Body` is the decoded error, such as `#{<<"type">> => <<"error">>, <<"error">> => #{<<"type">> => <<"overloaded_error">>, <<"message">> => <<"Overloaded">>}}`. The events that arrived before it are returned first. |
+| `{error, {invalid_event, Data}}` | An event is not valid JSON. `Data` is the event as received. |
+| `{error, timeout}` | No part of the answer arrived within `recv_timeout`. |
+| `{error, Reason}` | The connection failed. `Reason` is the error from `httpc`. |
+
+`anthropic_message_stream:next/1` also builds the message, which fails when
+the events of the answer do not fit together:
+
+| Result | When |
+|--------|------|
+| `{error, {unexpected_event, Type}}` | The first event is not `message_start`. |
+| `{error, {unknown_content_block, Index}}` | An event belongs to a content block that never started. |
+| `{error, {invalid_tool_input, Json}}` | The JSON input of a tool call does not parse once the call is complete. |
+
+After `eos` or an error the stream is over and its request is closed. Don't
+call `next/1` on it again.
+
+## `anthropic_client_messages:stream/2`
+
+```erlang
+-spec stream(Client :: anthropic_client:client(), Params :: message_params()) ->
+    {ok, anthropic_message_stream:stream()} | {error, term()}.
+```
+
+Creates a message and streams it, building the message while it is read. It
+sends the same request as [`create/2`](#anthropic_client_messagescreate2) with
+`stream => true`. The Python SDK equivalent is `client.messages.stream`.
+
+`Client` and `Params` are the same as for `create/2`. You don't need to put
+`stream` into `Params`; this function sets it.
+
+Returns `{ok, Stream}` once the answer has started, or an error, see
+[Opening a stream](#opening-a-stream). Read `Stream` with the functions of
+`anthropic_message_stream` below, from the same process.
+
+```erlang
+{ok, Stream} = anthropic_client_messages:stream(Client, #{
+    model => <<"claude-haiku-4-5-20251001">>,
+    max_tokens => 1024,
+    messages => [#{role => <<"user">>, content => <<"What is 2+2?">>}]
+}),
+{ok, Text} = anthropic_message_stream:get_final_text(Stream).
+```
+
+## `anthropic_stream:next/1`
+
+```erlang
+-spec next(Stream :: anthropic_stream:stream()) ->
+    {ok, anthropic_stream:event(), anthropic_stream:stream()} | eos | {error, term()}.
+```
+
+Returns the next raw event of a stream opened with
+[`create/2`](#anthropic_client_messagescreate2) and `stream => true`. The
+event is a map with binary keys, see [Events](#events). It waits up to
+`recv_timeout` of the client for the next part of the answer.
+
+Returns `{ok, Event, Next}`, `eos` when the answer is complete, or an error,
+see [Reading a stream](#reading-a-stream). Pass `Next` to the following call.
+
+```erlang
+{ok, Stream} = anthropic_client_messages:create(Client, Params#{stream => true}),
+{ok, #{<<"type">> := <<"message_start">>, <<"message">> := Message}, Stream1} =
+    anthropic_stream:next(Stream),
+io:format("message ~ts started~n", [maps:get(<<"id">>, Message)]).
+```
+
+A complete loop over all events is in
+[Step by step](#step-by-step-print-an-answer-while-it-is-written).
+
+## `anthropic_stream:close/1`
+
+```erlang
+-spec close(Stream :: anthropic_stream:stream()) -> ok.
+```
+
+Stops a stream opened with `create/2` and `stream => true` before the answer
+is complete. The request is cancelled, the rest of the answer is never
+received, and nothing of it is left in the mailbox. Closing a stream that has
+already ended does no harm. Always returns `ok`.
+
+```erlang
+{ok, Stream} = anthropic_client_messages:create(Client, Params#{stream => true}),
+{ok, _MessageStart, Stream1} = anthropic_stream:next(Stream),
+ok = anthropic_stream:close(Stream1).
+```
+
+## `anthropic_message_stream:next/1`
+
+```erlang
+-spec next(Stream :: anthropic_message_stream:stream()) ->
+    {ok, anthropic_message_stream:item(), anthropic_message_stream:stream()} | eos | {error, term()}.
+```
+
+Returns the next event of a stream opened with
+[`stream/2`](#anthropic_client_messagesstream2): a raw event with binary keys
+or a derived event with atom keys, see
+[The message while it is written](#the-message-while-it-is-written). Every
+event read also updates the message the stream builds, see
+[`current_message_snapshot/1`](#anthropic_message_streamcurrent_message_snapshot1).
+The Python SDK equivalent is iterating over the stream: `for event in stream`.
+
+Returns `{ok, Event, Next}`, `eos` when the answer is complete, or an error,
+see [Reading a stream](#reading-a-stream). Pass `Next` to the following call.
+
+```erlang
+{ok, Stream} = anthropic_client_messages:stream(Client, Params),
+{ok, #{<<"type">> := <<"message_start">>}, Stream1} = anthropic_message_stream:next(Stream).
+```
+
+Complete loops are in [Use cases](#use-cases).
+
+## `anthropic_message_stream:text_stream/3`
+
+```erlang
+-spec text_stream(Fun, Acc0 :: term(), Stream :: anthropic_message_stream:stream()) ->
+    {ok, Acc :: term()} | {error, term()}
+    when Fun :: fun((Text :: binary(), Acc :: term()) -> NewAcc :: term()).
+```
+
+Reads the rest of the stream and calls `Fun` with each new piece of text, like
+`lists:foldl/3`: `Fun` gets the piece and the accumulator, and returns the new
+accumulator. Everything else in the answer, such as tool calls or thinking,
+is skipped. The Python SDK equivalent is `stream.text_stream`.
+
+Returns `{ok, Acc}` with the last accumulator when the answer is complete, or
+an error of [`next/1`](#anthropic_message_streamnext1).
+
+Print the text as it arrives:
 
 ```erlang
 {ok, Stream} = anthropic_client_messages:stream(Client, Params),
@@ -429,40 +957,90 @@ Print = fun(Text, ok) -> io:format("~ts", [Text]), ok end,
 {ok, ok} = anthropic_message_stream:text_stream(Print, ok, Stream).
 ```
 
-The text of a message that is already complete, however it was received, comes
-from `anthropic_message_accumulator:text/1`, the equivalent of
-`get_final_text()`. It joins every text block of the message, and a message
-that carries none, because the turn was a tool call or a thinking block only,
-gives `{error, no_text_content}`.
+Count the pieces while printing them:
 
 ```erlang
-{ok, Message} = anthropic_message_stream:get_final_message(Stream),
-{ok, <<"2 + 2 = 4">>} = anthropic_message_accumulator:text(Message).
+Count = fun(Text, N) -> io:format("~ts", [Text]), N + 1 end,
+{ok, Pieces} = anthropic_message_stream:text_stream(Count, 0, Stream).
 ```
 
-### Return values
+## `anthropic_message_stream:get_final_message/1`
 
-Opening a stream with `create/2` or `stream/2`:
+```erlang
+-spec get_final_message(Stream :: anthropic_message_stream:stream()) ->
+    {ok, #{binary() => json:decode_value()}} | {error, term()}.
+```
 
-| Result | When |
-|--------|------|
-| `{ok, Stream}` | The answer has started. |
-| `{error, {http_error, Error}}` | The API refused the request. See [HTTP errors](#http-errors). |
-| `{error, timeout}` | The answer did not start within `recv_timeout`. |
-| `{error, Reason}` | The request did not get an answer, for example a refused connection. `Reason` is the error from `httpc`. |
-| `{error, <<"Missed required fields for message API. Please provide model, max_tokens, messages.">>}` | `Params` has no `model`, `max_tokens` or `messages` key. No request is sent. |
+Reads the rest of the stream and returns the complete message. The message is
+the same map as the [Response](#response) of `create/2` without streaming:
+`content` holds every content block, with the input of tool calls decoded, and
+`usage` holds the final token counts. The Python SDK equivalent is
+`stream.get_final_message()`.
 
-Reading it with `next/1`:
+Returns `{ok, Message}`, an error of [`next/1`](#anthropic_message_streamnext1),
+or `{error, empty_stream}` when the answer ended without any event.
 
-| Result | When |
-|--------|------|
-| `{ok, Event, Stream}` | The next event. Pass `Stream` to the next call. |
-| `eos` | The answer is complete. |
-| `{error, {api_error, Body}}` | The API reported an error in the middle of the answer, for example an overloaded server. `Body` is the decoded error. The events that arrived before it are handed out first. |
-| `{error, timeout}` | No part of the answer arrived within `recv_timeout`. |
-| `{error, Reason}` | The connection failed. `Reason` is the error from `httpc`. |
+```erlang
+{ok, Stream} = anthropic_client_messages:stream(Client, Params),
+{ok, Message} = anthropic_message_stream:get_final_message(Stream),
+#{<<"usage">> := #{<<"output_tokens">> := OutputTokens}} = Message.
+```
 
-`anthropic_message_stream:next/1` can also give
-`{error, {unexpected_event, Type}}` or `{error, {invalid_tool_input, Json}}`
-when the answer itself is not well formed. After `eos` or an error the stream
-is over; do not call `next/1` on it again.
+## `anthropic_message_stream:get_final_text/1`
+
+```erlang
+-spec get_final_text(Stream :: anthropic_message_stream:stream()) ->
+    {ok, binary()} | {error, term()}.
+```
+
+Reads the rest of the stream and returns the text of the message: the text of
+every text block, joined. The Python SDK equivalent is
+`stream.get_final_text()`.
+
+Returns `{ok, Text}`, an error of
+[`get_final_message/1`](#anthropic_message_streamget_final_message1), or
+`{error, no_text_content}` when the message has no text block at all, because
+the model only called a tool or only thought. Use `get_final_message/1` to
+read such a message.
+
+```erlang
+{ok, Stream} = anthropic_client_messages:stream(Client, Params),
+{ok, Text} = anthropic_message_stream:get_final_text(Stream),
+io:format("~ts~n", [Text]).
+```
+
+## `anthropic_message_stream:current_message_snapshot/1`
+
+```erlang
+-spec current_message_snapshot(Stream :: anthropic_message_stream:stream()) ->
+    #{binary() => json:decode_value()} | undefined.
+```
+
+Returns the message as built from the events read so far, without reading any
+further. Before the first event it is `undefined`. While the answer is being
+written, the last block of `content` is the one being written, and
+`stop_reason` is `null`. After `eos` it is the complete message. The Python SDK
+equivalent is `stream.current_message_snapshot`.
+
+Use it to keep what has arrived when you stop early:
+
+```erlang
+{ok, Stream} = anthropic_client_messages:stream(Client, Params),
+{ok, _, Stream1} = anthropic_message_stream:next(Stream),
+{ok, _, Stream2} = anthropic_message_stream:next(Stream1),
+ok = anthropic_message_stream:close(Stream2),
+Partial = anthropic_message_stream:current_message_snapshot(Stream2).
+```
+
+## `anthropic_message_stream:close/1`
+
+```erlang
+-spec close(Stream :: anthropic_message_stream:stream()) -> ok.
+```
+
+Stops a stream opened with `stream/2` before the answer is complete, the same
+as [`anthropic_stream:close/1`](#anthropic_streamclose1). The message built so
+far stays available from
+[`current_message_snapshot/1`](#anthropic_message_streamcurrent_message_snapshot1).
+The Python SDK equivalent is `stream.close()`. Always returns `ok`. See
+[Stopping early](#stopping-early) for an example.

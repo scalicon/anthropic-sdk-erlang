@@ -23,17 +23,27 @@ request without `stream` returns.
 
 The functions are named after the
 [streaming helpers](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#streaming-helpers)
-of the Python SDK: `text_stream/3`, `get_final_message/1` and
-`current_message_snapshot/1`.
+of the Python SDK: `text_stream/3`, `get_final_message/1`, `get_final_text/1`
+and `current_message_snapshot/1`.
 
-`next/1` hands out each raw event first, then the events derived from it by
+`next/1` hands out the raw events, each `content_block_delta` followed by the
+event derived from it, except `content_block_stop` and `message_stop`, which
+are replaced by derived events that carry the complete block or message, see
 `anthropic_message_accumulator:build_events/2`. Raw events have binary keys
 and derived ones atom keys, so a clause can only match the kind it means.
 
 Like `anthropic_stream`, it must be read from the process that opened it.
 """.
 
--export([new/1, next/1, current_message_snapshot/1, get_final_message/1, text_stream/3, close/1]).
+-export([
+    new/1,
+    next/1,
+    current_message_snapshot/1,
+    get_final_message/1,
+    get_final_text/1,
+    text_stream/3,
+    close/1
+]).
 
 -export_type([stream/0, item/0]).
 
@@ -47,7 +57,12 @@ Like `anthropic_stream`, it must be read from the process that opened it.
     pending := [item()]
 }.
 
--doc "Wraps an open raw stream, from which no event has been read yet.".
+-doc """
+Wraps an open raw stream, from which no event has been read yet.
+
+Internal to `anthropic_client_messages:stream/2`, which users open a message
+stream with.
+""".
 -spec new(Raw :: anthropic_stream:stream()) -> stream().
 new(Raw) ->
     #{raw => Raw, snapshot => undefined, pending => []}.
@@ -69,7 +84,7 @@ next(#{raw := Raw, snapshot := Snapshot} = Stream) ->
         {ok, Event, NewRaw} ->
             case anthropic_message_accumulator:accumulate(Event, Snapshot) of
                 {ok, Updated} ->
-                    Items = [Event | anthropic_message_accumulator:build_events(Event, Updated)],
+                    Items = anthropic_message_accumulator:build_events(Event, Updated),
                     next(Stream#{raw := NewRaw, snapshot := Updated, pending := Items});
                 {error, _} = Error ->
                     ok = anthropic_stream:close(NewRaw),
@@ -101,6 +116,26 @@ get_final_message(Stream) ->
         {ok, _, NewStream} -> get_final_message(NewStream);
         eos -> final_snapshot(current_message_snapshot(Stream));
         {error, _} = Error -> Error
+    end.
+
+-doc """
+Reads the rest of the stream and returns the text of the message.
+
+This is `get_final_text()` of the Python SDK: the `text` of every text block of
+the message, joined. Returns `{ok, Text}`, an error of `get_final_message/1`,
+or `{error, no_text_content}` when the message carries no text block at all,
+because the turn was a tool call or a thinking block only.
+""".
+-spec get_final_text(Stream :: stream()) -> {ok, binary()} | {error, term()}.
+get_final_text(Stream) ->
+    case get_final_message(Stream) of
+        {ok, #{<<"content">> := Content}} ->
+            case [Text || #{<<"type">> := <<"text">>, <<"text">> := Text} <- Content] of
+                [] -> {error, no_text_content};
+                Texts -> {ok, iolist_to_binary(Texts)}
+            end;
+        {error, _} = Error ->
+            Error
     end.
 
 -doc """

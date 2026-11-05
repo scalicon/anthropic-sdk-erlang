@@ -8,10 +8,13 @@
 -moduledoc """
 Folds the events of a streamed message into the message it describes.
 
+Internal to `anthropic_message_stream`, which users read a streamed message
+with. This is the equivalent of `accumulate_event` and `build_events` in the
+Python SDK and of `Message.Accumulate` in the Go SDK.
+
 The result has the same shape as the body of a non-streaming
 `anthropic_client_messages:create/2` and is complete once `message_stop`
-arrives. This is the equivalent of `get_final_message()` in the Python SDK and
-of `Message.Accumulate` in the Go SDK.
+arrives.
 
 ```erlang
 1> {ok, Snapshot} = anthropic_message_accumulator:accumulate(Event, undefined),
@@ -22,7 +25,7 @@ The accumulator is pure, so the snapshot of a stream that was cut short is
 still the message as far as it got.
 """.
 
--export([accumulate/2, build_events/2, text/1]).
+-export([accumulate/2, build_events/2]).
 
 -export_type([message/0, snapshot/0, derived_event/0]).
 
@@ -31,9 +34,6 @@ still the message as far as it got.
 
 -doc "An accumulated message, or `undefined` before `message_start` arrives.".
 -type snapshot() :: message() | undefined.
-
--doc "A raw stream event, decoded from the `data` field of an SSE event.".
--type event() :: #{binary() => json:decode_value()}.
 
 -doc """
 An event built from a raw event and the snapshot it was folded into.
@@ -62,8 +62,9 @@ Folds one event into the snapshot of the message.
 
 `Snapshot` is `undefined` for the first event, which the API sends as
 `message_start`; every later call takes the snapshot returned by the previous
-one. An event of an unknown type leaves the snapshot unchanged, so that a type
-added to the API later does not break the fold.
+one. An event of an unknown type, or a repeated `message_start`, leaves the
+snapshot unchanged, so that a type added to the API later does not break the
+fold.
 
 Returns `{ok, Snapshot}`, or:
 
@@ -74,9 +75,9 @@ Returns `{ok, Snapshot}`, or:
   * `{error, {invalid_tool_input, Json}}` when the JSON input of a tool call
     does not parse once the block is complete.
 """.
--spec accumulate(Event :: event(), Snapshot :: snapshot()) ->
+-spec accumulate(Event :: anthropic_stream:event(), Snapshot :: snapshot()) ->
     {ok, message()} | {error, term()}.
-accumulate(#{<<"type">> := <<"message_start">>, <<"message">> := Message}, _) ->
+accumulate(#{<<"type">> := <<"message_start">>, <<"message">> := Message}, undefined) ->
     {ok, Message};
 accumulate(#{<<"type">> := Type}, undefined) ->
     {error, {unexpected_event, Type}};
@@ -94,54 +95,38 @@ accumulate(_, Snapshot) ->
     {ok, Snapshot}.
 
 -doc """
-Builds the derived events of one raw event.
+Builds the events `anthropic_message_stream:next/1` hands out for one raw event.
 
-This is the equivalent of the events `client.messages.stream` yields on top of
-the raw ones in the Python SDK: a fragment comes with what the block holds so
-far, and a block or a message comes complete once it is.
+This is `build_events` of `client.messages.stream` in the Python SDK:
+
+  * `content_block_stop` and `message_stop` are replaced by a derived event of
+    the same name that carries the complete block or message;
+  * a `content_block_delta` is kept and followed by the derived event that
+    carries what its block holds so far, if the delta is of a known type;
+  * any other raw event is kept as it is.
 
 `Snapshot` is the snapshot `accumulate/2` returned for `Event`, so a derived
-event can carry what the message holds at that point. A raw event that adds
-nothing of its own, such as `message_start`, or a delta of a type this version
-does not know, gives the empty list.
+event can carry what the message holds at that point.
 
 ```erlang
 1> {ok, Snapshot} = anthropic_message_accumulator:accumulate(Event, Previous),
-2> Derived = anthropic_message_accumulator:build_events(Event, Snapshot).
-[#{type => text, index => 0, text => <<" there!">>, snapshot => <<"Hello there!">>}]
+2> anthropic_message_accumulator:build_events(Event, Snapshot).
+[#{<<"type">> => <<"content_block_delta">>, ...},
+ #{type => text, index => 0, text => <<" there!">>, snapshot => <<"Hello there!">>}]
 ```
 """.
--spec build_events(Event :: event(), Snapshot :: snapshot()) -> [derived_event()].
-build_events(_, undefined) ->
-    [];
-build_events(#{<<"type">> := <<"content_block_delta">>, <<"index">> := Index, <<"delta">> := Delta}, Snapshot) ->
-    case block_at(Index, Snapshot) of
-        {ok, Block} -> delta_events(Delta, Index, Block);
-        error -> []
-    end;
+-spec build_events(Event :: anthropic_stream:event(), Snapshot :: message()) ->
+    [anthropic_stream:event() | derived_event()].
+build_events(#{<<"type">> := <<"content_block_delta">>, <<"index">> := Index, <<"delta">> := Delta} = Event, Snapshot) ->
+    {ok, Block} = block_at(Index, Snapshot),
+    [Event | delta_events(Delta, Index, Block)];
 build_events(#{<<"type">> := <<"content_block_stop">>, <<"index">> := Index}, Snapshot) ->
-    case block_at(Index, Snapshot) of
-        {ok, Block} -> [#{type => content_block_stop, index => Index, content_block => Block}];
-        error -> []
-    end;
+    {ok, Block} = block_at(Index, Snapshot),
+    [#{type => content_block_stop, index => Index, content_block => Block}];
 build_events(#{<<"type">> := <<"message_stop">>}, Snapshot) ->
     [#{type => message_stop, message => Snapshot}];
-build_events(_, _) ->
-    [].
-
--doc """
-The text of a message: the `text` of every text block of it, joined.
-
-This is `get_final_text()` of the Python SDK. A message that carries no text
-block at all, because the turn was a tool call or a thinking block only, gives
-`{error, no_text_content}` rather than an empty binary.
-""".
--spec text(Message :: message()) -> {ok, binary()} | {error, no_text_content}.
-text(Message) ->
-    case [Text || #{<<"type">> := <<"text">>, <<"text">> := Text} <- content(Message)] of
-        [] -> {error, no_text_content};
-        Texts -> {ok, iolist_to_binary(Texts)}
-    end.
+build_events(Event, _) ->
+    [Event].
 
 %% ===================
 %% Internal functions
@@ -167,15 +152,16 @@ snapshot. A block that never started gives `{error, {unknown_content_block, Inde
     Fun :: fun((map()) -> {ok, map()} | {error, term()})
 ) -> {ok, message()} | {error, term()}.
 with_block(Index, Snapshot, Fun) ->
-    Blocks = content(Snapshot),
-    case Index < length(Blocks) of
-        true ->
-            {Before, [Block | After]} = lists:split(Index, Blocks),
+    case block_at(Index, Snapshot) of
+        {ok, Block} ->
             case Fun(Block) of
-                {ok, Updated} -> {ok, update_content(Snapshot, Before ++ [Updated | After])};
-                {error, _} = Error -> Error
+                {ok, Updated} ->
+                    {Before, [_ | After]} = lists:split(Index, content(Snapshot)),
+                    {ok, update_content(Snapshot, Before ++ [Updated | After])};
+                {error, _} = Error ->
+                    Error
             end;
-        false ->
+        error ->
             {error, {unknown_content_block, Index}}
     end.
 
@@ -192,28 +178,30 @@ block_at(Index, Snapshot) ->
 Builds the derived events of one `content_block_delta`.
 
 `Block` is the block the delta was already folded into, so what it holds is
-the snapshot the event carries. A delta of an unknown type gives no event.
+the snapshot the event carries. A delta of an unknown type, or one sent to a
+block of another type, gives no event, as `apply_delta/2` did not apply it.
 """.
 -spec delta_events(Delta :: map(), Index :: non_neg_integer(), Block :: map()) -> [derived_event()].
-delta_events(#{<<"type">> := <<"text_delta">>, <<"text">> := Text}, Index, Block) ->
+delta_events(#{<<"type">> := <<"text_delta">>, <<"text">> := Text}, Index, #{<<"type">> := <<"text">>} = Block) ->
     [#{type => text, index => Index, text => Text, snapshot => maps:get(<<"text">>, Block, <<>>)}];
-delta_events(#{<<"type">> := <<"thinking_delta">>, <<"thinking">> := Thinking}, Index, Block) ->
+delta_events(#{<<"type">> := <<"thinking_delta">>, <<"thinking">> := Thinking}, Index, #{<<"type">> := <<"thinking">>} = Block) ->
     [#{
         type => thinking,
         index => Index,
         thinking => Thinking,
         snapshot => maps:get(<<"thinking">>, Block, <<>>)
     }];
-delta_events(#{<<"type">> := <<"input_json_delta">>, <<"partial_json">> := Json}, Index, Block) ->
+delta_events(#{<<"type">> := <<"input_json_delta">>, <<"partial_json">> := Json}, Index, #{<<"type">> := Type} = Block)
+    when Type =:= <<"tool_use">>; Type =:= <<"server_tool_use">> ->
     [#{
         type => input_json,
         index => Index,
         partial_json => Json,
         snapshot => maps:get(partial_json, Block, <<>>)
     }];
-delta_events(#{<<"type">> := <<"signature_delta">>, <<"signature">> := Signature}, Index, _) ->
+delta_events(#{<<"type">> := <<"signature_delta">>, <<"signature">> := Signature}, Index, #{<<"type">> := <<"thinking">>}) ->
     [#{type => signature, index => Index, signature => Signature}];
-delta_events(#{<<"type">> := <<"citations_delta">>, <<"citation">> := Citation}, Index, Block) ->
+delta_events(#{<<"type">> := <<"citations_delta">>, <<"citation">> := Citation}, Index, #{<<"type">> := <<"text">>} = Block) ->
     [#{
         type => citation,
         index => Index,
@@ -228,7 +216,8 @@ Applies one `content_block_delta` to the content block it addresses.
 
 Text, thinking and the partial JSON of a tool call are appended to what the
 block holds so far; a signature replaces it; a citation is appended to the
-citations of the block. A delta of an unknown type leaves the block unchanged.
+citations of the block. A delta of an unknown type, or one sent to a block of
+another type, leaves the block unchanged.
 
 The partial JSON of a tool call cannot be decoded before the call is complete,
 so it is collected under the key `partial_json`, which `close_block/1` turns
@@ -236,15 +225,16 @@ into the `input` of the block. The key is an atom, so it can never collide
 with a field of the API, whose keys are binaries.
 """.
 -spec apply_delta(Delta :: map(), Block :: map()) -> map().
-apply_delta(#{<<"type">> := <<"text_delta">>, <<"text">> := Text}, Block) ->
+apply_delta(#{<<"type">> := <<"text_delta">>, <<"text">> := Text}, #{<<"type">> := <<"text">>} = Block) ->
     Block#{<<"text">> => <<(maps:get(<<"text">>, Block, <<>>))/binary, Text/binary>>};
-apply_delta(#{<<"type">> := <<"thinking_delta">>, <<"thinking">> := Thinking}, Block) ->
+apply_delta(#{<<"type">> := <<"thinking_delta">>, <<"thinking">> := Thinking}, #{<<"type">> := <<"thinking">>} = Block) ->
     Block#{<<"thinking">> => <<(maps:get(<<"thinking">>, Block, <<>>))/binary, Thinking/binary>>};
-apply_delta(#{<<"type">> := <<"input_json_delta">>, <<"partial_json">> := Json}, Block) ->
+apply_delta(#{<<"type">> := <<"input_json_delta">>, <<"partial_json">> := Json}, #{<<"type">> := Type} = Block)
+    when Type =:= <<"tool_use">>; Type =:= <<"server_tool_use">> ->
     Block#{partial_json => <<(maps:get(partial_json, Block, <<>>))/binary, Json/binary>>};
-apply_delta(#{<<"type">> := <<"signature_delta">>, <<"signature">> := Signature}, Block) ->
+apply_delta(#{<<"type">> := <<"signature_delta">>, <<"signature">> := Signature}, #{<<"type">> := <<"thinking">>} = Block) ->
     Block#{<<"signature">> => Signature};
-apply_delta(#{<<"type">> := <<"citations_delta">>, <<"citation">> := Citation}, Block) ->
+apply_delta(#{<<"type">> := <<"citations_delta">>, <<"citation">> := Citation}, #{<<"type">> := <<"text">>} = Block) ->
     Citations = maps:get(<<"citations">>, Block, null),
     Block#{<<"citations">> => nullable_list(Citations) ++ [Citation]};
 apply_delta(_, Block) ->

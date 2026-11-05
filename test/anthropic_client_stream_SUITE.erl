@@ -18,14 +18,15 @@ Cases:
     back into the message it describes.
   `raw_events` - `create/2` with `stream => true` gives every event but
     `ping`, in order, then `eos`.
-  `close_early` - `close/1` ends a raw stream and leaves nothing of it in the
-    mailbox.
+  `close_early` - the body is not read ahead of `next/1`, and `close/1` ends a
+    raw stream and leaves nothing of it in the mailbox.
   `stream_message` - the snapshot of a message stream follows every item.
   `derived_events` - the events built on top of the raw ones, in order.
   `stream_message_close_early` - a message stream closed early keeps the
     message as far as it got.
   `text_stream` - `text_stream/3` sees the text and nothing else.
-  `final_text` - the text of a message, joined over its text blocks.
+  `final_text` - `get_final_text/1` joins the text blocks of the message.
+  `no_text_content` - a message with no text block gives an error, not `<<>>`.
   `api_error_event` - an `error` event gives `{error, {api_error, Body}}`.
   `http_error` - a non-2xx answer, which the API does not stream, gives
     `{error, {http_error, ...}}`.
@@ -33,7 +34,10 @@ Cases:
   `sse_split_chunks` - the decoder keeps a half-received event until the rest
     of it arrives.
   `accumulate_without_message_start` - an event before `message_start` is an
-    error rather than a half-built message.
+    error rather than a half-built message, and a repeated `message_start`
+    keeps the snapshot.
+  `mismatched_delta` - a delta sent to a block of another type is ignored and
+    derives no event; one sent to a block that never started is an error.
 """.
 
 -compile(export_all).
@@ -47,11 +51,13 @@ all() -> [
     stream_message_close_early,
     text_stream,
     final_text,
+    no_text_content,
     api_error_event,
     http_error,
     missing_fields,
     sse_split_chunks,
-    accumulate_without_message_start
+    accumulate_without_message_start,
+    mismatched_delta
 ].
 
 init_per_suite(Config) ->
@@ -116,6 +122,9 @@ raw_events(Config) ->
 
 close_early(Config) ->
     {ok, Stream} = anthropic_client_messages:create(client(Config), stream_params()),
+    %% The body is read only when asked for, so none of it waits in the mailbox.
+    timer:sleep(100),
+    {messages, []} = process_info(self(), messages),
     {ok, #{<<"type">> := <<"message_start">>}, Stream1} = anthropic_stream:next(Stream),
     ok = anthropic_stream:close(Stream1),
     {messages, []} = process_info(self(), messages).
@@ -134,23 +143,27 @@ stream_message(Config) ->
     {ok, Message} = read_message(client(Config)).
 
 derived_events(Config) ->
-    %% A derived event has atom keys, a raw one binary keys, so the generator
-    %% only matches derived events.
+    %% A derived event has atom keys and type, a raw one binary keys and type.
+    %% Each stop is handed out once, as a derived event.
     {ok, Stream} = anthropic_client_messages:stream(client(Config), params()),
     {eos, Items} = drain(fun anthropic_message_stream:next/1, Stream),
     [
-        text,
-        text,
+        <<"message_start">>,
+        <<"content_block_start">>,
+        <<"content_block_delta">>, text,
+        <<"content_block_delta">>, text,
         content_block_stop,
-        input_json,
-        input_json,
+        <<"content_block_start">>,
+        <<"content_block_delta">>, input_json,
+        <<"content_block_delta">>, input_json,
         content_block_stop,
+        <<"message_delta">>,
         message_stop
-    ] = [Type || #{type := Type} <- Items],
+    ] = [item_type(Item) || Item <- Items],
     %% The input of a tool call is JSON text until its block is complete.
     Snapshot = #{<<"content">> => [#{<<"type">> => <<"tool_use">>, partial_json => <<"{\"ci">>}]},
     Delta = json_delta(0, <<"{\"ci">>),
-    [#{type := input_json, partial_json := <<"{\"ci">>, snapshot := <<"{\"ci">>}] =
+    [Delta, #{type := input_json, partial_json := <<"{\"ci">>, snapshot := <<"{\"ci">>}] =
         anthropic_message_accumulator:build_events(Delta, Snapshot).
 
 stream_message_close_early(Config) ->
@@ -167,11 +180,13 @@ text_stream(Config) ->
     [<<"Hello">>, <<" there!">>] = lists:reverse(Reversed).
 
 final_text(Config) ->
-    {ok, Message} = read_message(client(Config)),
-    {ok, <<"Hello there!">>} = anthropic_message_accumulator:text(Message),
+    {ok, Stream} = anthropic_client_messages:stream(client(Config), params()),
+    {ok, <<"Hello there!">>} = anthropic_message_stream:get_final_text(Stream).
+
+no_text_content(Config) ->
     %% A turn that carries no text at all is not an empty answer.
-    {error, no_text_content} =
-        anthropic_message_accumulator:text(#{<<"content">> => [#{<<"type">> => <<"tool_use">>}]}).
+    {ok, Stream} = anthropic_client_messages:stream(client(Config), params()),
+    {error, no_text_content} = anthropic_message_stream:get_final_text(Stream).
 
 api_error_event(Config) ->
     %% The events that arrived before the error are handed out first.
@@ -198,12 +213,33 @@ sse_split_chunks(_) ->
     #{event := <<"message_stop">>, data := <<"{\"type\": \"message_stop\"}">>} = Event,
     %% A comment and a `\r\n` line ending are understood, and the buffer is empty again.
     {[#{event := <<"ping">>, data := <<>>}], _} =
-        anthropic_sse:decode(<<": keep alive\r\nevent: ping\r\n\r\n">>, Empty).
+        anthropic_sse:decode(<<": keep alive\r\nevent: ping\r\n\r\n">>, Empty),
+    %% A bare `\r` ends a line too, once the next chunk shows no `\n` follows it.
+    {[], CrPending} = anthropic_sse:decode(<<"event: ping\r\r">>, Empty),
+    {[#{event := <<"ping">>}], _} = anthropic_sse:decode(<<"event: next">>, CrPending),
+    %% A `\r\n` split over two chunks is a single line end, not an empty line.
+    {[], CrLfPending} = anthropic_sse:decode(<<"event: ping\r">>, Empty),
+    {[], _} = anthropic_sse:decode(<<"\n">>, CrLfPending).
 
 accumulate_without_message_start(_) ->
     Event = #{<<"type">> => <<"content_block_stop">>, <<"index">> => 0},
     {error, {unexpected_event, <<"content_block_stop">>}} =
-        anthropic_message_accumulator:accumulate(Event, undefined).
+        anthropic_message_accumulator:accumulate(Event, undefined),
+    %% A repeated message_start does not throw away what was accumulated.
+    {ok, Snapshot} = anthropic_message_accumulator:accumulate(message_start(), undefined),
+    Started = Snapshot#{<<"content">> => [#{<<"type">> => <<"text">>, <<"text">> => <<"Hi">>}]},
+    {ok, Started} = anthropic_message_accumulator:accumulate(message_start(), Started).
+
+mismatched_delta(_) ->
+    Snapshot = #{<<"content">> => [#{<<"type">> => <<"tool_use">>, <<"input">> => #{}}]},
+    Delta = text_delta(0, <<"Hello">>),
+    {ok, Snapshot} = anthropic_message_accumulator:accumulate(Delta, Snapshot),
+    [Delta] = anthropic_message_accumulator:build_events(Delta, Snapshot),
+    %% A delta for a block that never started is an error, whatever its index.
+    [{error, {unknown_content_block, Index}} =
+         anthropic_message_accumulator:accumulate(text_delta(Index, <<"Hello">>), Snapshot)
+     || Index <- [1, -1]],
+    ok.
 
 %% ===================
 %% Helpers
@@ -234,6 +270,10 @@ drain(Next, Stream, Acc) ->
         End -> {End, lists:reverse(Acc)}
     end.
 
+%% The type of a message stream item: an atom if derived, a binary if raw.
+item_type(#{type := Type}) -> Type;
+item_type(#{<<"type">> := Type}) -> Type.
+
 %% Reads a message stream up to and with its first `text` event.
 skip_to_text(Stream) ->
     case anthropic_message_stream:next(Stream) of
@@ -255,6 +295,17 @@ start_server(api_error_event, CertsDir) ->
             <<"type">> => <<"error">>,
             <<"error">> => #{<<"type">> => <<"overloaded_error">>, <<"message">> => <<"Overloaded">>}
         })
+    ]);
+start_server(no_text_content, CertsDir) ->
+    anthropic_stream_server:start(CertsDir, [
+        event(<<"message_start">>, message_start()),
+        event(<<"content_block_start">>, #{
+            <<"type">> => <<"content_block_start">>,
+            <<"index">> => 0,
+            <<"content_block">> => #{<<"type">> => <<"tool_use">>, <<"name">> => <<"get_weather">>, <<"input">> => #{}}
+        }),
+        event(<<"content_block_stop">>, #{<<"type">> => <<"content_block_stop">>, <<"index">> => 0}),
+        event(<<"message_stop">>, #{<<"type">> => <<"message_stop">>})
     ]);
 start_server(http_error, CertsDir) ->
     anthropic_https_server:start(CertsDir, json_response(401, #{
