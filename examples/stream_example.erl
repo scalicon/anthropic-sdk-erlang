@@ -57,7 +57,7 @@ print(Stream) ->
             io:format("~ts", [Text]),
             print(Next);
         %% Any other event: the start of the message, the end of a block, ...
-        {ok, _Event, Next} ->
+        {ok, _, Next} ->
             print(Next);
         %% 4. The answer is complete.
         eos ->
