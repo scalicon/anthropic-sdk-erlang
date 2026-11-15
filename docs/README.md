@@ -44,11 +44,41 @@ verifies no certificate at all, needs `cacertfile`:
 }).
 ```
 
-See [Server certificate verification](docs/API.md#server-certificate-verification).
+See [Server certificate verification](API.md#server-certificate-verification).
+
+## Streaming
+
+With streaming, the answer arrives in small parts while it is being written,
+so you can show the first words long before the message is finished.
+`anthropic_client_messages:stream/2` is the equivalent of
+`client.messages.stream` in the
+[Python SDK](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#streaming-helpers):
+
+```erlang
+{ok, Stream} = anthropic_client_messages:stream(Client, #{
+    model => <<"claude-haiku-4-5-20251001">>,
+    max_tokens => 1024,
+    messages => [#{role => <<"user">>, content => <<"Write a haiku about Erlang.">>}]
+}),
+
+%% Print each piece of text as it arrives.
+Print = fun(Text, ok) -> io:format("~ts", [Text]), ok end,
+{ok, ok} = anthropic_message_stream:text_stream(Print, ok, Stream).
+```
+
+To get the raw events of the API instead, pass `stream => true` to
+`anthropic_client_messages:create/2`, the equivalent of
+`client.messages.create(stream=True)`, and read them with
+`anthropic_stream:next/1`. A complete program is in
+[`examples/stream_example.erl`](../examples/stream_example.erl).
+
+See [Streaming](API.md#streaming) for a step-by-step guide, the events, tool
+calls, extended thinking, errors and timeouts.
 
 ## Documentation
 
-- [API reference](API.md): options, types, defaults, parameters, the response and errors.
+- [API reference](API.md): options, types, defaults, parameters, the response, errors and streaming.
+- [Examples](../examples): complete programs to run.
 - [Python SDK documentation](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python)
 - [Authentication](https://platform.claude.com/docs/en/manage-claude/authentication)
 - [Claude API reference](https://platform.claude.com/docs/en/api/overview)
