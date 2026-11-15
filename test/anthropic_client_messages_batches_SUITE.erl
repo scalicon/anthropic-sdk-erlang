@@ -1,0 +1,342 @@
+%% Copyright (c) 2026 Scalicon Inc.
+%% SPDX-License-Identifier: MIT
+%%
+%% Licensed under the MIT License. See LICENSE in the project root.
+
+-module(anthropic_client_messages_batches_SUITE).
+
+-moduledoc """
+Common Test suite for `anthropic_client_messages_batches`.
+
+The requests go to a local `anthropic_https_server` that answers with a canned
+HTTP response, as in `anthropic_client_messages_SUITE`. `results/2` makes two
+requests (the batch, then its `results_url`), so the `results_*` cases give the
+server one response per request, in order.
+
+Cases:
+  `create` - a 200 answer gives the new batch.
+  `retrieve` - a 200 answer gives the batch.
+  `list` - a 200 answer gives the page of batches.
+  `cancel` - a 200 answer gives the canceling batch.
+  `delete` - a 200 answer gives the deleted batch.
+  `results_ended` - the JSON Lines results file gives one map per request.
+  `results_canceled` - the results of a canceled batch, not in request order.
+  `results_in_progress` - a batch without `results_url` gives `{error, _}`.
+  `retrieve_not_found` - a 404 gives `{http_error, ...}`.
+  `missing_requests` - `create/2` without requests gives `{error, _}`.
+  `empty_id` - every function that takes an id gives `{error, _}` for `<<>>`.
+""".
+
+-compile(export_all).
+
+all() -> [
+    create,
+    retrieve,
+    list,
+    cancel,
+    delete,
+    results_ended,
+    results_canceled,
+    results_in_progress,
+    retrieve_not_found,
+    missing_requests,
+    empty_id
+].
+
+init_per_suite(Config) ->
+    {ok, _} = application:ensure_all_started(anthropic),
+    Config.
+
+end_per_suite(_) -> ok.
+
+init_per_testcase(Case, Config) ->
+    start(response(Case), Config).
+
+end_per_testcase(_, Config) ->
+    anthropic_https_server:stop(proplists:get_value(server, Config)).
+
+%% ===================
+%% Cases
+%% ===================
+
+create(Config) ->
+    {ok, #{
+        <<"id">> := <<"msgbatch_01Q7rXk2WmNa9TfBv3LcYpHd">>,
+        <<"type">> := <<"message_batch">>,
+        <<"processing_status">> := <<"in_progress">>,
+        <<"request_counts">> := #{<<"processing">> := 2},
+        <<"results_url">> := null
+    }} = anthropic_client_messages_batches:create(client(Config), #{requests => requests()}).
+
+retrieve(Config) ->
+    {ok, #{<<"id">> := <<"msgbatch_01Q7rXk2WmNa9TfBv3LcYpHd">>, <<"processing_status">> := <<"in_progress">>}} =
+        anthropic_client_messages_batches:retrieve(client(Config), batch_a_id()).
+
+%% Newest first: batch B was created after batch A.
+list(Config) ->
+    {ok, #{
+        <<"data">> := [#{<<"id">> := <<"msgbatch_01Z8sMw4KhRe6JdUq2VnTgCx">>},
+                       #{<<"id">> := <<"msgbatch_01Q7rXk2WmNa9TfBv3LcYpHd">>}],
+        <<"has_more">> := false,
+        <<"first_id">> := <<"msgbatch_01Z8sMw4KhRe6JdUq2VnTgCx">>,
+        <<"last_id">> := <<"msgbatch_01Q7rXk2WmNa9TfBv3LcYpHd">>
+    }} = anthropic_client_messages_batches:list(client(Config), #{limit => 2}).
+
+cancel(Config) ->
+    {ok, #{<<"processing_status">> := <<"canceling">>,
+           <<"cancel_initiated_at">> := <<"2026-11-15T11:19:01.717573+00:00">>}} =
+        anthropic_client_messages_batches:cancel(client(Config), batch_b_id()).
+
+delete(Config) ->
+    {ok, #{<<"id">> := <<"msgbatch_01Q7rXk2WmNa9TfBv3LcYpHd">>, <<"type">> := <<"message_batch_deleted">>}} =
+        anthropic_client_messages_batches:delete(client(Config), batch_a_id()).
+
+%% Each line of the results file is one map, in the order of the file.
+results_ended(Config) ->
+    {ok, [
+        #{<<"custom_id">> := <<"my-first-request">>,
+          <<"result">> := #{<<"type">> := <<"succeeded">>,
+                            <<"message">> := #{<<"content">> := [#{<<"text">> := <<"Hello! 👋 Nice to meet you. How can I help you today?"/utf8>>}]}}},
+        #{<<"custom_id">> := <<"my-second-request">>,
+          <<"result">> := #{<<"type">> := <<"errored">>,
+                            <<"error">> := #{<<"error">> := #{<<"type">> := <<"invalid_request_error">>,
+                                                              <<"message">> := <<"max_tokens: Field required">>}}}}
+    ]} = anthropic_client_messages_batches:results(client(Config), batch_a_id()).
+
+%% Both requests of batch B were canceled before they ran; the file lists them in another order.
+results_canceled(Config) ->
+    {ok, [
+        #{<<"custom_id">> := <<"req-2">>, <<"result">> := #{<<"type">> := <<"canceled">>}},
+        #{<<"custom_id">> := <<"req-1">>, <<"result">> := #{<<"type">> := <<"canceled">>}}
+    ]} = anthropic_client_messages_batches:results(client(Config), batch_b_id()).
+
+%% The batch has no `results_url` yet, so nothing is downloaded.
+results_in_progress(Config) ->
+    {error, <<"No results_url for the given batch; has it finished processing? in_progress">>} =
+        anthropic_client_messages_batches:results(client(Config), batch_a_id()).
+
+%% Retrieving batch A after it was deleted.
+retrieve_not_found(Config) ->
+    {error, {http_error, #{
+        status := 404,
+        request_id := "req_011CaBAaT5qNs6PuW8yZrBmH",
+        body := #{<<"error">> := #{<<"type">> := <<"not_found_error">>,
+                                   <<"message">> := <<"Message Batch `msgbatch_01Q7rXk2WmNa9TfBv3LcYpHd` not found.">>}}
+    }}} = anthropic_client_messages_batches:retrieve(client(Config), batch_a_id()).
+
+missing_requests(Config) ->
+    [{error, _} = anthropic_client_messages_batches:create(client(Config), Params)
+     || Params <- [#{}, #{requests => []}]],
+    ok.
+
+empty_id(Config) ->
+    [{error, _} = anthropic_client_messages_batches:Fun(client(Config), <<>>)
+     || Fun <- [retrieve, delete, cancel, results]],
+    ok.
+
+%% ===================
+%% Helpers
+%% ===================
+
+certs_dir() ->
+    filename:join(filename:dirname(code:which(?MODULE)), "anthropic_https_SUITE_data").
+
+start(Response, Config) ->
+    {ok, Server, Port} = anthropic_https_server:start(certs_dir(), Response),
+    {ok, Client} = anthropic_client:new(#{
+        api_key => "sk-ant-test",
+        base_url => "https://127.0.0.1:" ++ integer_to_list(Port),
+        cacertfile => filename:join(certs_dir(), "ca.pem")
+    }),
+    [{server, Server}, {client, Client} | Config].
+
+client(Config) -> proplists:get_value(client, Config).
+
+batch_a_id() -> <<"msgbatch_01Q7rXk2WmNa9TfBv3LcYpHd">>.
+
+batch_b_id() -> <<"msgbatch_01Z8sMw4KhRe6JdUq2VnTgCx">>.
+
+%% The requests of batch A. The second has no `max_tokens`: the batch accepts
+%% it and the request ends as `errored`.
+requests() ->
+    [#{custom_id => <<"my-first-request">>,
+       params => #{model => <<"claude-haiku-4-5-20251001">>, max_tokens => 64,
+                   messages => [#{role => <<"user">>, content => <<"Hello, world">>}]}},
+     #{custom_id => <<"my-second-request">>,
+       params => #{model => <<"claude-haiku-4-5-20251001">>,
+                   messages => [#{role => <<"user">>, content => <<"Hi again, friend">>}]}}].
+
+%% Canned answer {Code, Headers, Body} for each case. Cases that never reach
+%% the server (`missing_requests`, `empty_id`) get a harmless empty object.
+response(create) -> json_response(batch_a_in_progress());
+response(retrieve) -> json_response("req_011CaB8yR3nLq4MsU6wXoZjF", batch_a_in_progress());
+response(results_in_progress) -> json_response("req_011CaB8yR3nLq4MsU6wXoZjF", batch_a_in_progress());
+response(results_ended) ->
+    [json_response("req_011CaB8yR3nLq4MsU6wXoZjF", batch_a_ended()),
+     results_response("req_011CaB9zS4pMr5NtV7xYqAkG", batch_a_id(), batch_a_results())];
+response(results_canceled) ->
+    [json_response("req_011CaB8yR3nLq4MsU6wXoZjF", batch_b_ended()),
+     results_response("req_011CaB9zS4pMr5NtV7xYqAkG", batch_b_id(), batch_b_results())];
+response(list) ->
+    json_response(#{
+        <<"data">> => [batch_b_canceling(), batch_a_in_progress()],
+        <<"has_more">> => false,
+        <<"first_id">> => batch_b_id(),
+        <<"last_id">> => batch_a_id()
+    });
+response(cancel) ->
+    json_response(batch_b_canceling());
+response(delete) ->
+    json_response(#{<<"id">> => batch_a_id(), <<"type">> => <<"message_batch_deleted">>});
+response(retrieve_not_found) ->
+    {404, [{content_type, "application/json"}, {"request-id", "req_011CaBAaT5qNs6PuW8yZrBmH"} | api_headers()],
+     json(#{<<"type">> => <<"error">>,
+            <<"error">> => #{<<"type">> => <<"not_found_error">>,
+                             <<"message">> => <<"Message Batch `msgbatch_01Q7rXk2WmNa9TfBv3LcYpHd` not found.">>},
+            <<"request_id">> => <<"req_011CaBAaT5qNs6PuW8yZrBmH">>})};
+response(_) ->
+    json_response(#{}).
+
+%% The run recorded the `request-id` of the retrieve, results and 404 answers
+%% only; the other answers are sent without one.
+json_response(Term) ->
+    {200, [{content_type, "application/json"} | api_headers()], json(Term)}.
+
+json_response(RequestId, Term) ->
+    {200, [{content_type, "application/json"}, {"request-id", RequestId} | api_headers()], json(Term)}.
+
+%% The results file is sent as an `application/x-jsonl` attachment.
+results_response(RequestId, BatchId, Lines) ->
+    {200, [{content_type, "application/x-jsonl"},
+           {"content-disposition", "attachment; filename*=utf-8''" ++ binary_to_list(BatchId) ++ "_results.jsonl"},
+           {"request-id", RequestId} | api_headers()],
+     iolist_to_binary([[json(Line), "\n"] || Line <- Lines])}.
+
+json(Term) -> iolist_to_binary(json:encode(Term)).
+
+%% Headers of a real /v1/messages/batches answer. `connection` and
+%% `content-length` are left to httpd; organization and workspace ids are dummies.
+api_headers() ->
+    [{"date", "Sun, 15 Nov 2026 11:21:07 GMT"},
+     {"strict-transport-security", "max-age=31536000; includeSubDomains; preload"},
+     {"anthropic-organization-id", "00000000-0000-0000-0000-000000000000"},
+     {"anthropic-workspace-id", "wrkspc_00000000000000000000000000"},
+     {"cache-control", "private, no-store"},
+     {"server", "cloudflare"},
+     {"vary", "Accept-Encoding"},
+     {"content-security-policy", "default-src 'none'; frame-ancestors 'none'"},
+     {"server-timing", "x-originResponse;dur=93"},
+     {"cf-cache-status", "DYNAMIC"},
+     {"x-robots-tag", "none"},
+     {"cf-ray", "a5b0c1d2e3f40516-SOF"}].
+
+%% Batch A as `create/2`, `retrieve/2` and `list/2` returned it while it ran.
+batch_a_in_progress() ->
+    #{
+        <<"id">> => <<"msgbatch_01Q7rXk2WmNa9TfBv3LcYpHd">>,
+        <<"type">> => <<"message_batch">>,
+        <<"processing_status">> => <<"in_progress">>,
+        <<"request_counts">> => #{<<"processing">> => 2, <<"succeeded">> => 0, <<"errored">> => 0,
+                                  <<"canceled">> => 0, <<"expired">> => 0},
+        <<"ended_at">> => null,
+        <<"created_at">> => <<"2026-11-15T11:19:00.212387+00:00">>,
+        <<"expires_at">> => <<"2026-11-16T11:19:00.212387+00:00">>,
+        <<"archived_at">> => null,
+        <<"cancel_initiated_at">> => null,
+        <<"results_url">> => null
+    }.
+
+batch_a_ended() ->
+    #{
+        <<"id">> => <<"msgbatch_01Q7rXk2WmNa9TfBv3LcYpHd">>,
+        <<"type">> => <<"message_batch">>,
+        <<"processing_status">> => <<"ended">>,
+        <<"request_counts">> => #{<<"processing">> => 0, <<"succeeded">> => 1, <<"errored">> => 1,
+                                  <<"canceled">> => 0, <<"expired">> => 0},
+        <<"ended_at">> => <<"2026-11-15T11:20:56.807110+00:00">>,
+        <<"created_at">> => <<"2026-11-15T11:19:00.212387+00:00">>,
+        <<"expires_at">> => <<"2026-11-16T11:19:00.212387+00:00">>,
+        <<"archived_at">> => null,
+        <<"cancel_initiated_at">> => null,
+        <<"results_url">> =>
+            <<"https://api.anthropic.com/v1/messages/batches/msgbatch_01Q7rXk2WmNa9TfBv3LcYpHd/results">>
+    }.
+
+%% Batch B as `cancel/2` and `list/2` returned it.
+batch_b_canceling() ->
+    #{
+        <<"id">> => <<"msgbatch_01Z8sMw4KhRe6JdUq2VnTgCx">>,
+        <<"type">> => <<"message_batch">>,
+        <<"processing_status">> => <<"canceling">>,
+        <<"request_counts">> => #{<<"processing">> => 2, <<"succeeded">> => 0, <<"errored">> => 0,
+                                  <<"canceled">> => 0, <<"expired">> => 0},
+        <<"ended_at">> => null,
+        <<"created_at">> => <<"2026-11-15T11:19:01.060607+00:00">>,
+        <<"expires_at">> => <<"2026-11-16T11:19:01.060607+00:00">>,
+        <<"archived_at">> => null,
+        <<"cancel_initiated_at">> => <<"2026-11-15T11:19:01.717573+00:00">>,
+        <<"results_url">> => null
+    }.
+
+batch_b_ended() ->
+    #{
+        <<"id">> => <<"msgbatch_01Z8sMw4KhRe6JdUq2VnTgCx">>,
+        <<"type">> => <<"message_batch">>,
+        <<"processing_status">> => <<"ended">>,
+        <<"request_counts">> => #{<<"processing">> => 0, <<"succeeded">> => 0, <<"errored">> => 0,
+                                  <<"canceled">> => 2, <<"expired">> => 0},
+        <<"ended_at">> => <<"2026-11-15T11:19:16.864395+00:00">>,
+        <<"created_at">> => <<"2026-11-15T11:19:01.060607+00:00">>,
+        <<"expires_at">> => <<"2026-11-16T11:19:01.060607+00:00">>,
+        <<"archived_at">> => null,
+        <<"cancel_initiated_at">> => <<"2026-11-15T11:19:01.717573+00:00">>,
+        <<"results_url">> =>
+            <<"https://api.anthropic.com/v1/messages/batches/msgbatch_01Z8sMw4KhRe6JdUq2VnTgCx/results">>
+    }.
+
+%% Lines of the results file of batch A.
+batch_a_results() ->
+    [#{<<"custom_id">> => <<"my-first-request">>,
+       <<"result">> => #{
+           <<"type">> => <<"succeeded">>,
+           <<"message">> => #{
+               <<"model">> => <<"claude-haiku-4-5-20251001">>,
+               <<"id">> => <<"msg_011CaB7xQ9mKp2LrT5vWnYhE">>,
+               <<"type">> => <<"message">>,
+               <<"role">> => <<"assistant">>,
+               <<"content">> => [#{<<"type">> => <<"text">>,
+                                   <<"text">> => <<"Hello! 👋 Nice to meet you. How can I help you today?"/utf8>>}],
+               <<"container">> => null,
+               <<"stop_reason">> => <<"end_turn">>,
+               <<"stop_sequence">> => null,
+               <<"stop_details">> => null,
+               <<"usage">> => #{
+                   <<"input_tokens">> => 10,
+                   <<"cache_creation_input_tokens">> => 0,
+                   <<"cache_read_input_tokens">> => 0,
+                   <<"cache_creation">> => #{<<"ephemeral_5m_input_tokens">> => 0,
+                                             <<"ephemeral_1h_input_tokens">> => 0},
+                   <<"output_tokens">> => 21,
+                   <<"service_tier">> => <<"batch">>,
+                   <<"inference_geo">> => <<"not_available">>,
+                   <<"speed">> => <<"standard">>
+               },
+               <<"diagnostics">> => null
+           }
+       }},
+     #{<<"custom_id">> => <<"my-second-request">>,
+       <<"result">> => #{
+           <<"type">> => <<"errored">>,
+           <<"error">> => #{
+               <<"type">> => <<"error">>,
+               <<"error">> => #{<<"type">> => <<"invalid_request_error">>,
+                                <<"message">> => <<"max_tokens: Field required">>,
+                                <<"details">> => null},
+               <<"request_id">> => null
+           }
+       }}].
+
+%% Lines of the results file of batch B.
+batch_b_results() ->
+    [#{<<"custom_id">> => <<"req-2">>, <<"result">> => #{<<"type">> => <<"canceled">>}},
+     #{<<"custom_id">> => <<"req-1">>, <<"result">> => #{<<"type">> => <<"canceled">>}}].

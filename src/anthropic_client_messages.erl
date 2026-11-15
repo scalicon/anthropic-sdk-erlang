@@ -14,6 +14,8 @@ argument.
 
 -export([create/2, stream/2]).
 
+-export_type([message_params/0]).
+
 -doc "One input message.".
 -type message_param() :: #{
     role := binary(),
@@ -79,10 +81,11 @@ fail with `{error, timeout}` when it does not start within `recv_timeout`.
     Params :: message_params()
 ) -> {ok, #{binary() => json:decode_value()} | anthropic_stream:stream()} | {error, term()}.
 create(Client, #{model := _, max_tokens := _, messages := _, stream := true} = Params) ->
-    {Request, Opts} = build_request(Client, Params, [{"accept", "text/event-stream"}]),
+    {Request, Opts} = anthropic_http_client:build_request(
+        Client, "/v1/messages", Params, [{"accept", "text/event-stream"}]),
     anthropic_retry:run(Client, fun() -> anthropic_stream:open(Request, Opts) end);
 create(Client, #{model := _, max_tokens := _, messages := _} = Params) ->
-    {Request, Opts} = build_request(Client, Params, []),
+    {Request, Opts} = anthropic_http_client:build_request(Client, "/v1/messages", Params, []),
     anthropic_retry:run(Client, fun() -> anthropic_http_client:request(post, Request, Opts) end);
 create(_, _) ->
     {error, <<"Missed required fields for message API. Please provide model, max_tokens, messages.">>}.
@@ -117,81 +120,3 @@ stream(Client, Params) ->
         {ok, Raw} -> {ok, anthropic_message_stream:new(Raw)};
         {error, _} = Error -> Error
     end.
-
-%% ===================
-%% Internal functions
-%% ===================
-
--doc """
-Builds the `httpc` request from the client settings and the request body.
-
-Returns `{Request, HttpOpts}`:
-
-  * `Request` is `{Url, Headers, ContentType, Body}`. `Url` is
-    `base_url ++ "/v1/messages"`. `Headers` holds `anthropic-version`,
-    `x-api-key`, `ExtraHeaders`, and `anthropic-user-profile-id` and
-    `anthropic-workspace-id` when they are not empty.
-    `ContentType` is `"application/json"`.
-  * `HttpOpts` is `[{timeout, RecvTimeout}, {connect_timeout, ConnectTimeout}]`,
-    followed by the `ssl` option when the client has a `cacertfile`.
-""".
--spec build_request(
-    Client :: anthropic_client:client(),
-    Body :: map(),
-    ExtraHeaders :: [{string(), string()}]
-) -> {
-    {
-        Url :: string(),
-        Headers :: [{string(), string()}],
-        ContentType :: string(),
-        Body :: iodata()
-    },
-    HttpOpts :: [{timeout | connect_timeout, timeout()} | {ssl, [tuple()]}]
-}.
-build_request(#{
-    api_key := ApiKey,
-    base_url := BaseUrl,
-    version := Version,
-    recv_timeout := Timeout,
-    connect_timeout := ConnTimeout
-} = Client, Body, ExtraHeaders) ->
-    Headers = ExtraHeaders ++
-        [{"anthropic-version", Version}, {"x-api-key", ApiKey} | optional_headers(Client)],
-    Url = BaseUrl ++ "/v1/messages",
-    HttpOpts = [{timeout, Timeout}, {connect_timeout, ConnTimeout} | ssl_opts(Client)],
-    {{Url, Headers, "application/json", json:encode(Body)}, HttpOpts}.
-
--doc """
-The `ssl` HTTP option built from `cacertfile`, or `[]` when it is `undefined`.
-
-A `cacertfile` is verified against: `httpc` is given `{verify, verify_peer}`,
-that file as the trusted store and the hostname check of `https`. Without one
-no `ssl` option is passed, so the defaults of `httpc` apply, which verify the
-server against the trust store of the operating system.
-""".
--spec ssl_opts(Client :: anthropic_client:client()) -> [{ssl, [{atom(), term()}, ...]}].
-ssl_opts(#{cacertfile := [_ | _] = CaCertFile})->
-    [
-        {ssl, [
-            {verify, verify_peer},
-            {cacertfile, CaCertFile},
-            {customize_hostname_check, [
-                {match_fun, public_key:pkix_verify_hostname_match_fun(https)}
-            ]}
-        ]}
-    ];
-ssl_opts(_) ->
-    [].
-
--doc "Headers set from client keys; a key that is missing or `\"\"` adds no header.".
--spec optional_headers(Client :: anthropic_client:client()) -> [{string(), string()}].
-optional_headers(Client) ->
-    [
-        {Header, Value}
-     || {Key, Header} <- [
-            {anthropic_user_profile_id, "anthropic-user-profile-id"},
-            {anthropic_workspace_id, "anthropic-workspace-id"}
-        ],
-        Value <- [maps:get(Key, Client, "")],
-        Value =/= ""
-    ].

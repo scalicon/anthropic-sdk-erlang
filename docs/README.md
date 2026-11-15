@@ -38,6 +38,43 @@ io:format("~p~n", [maps:get(<<"content">>, Message)]).
 Both functions return `{error, Reason}` instead of raising. See the
 [API reference](API.md) for the options, the parameters and the errors.
 
+## Message batches
+
+`anthropic_client_messages_batches` is the equivalent of `client.messages.batches`
+in the [Python SDK](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#message-batches).
+A batch takes many Messages requests, each with a `custom_id` and the same
+`params` as `anthropic_client_messages:create/2`:
+
+```erlang
+{ok, #{<<"id">> := BatchId}} = anthropic_client_messages_batches:create(Client, #{
+    requests => [
+        #{custom_id => <<"my-first-request">>,
+          params => #{model => <<"claude-haiku-4-5-20251001">>,
+                      max_tokens => 1024,
+                      messages => [#{role => <<"user">>, content => <<"Hello, world">>}]}},
+        #{custom_id => <<"my-second-request">>,
+          params => #{model => <<"claude-haiku-4-5-20251001">>,
+                      max_tokens => 1024,
+                      messages => [#{role => <<"user">>, content => <<"Hi again, friend">>}]}}
+    ]
+}).
+```
+
+Once the batch has been processed, which `retrieve/2` shows with
+`processing_status` `<<"ended">>`, read the results with `results/2`:
+
+```erlang
+{ok, #{<<"processing_status">> := <<"ended">>}} =
+    anthropic_client_messages_batches:retrieve(Client, BatchId),
+{ok, Results} = anthropic_client_messages_batches:results(Client, BatchId),
+[io:format("~s: ~p~n", [Id, maps:get(<<"content">>, Message)])
+ || #{<<"custom_id">> := Id,
+      <<"result">> := #{<<"type">> := <<"succeeded">>, <<"message">> := Message}} <- Results].
+```
+
+`list/1,2`, `cancel/2` and `delete/2` complete the API. See
+[Message batches](API.md#message-batches) in the API reference.
+
 ## TLS
 
 Requests to `https://api.anthropic.com` are verified with the trust store of
@@ -111,6 +148,7 @@ The streaming differences are listed in
 
 - [API reference](API.md): options, types, defaults, parameters, the response, errors and streaming.
 - [Examples](../examples): complete programs to run.
+- [Batch processing guide](https://platform.claude.com/docs/en/build-with-claude/batch-processing)
 - [Python SDK documentation](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python)
 - [Authentication](https://platform.claude.com/docs/en/manage-claude/authentication)
 - [Claude API reference](https://platform.claude.com/docs/en/api/overview)
