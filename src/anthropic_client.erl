@@ -21,7 +21,6 @@ Client configuration for the Anthropic API.
     connect_timeout => non_neg_integer(),
     recv_timeout => non_neg_integer(),
     max_retries => non_neg_integer(),
-    beta => [string()],
     anthropic_user_profile_id => string(),
     anthropic_workspace_id => string(),
     cacertfile => file:filename() | undefined
@@ -43,11 +42,8 @@ Opts:
   `connect_timeout` - connect timeout in ms, default `5000`.
   `recv_timeout` - request timeout in ms, default `60000`.
   `max_retries` - retries for transient errors, default `2`.
-  `beta` - list of beta feature flags sent as the `anthropic-beta` header,
-    default `[]`.
   `anthropic_user_profile_id` - the user profile ID to attribute this request to.
     Use when acting on behalf of a party other than your organization.
-    Requires the user-profiles beta header.
   `anthropic_workspace_id` - header to select the Workspace for this request.
   `cacertfile` - path to a PEM file with the CA certificates used to verify the
     server, default `undefined`. When set, requests are made with
@@ -60,7 +56,7 @@ Opts:
 Returns `{ok, Client}` where `Client` is a map with atom keys, or
 `{error, Reason}` when no API key can be found, the API key is not a non-empty
 string of visible ASCII characters (binaries are rejected), or `connect_timeout`,
-`recv_timeout`, `max_retries` or `beta` has a value of the wrong shape.
+`recv_timeout` or `max_retries` has a value of the wrong shape.
 """.
 -spec new(Opts :: opts()) -> {ok, client()} | {error, binary()}.
 new(Opts) ->
@@ -117,7 +113,6 @@ merge_defaults(ApiKey, Opts) ->
         connect_timeout => 5000,
         recv_timeout => 60000,
         max_retries => 2,
-        beta => [],
         anthropic_user_profile_id => "",
         anthropic_workspace_id => "",
         cacertfile => undefined
@@ -133,14 +128,12 @@ failed check.
 check_opts(#{
     connect_timeout := ConnTimeout,
     recv_timeout := RecvTimeout,
-    max_retries := MaxRetries,
-    beta := Beta
+    max_retries := MaxRetries
 } = Client) ->
     Errors = [Error || {false, Error} <- [
         {is_timeout(ConnTimeout), <<"connect_timeout MUST be a non-negative integer">>},
         {is_timeout(RecvTimeout), <<"recv_timeout MUST be a non-negative integer">>},
-        {is_integer(MaxRetries) andalso MaxRetries >= 0, <<"max_retries MUST be a non-negative integer">>},
-        {is_beta(Beta), <<"beta MUST be a list of non-empty strings of visible ASCII characters">>}
+        {is_integer(MaxRetries) andalso MaxRetries >= 0, <<"max_retries MUST be a non-negative integer">>}
     ]],
     case Errors of
         [] -> {ok, Client};
@@ -149,16 +142,11 @@ check_opts(#{
 
 %% Dialyzer trusts the opts() spec of new/1 and sees these checks of runtime
 %% input as dead code.
--dialyzer({nowarn_function, [is_timeout/1, is_beta/1]}).
+-dialyzer({nowarn_function, [is_timeout/1]}).
 
 -spec is_timeout(Value :: term()) -> boolean().
 is_timeout(Value) when is_integer(Value), Value >= 0 -> true;
 is_timeout(_) -> false.
-
--spec is_beta(Value :: term()) -> boolean().
-is_beta([]) -> true;
-is_beta([Flag | Rest]) -> is_header_value(Flag) andalso is_beta(Rest);
-is_beta(_) -> false.
 
 -doc """
 `true` for a non-empty proper list of visible ASCII characters (`$!`..`$~`),

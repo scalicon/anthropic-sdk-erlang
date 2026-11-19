@@ -21,7 +21,6 @@ not listed below are kept in the result unchanged.
        connect_timeout => 5000,
        recv_timeout => 60000,
        max_retries => 2,
-       beta => [],
        anthropic_user_profile_id => "",
        anthropic_workspace_id => "",
        cacertfile => undefined}}
@@ -37,13 +36,12 @@ not listed below are kept in the result unchanged.
 | `connect_timeout` | `non_neg_integer()`, milliseconds | `5000` | Time allowed to establish a connection. `infinity` is not accepted. |
 | `recv_timeout` | `non_neg_integer()`, milliseconds | `60000` | Time allowed to receive a response. `infinity` is not accepted. |
 | `max_retries` | `non_neg_integer()`             | `2` | Maximum number of retries for transient errors. |
-| `beta` | `[string()]`, each non-empty, visible ASCII | `[]` | List of beta feature flags. |
 | `anthropic_user_profile_id` | `string()`                      | `""` | User profile ID to attribute the requests to. Use it when acting on behalf of a party other than your organization. `anthropic_client_messages:create/2` sends it as the `anthropic-user-profile-id` header. An empty string sends no header. |
 | `anthropic_workspace_id` | `string()`                      | `""` | Workspace ID to select the Workspace for the requests, for example `"wrkspc_..."`. `anthropic_client_messages:create/2` sends it as the `anthropic-workspace-id` header. An empty string sends no header. |
 | `cacertfile` | `file:filename()` | `undefined` | Path to a PEM file with the CA certificates the API server is verified against. See [Server certificate verification](#server-certificate-verification). |
 
 `anthropic_client:new/1` checks the shape of `api_key`, `connect_timeout`,
-`recv_timeout`, `max_retries` and `beta`, so a wrong value is reported before
+`recv_timeout` and `max_retries`, so a wrong value is reported before
 any request is sent. The key itself is not checked against the API. The other
 options are used as given.
 
@@ -111,7 +109,6 @@ A certificate obtained from a CA may need to be converted to PEM first.
 | `{error, <<"connect_timeout MUST be a non-negative integer">>}` | `connect_timeout` is, for example, `-1`, `infinity` or `"5000"`. |
 | `{error, <<"recv_timeout MUST be a non-negative integer">>}` | `recv_timeout` is, for example, `-1`, `infinity` or `1.5`. |
 | `{error, <<"max_retries MUST be a non-negative integer">>}` | `max_retries` is, for example, `-1` or `two`. |
-| `{error, <<"beta MUST be a list of non-empty strings of visible ASCII characters">>}` | `beta` is a single string instead of a list, or holds `""`, a binary, or is an improper list. |
 
 The API key is checked first, then the options in the order above; only the
 first error is returned.

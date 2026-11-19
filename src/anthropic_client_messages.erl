@@ -122,7 +122,8 @@ Returns `{Request, HttpOpts}`:
 
   * `Request` is `{Url, Headers, ContentType, Body}`. `Url` is
     `base_url ++ "/v1/messages"`. `Headers` holds `anthropic-version`,
-    `x-api-key`, `ExtraHeaders` and, when `beta` is not empty, `anthropic-beta`.
+    `x-api-key`, `ExtraHeaders`, and `anthropic-user-profile-id` and
+    `anthropic-workspace-id` when they are not empty.
     `ContentType` is `"application/json"`.
   * `HttpOpts` is `[{timeout, RecvTimeout}, {connect_timeout, ConnectTimeout}]`,
     followed by the `ssl` option when the client has a `cacertfile`.
@@ -162,8 +163,8 @@ no `ssl` option is passed, so the defaults of `httpc` apply, which verify the
 server against the trust store of the operating system from OTP 26 and verify
 nothing up to OTP 25.
 """.
--spec ssl_opts(Client :: anthropic_client:client()) -> [{ssl, [tuple()]}] | [].
-ssl_opts(#{cacertfile := [_ | _] = CaCertFile}) ->
+-spec ssl_opts(Client :: anthropic_client:client()) -> [{ssl, [{atom(), term()}, ...]}].
+ssl_opts(#{cacertfile := [_ | _] = CaCertFile})->
     [
         {ssl, [
             {verify, verify_peer},

@@ -70,9 +70,7 @@ api_key_from_opts(_) ->
     ?assertEqual(60000, maps:get(recv_timeout, Client)),
     ?assertEqual(5000, maps:get(connect_timeout, Client)),
     ?assertEqual("https://api.anthropic.com", maps:get(base_url, Client)),
-    ?assertEqual("2023-06-01", maps:get(version, Client)),
-    ?assertEqual([], maps:get(beta, Client)),
-    ?assertEqual(2, maps:get(max_retries, Client)),
+    ?assertEqual("2023-06-01", maps:get(version, Client)), ?assertEqual(2, maps:get(max_retries, Client)),
     ?assertEqual("", maps:get(anthropic_user_profile_id, Client)),
     ?assertEqual("", maps:get(anthropic_workspace_id, Client)).
 
@@ -91,8 +89,7 @@ opts_valid(_) ->
         api_key => "sk-ant-opts",
         connect_timeout => 0,
         recv_timeout => 1,
-        max_retries => 0,
-        beta => ["files-api-2025-04-14", "user-profiles-2026-03-24"]
+        max_retries => 0
     },
     {ok, Client} = anthropic_client:new(Opts),
     ?assertEqual(Opts, maps:with(maps:keys(Opts), Client)).
@@ -154,11 +151,7 @@ opts_invalid(_) ->
             {#{connect_timeout => "5000"}, <<"connect_timeout MUST be a non-negative integer">>},
             {#{recv_timeout => 1.5}, <<"recv_timeout MUST be a non-negative integer">>},
             {#{max_retries => -1}, <<"max_retries MUST be a non-negative integer">>},
-            {#{max_retries => two}, <<"max_retries MUST be a non-negative integer">>},
-            {#{beta => "files-api-2025-04-14"}, <<"beta MUST be a list of non-empty strings of visible ASCII characters">>},
-            {#{beta => [""]}, <<"beta MUST be a list of non-empty strings of visible ASCII characters">>},
-            {#{beta => [<<"files-api-2025-04-14">>]}, <<"beta MUST be a list of non-empty strings of visible ASCII characters">>},
-            {#{beta => ["files-api-2025-04-14" | bad]}, <<"beta MUST be a list of non-empty strings of visible ASCII characters">>}
+            {#{max_retries => two}, <<"max_retries MUST be a non-negative integer">>}
         ]
     ].
 
