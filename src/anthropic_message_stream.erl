@@ -33,6 +33,11 @@ are replaced by derived events that carry the complete block or message, see
 and derived ones atom keys, so a clause can only match the kind it means.
 
 Like `anthropic_stream`, it must be read from the process that opened it.
+
+Unlike `MessageStream`, the stream is a value, not a mutable object: each
+`next/1` returns the stream to continue with, and the stream is read once.
+`text_stream/3`, `get_final_message/1` and `get_final_text/1` read it to the
+end, so it cannot be read again after them.
 """.
 
 -export([
@@ -149,12 +154,27 @@ over. Returns `{ok, Acc}` or an error of `next/1`.
 Print = fun(Text, ok) -> io:format("~ts", [Text]), ok end,
 {ok, ok} = anthropic_message_stream:text_stream(Print, ok, Stream).
 ```
+
+An exception of `Fun` closes the stream and is raised again as it is, with
+its class, reason and stacktrace, so `Fun` can also stop the stream early
+with `throw/1`.
+
+Unlike the Python SDK, the stream cannot be read again afterwards, so it gives
+only the text. To print the text and keep the message too, read the stream
+with `next/1` and take `current_message_snapshot/1` at `eos`.
 """.
 -spec text_stream(Fun :: fun((Text :: binary(), Acc :: term()) -> term()), Acc :: term(), Stream :: stream()) ->
     {ok, term()} | {error, term()}.
 text_stream(Fun, Acc, Stream) ->
     case next(Stream) of
-        {ok, #{type := text, text := Text}, NewStream} -> text_stream(Fun, Fun(Text, Acc), NewStream);
+        {ok, #{type := text, text := Text}, NewStream} ->
+            try Fun(Text, Acc) of
+                NewAcc -> text_stream(Fun, NewAcc, NewStream)
+            catch
+                Class:Reason:Stacktrace ->
+                    ok = close(NewStream),
+                    erlang:raise(Class, Reason, Stacktrace)
+            end;
         {ok, _, NewStream} -> text_stream(Fun, Acc, NewStream);
         eos -> {ok, Acc};
         {error, _} = Error -> Error

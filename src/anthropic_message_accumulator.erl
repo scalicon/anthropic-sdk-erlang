@@ -45,7 +45,9 @@ keys are binaries. `type` says what it carries:
     everything the block holds so far;
   * `input_json` - the JSON fragment of a tool call, and `snapshot`, the JSON
     collected so far. That is text, not a decoded object: the arguments of a
-    call only parse once the call is complete;
+    call only parse once the call is complete. The Python SDK parses the
+    partial JSON here; this SDK does not, and decodes the input in
+    `content_block_stop` instead;
   * `citation` - the citation this event added, and `snapshot`, every citation
     of the block so far;
   * `signature` - the signature of a thinking block, which arrives whole;

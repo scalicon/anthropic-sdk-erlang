@@ -438,6 +438,14 @@ run_text() ->
   or an error. If you stop before that, call `close/1`: the request is
   cancelled, the rest of the answer is never received, and nothing of it is
   left in your mailbox. See [Stopping early](#stopping-early).
+- **Read once.** A stream is a value, not an object that changes as it is
+  read. Each `next/1` gives the stream to continue with, and a stream that
+  `text_stream/3`, `get_final_message/1` or `get_final_text/1` has read to the
+  end cannot be read again. To get both the text and the message, see
+  [Print the text and keep the message](#print-the-text-and-keep-the-message).
+- **Exceptions of your function.** If the function you pass to
+  `text_stream/3` raises, the stream is closed and the exception reaches you
+  as it was raised. You don't need to call `close/1` then.
 
 ### Events
 
@@ -580,6 +588,22 @@ of the Python SDK:
 | [`current_message_snapshot/1`](#anthropic_message_streamcurrent_message_snapshot1) | `stream.current_message_snapshot` | Returns the message as built from the events read so far. |
 | [`close/1`](#anthropic_message_streamclose1) | `stream.close()` | Stops the stream before the answer is complete. |
 
+### Differences from the Python SDK
+
+The streaming API is compared with the Python SDK
+[v1.12.0](https://github.com/anthropics/anthropic-sdk-python/tree/v1.12.0)
+(commit `22feda09befc5f7740b9c96121e6f3f2034dd7e7`). These differences are
+intended:
+
+| Erlang | Python v1.12.0 |
+|--------|----------------|
+| A stream is a value that is read once, see [Rules for every stream](#rules-for-every-stream). | `MessageStream` is a mutable object: after `text_stream`, `get_final_message()` of the same object still works. |
+| `text_stream/3` returns only `{ok, Acc}`. To keep the message too, see [Print the text and keep the message](#print-the-text-and-keep-the-message). | `get_final_message()` can be called after `text_stream`. |
+| The `snapshot` of an `input_json` event is the JSON text of the tool call so far, a binary. The decoded `input` comes with `content_block_stop`. | The `snapshot` is the input parsed from the partial JSON. |
+| The stream is read from the process that opened it. | Any thread can read the stream. |
+| Errors are returned as `{error, Reason}`. | Errors are raised as exceptions. |
+| Events of an unknown type are returned as they are. | Events of an unknown type are dropped. |
+
 ### Use cases
 
 The examples below use this `Params`, and a `Client` from
@@ -636,7 +660,13 @@ print_and_keep(Stream) ->
     end.
 ```
 
-At `eos`, the snapshot of the stream is the complete message.
+At `eos`, the snapshot of the stream is the complete message. The message is
+built from the same events, so no second request is sent. This is `run_final/0`
+of [`examples/stream_example.erl`](../examples/stream_example.erl).
+
+In the Python SDK, the same is `get_final_message()` after `text_stream`. That
+does not work here: `text_stream/3` reads the stream to the end, and the
+stream it was given is not changed by that.
 
 #### Streaming a tool call
 
@@ -963,6 +993,25 @@ Count the pieces while printing them:
 Count = fun(Text, N) -> io:format("~ts", [Text]), N + 1 end,
 {ok, Pieces} = anthropic_message_stream:text_stream(Count, 0, Stream).
 ```
+
+If `Fun` raises, the stream is closed and the exception reaches the caller
+with its class, reason and stacktrace. So `Fun` can also stop the answer early
+with `throw/1`:
+
+```erlang
+Limit = fun(_Text, N) when N >= 100 -> throw(too_long);
+           (Text, N) -> io:format("~ts", [Text]), N + 1
+        end,
+try anthropic_message_stream:text_stream(Limit, 0, Stream) of
+    {ok, _Pieces} -> complete;
+    {error, Reason} -> {error, Reason}
+catch
+    throw:too_long -> cut_off
+end.
+```
+
+`text_stream/3` returns only the accumulator, not the message. To get both,
+see [Print the text and keep the message](#print-the-text-and-keep-the-message).
 
 ## `anthropic_message_stream:get_final_message/1`
 

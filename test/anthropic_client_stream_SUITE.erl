@@ -25,6 +25,12 @@ Cases:
   `stream_message_close_early` - a message stream closed early keeps the
     message as far as it got.
   `text_stream` - `text_stream/3` sees the text and nothing else.
+  `text_stream_fun_raises` - an exception of the fun of `text_stream/3` closes
+    the stream and reaches the caller as it was raised.
+  `text_and_final_message` - the text is printed while it arrives and the
+    message is taken from the same stream, without a second request.
+  `input_json_snapshot` - the `snapshot` of `input_json` is the JSON text of
+    the tool call so far, and `content_block_stop` carries the decoded input.
   `final_text` - `get_final_text/1` joins the text blocks of the message.
   `no_text_content` - a message with no text block gives an error, not `<<>>`.
   `api_error_event` - an `error` event gives `{error, {api_error, Body}}`.
@@ -50,6 +56,9 @@ all() -> [
     derived_events,
     stream_message_close_early,
     text_stream,
+    text_stream_fun_raises,
+    text_and_final_message,
+    input_json_snapshot,
     final_text,
     no_text_content,
     api_error_event,
@@ -179,6 +188,44 @@ text_stream(Config) ->
     {ok, Reversed} = anthropic_message_stream:text_stream(Append, [], Stream),
     [<<"Hello">>, <<" there!">>] = lists:reverse(Reversed).
 
+text_stream_fun_raises(Config) ->
+    {ok, Stream} = anthropic_client_messages:stream(client(Config), params()),
+    %% The request is cancelled before the exception leaves `text_stream/3`.
+    %% A process cannot trace itself, so another one passes the call on.
+    Self = self(),
+    Tracer = spawn_link(fun() -> receive {trace, _, call, Call} -> Self ! {traced, Call} end end),
+    erlang:trace_pattern({anthropic_http_client, cancel_request, 1}, true, [local]),
+    erlang:trace(self(), true, [call, {tracer, Tracer}]),
+    Stop = fun(_, _) -> throw(stop) end,
+    try anthropic_message_stream:text_stream(Stop, ok, Stream) of
+        Result -> ct:fail({no_exception, Result})
+    catch
+        throw:stop -> ok
+    end,
+    erlang:trace(self(), false, [call]),
+    receive
+        {traced, {anthropic_http_client, cancel_request, [_]}} -> ok
+    after 1000 ->
+        ct:fail(not_closed)
+    end,
+    {messages, []} = process_info(self(), messages).
+
+text_and_final_message(Config) ->
+    {ok, Stream} = anthropic_client_messages:stream(client(Config), params()),
+    {ok, Texts, Message} = text_and_message(Stream, []),
+    [<<"Hello">>, <<" there!">>] = Texts,
+    {ok, Message} = read_message(client(Config)).
+
+input_json_snapshot(Config) ->
+    {ok, Stream} = anthropic_client_messages:stream(client(Config), params()),
+    {eos, Items} = drain(fun anthropic_message_stream:next/1, Stream),
+    [
+        {<<"{\"city\":">>, <<"{\"city\":">>},
+        {<<" \"Lviv\"}">>, <<"{\"city\": \"Lviv\"}">>}
+    ] = [{Json, Snapshot} || #{type := input_json, partial_json := Json, snapshot := Snapshot} <- Items],
+    [#{<<"input">> := #{<<"city">> := <<"Lviv">>}}] =
+        [Block || #{type := content_block_stop, content_block := #{<<"type">> := <<"tool_use">>} = Block} <- Items].
+
 final_text(Config) ->
     {ok, Stream} = anthropic_client_messages:stream(client(Config), params()),
     {ok, <<"Hello there!">>} = anthropic_message_stream:get_final_text(Stream).
@@ -273,6 +320,16 @@ drain(Next, Stream, Acc) ->
 %% The type of a message stream item: an atom if derived, a binary if raw.
 item_type(#{type := Type}) -> Type;
 item_type(#{<<"type">> := Type}) -> Type.
+
+%% Reads a message stream to its end, as the example in API.md does:
+%% `{ok, Texts, Message}`.
+text_and_message(Stream, Texts) ->
+    case anthropic_message_stream:next(Stream) of
+        {ok, #{type := text, text := Text}, Next} -> text_and_message(Next, [Text | Texts]);
+        {ok, _, Next} -> text_and_message(Next, Texts);
+        eos -> {ok, lists:reverse(Texts), anthropic_message_stream:current_message_snapshot(Stream)};
+        {error, _} = Error -> Error
+    end.
 
 %% Reads a message stream up to and with its first `text` event.
 skip_to_text(Stream) ->
