@@ -18,8 +18,8 @@ Client configuration for the Anthropic API.
     api_key => string(),
     base_url => string(),
     version => string(),
-    connect_timeout => timeout(),
-    recv_timeout => timeout(),
+    connect_timeout => non_neg_integer(),
+    recv_timeout => non_neg_integer(),
     max_retries => non_neg_integer(),
     beta => [string()],
     anthropic_user_profile_id => string(),
@@ -58,13 +58,15 @@ Opts:
     which accepts any certificate.
 
 Returns `{ok, Client}` where `Client` is a map with atom keys, or
-`{error, Reason}` when `api_key` is not a non-empty string, or no API key can be found.
+`{error, Reason}` when no API key can be found, the API key is not a non-empty
+string of visible ASCII characters (binaries are rejected), or `connect_timeout`,
+`recv_timeout`, `max_retries` or `beta` has a value of the wrong shape.
 """.
 -spec new(Opts :: opts()) -> {ok, client()} | {error, binary()}.
 new(Opts) ->
     case get_api_key(Opts) of
         {ok, ApiKey} ->
-            {ok, merge_defaults(ApiKey, Opts)};
+            check_opts(merge_defaults(ApiKey, Opts));
         Error ->
             Error
     end.
@@ -76,25 +78,29 @@ new(Opts) ->
 -doc """
 Resolves the API key. The first match wins:
 
-  1. `api_key` in `Opts`. If present it must be a non-empty string, otherwise
-     `{error, _}` is returned (no fallback to the sources below).
-  2. `ANTHROPIC_API_KEY` OS environment variable (a string).
+  1. `api_key` in `Opts`. If present it must be a non-empty string of visible
+     ASCII characters, otherwise `{error, _}` is returned (no fallback to the
+     source below).
+  2. `ANTHROPIC_API_KEY` OS environment variable. An empty value counts as not
+     set, any other value must pass the same check as `api_key`.
 
-Returns `{error, Reason}` when the key is not found anywhere or `api_key` in
-`Opts` is not a non-empty string.
+Returns `{error, Reason}` when the key is not found anywhere or fails the check.
 """.
 -spec get_api_key(Opts :: opts()) -> {ok, string()} | {error, binary()}.
-get_api_key(#{api_key := [_ | _] = ApiKey}) ->
-    {ok, ApiKey};
-get_api_key(#{api_key := _}) ->
-    {error, <<"api_key MUST be a non-empty string">>};
+get_api_key(#{api_key := ApiKey}) ->
+    case is_header_value(ApiKey) of
+        true -> {ok, ApiKey};
+        false -> {error, <<"api_key MUST be a non-empty string of visible ASCII characters">>}
+    end;
 get_api_key(_) ->
-    %%TODO  get from application env
-    case os:getenv("ANTHROPIC_API_KEY") of
-        [_ | _] = ApiKey ->
-            {ok, ApiKey};
-        _ ->
-            {error, <<"ANTHROPIC_API_KEY is not set in config, app env, or environment">>}
+    case os:getenv("ANTHROPIC_API_KEY", "") of
+        "" ->
+            {error, <<"api_key is not set in Opts or in the ANTHROPIC_API_KEY environment variable">>};
+        ApiKey ->
+            case is_header_value(ApiKey) of
+                true -> {ok, ApiKey};
+                false -> {error, <<"ANTHROPIC_API_KEY MUST be a string of visible ASCII characters">>}
+            end
     end.
 
 -doc """
@@ -117,3 +123,53 @@ merge_defaults(ApiKey, Opts) ->
         cacertfile => undefined
     },
     maps:merge(Defaults, Opts).
+
+-doc """
+Checks the shape of the options the requests depend on, so a wrong value is
+reported by `new/1` instead of failing inside `httpc` later. Returns the first
+failed check.
+""".
+-spec check_opts(Client :: client()) -> {ok, client()} | {error, binary()}.
+check_opts(#{
+    connect_timeout := ConnTimeout,
+    recv_timeout := RecvTimeout,
+    max_retries := MaxRetries,
+    beta := Beta
+} = Client) ->
+    Errors = [Error || {false, Error} <- [
+        {is_timeout(ConnTimeout), <<"connect_timeout MUST be a non-negative integer">>},
+        {is_timeout(RecvTimeout), <<"recv_timeout MUST be a non-negative integer">>},
+        {is_integer(MaxRetries) andalso MaxRetries >= 0, <<"max_retries MUST be a non-negative integer">>},
+        {is_beta(Beta), <<"beta MUST be a list of non-empty strings of visible ASCII characters">>}
+    ]],
+    case Errors of
+        [] -> {ok, Client};
+        [Error | _] -> {error, Error}
+    end.
+
+%% Dialyzer trusts the opts() spec of new/1 and sees these checks of runtime
+%% input as dead code.
+-dialyzer({nowarn_function, [is_timeout/1, is_beta/1]}).
+
+-spec is_timeout(Value :: term()) -> boolean().
+is_timeout(Value) when is_integer(Value), Value >= 0 -> true;
+is_timeout(_) -> false.
+
+-spec is_beta(Value :: term()) -> boolean().
+is_beta([]) -> true;
+is_beta([Flag | Rest]) -> is_header_value(Flag) andalso is_beta(Rest);
+is_beta(_) -> false.
+
+-doc """
+`true` for a non-empty proper list of visible ASCII characters (`$!`..`$~`),
+the value an HTTP header can carry as is. Rejects binaries, atoms, improper
+lists and control characters such as `\r\n`.
+""".
+-spec is_header_value(Value :: term()) -> boolean().
+is_header_value([_ | _] = Value) -> is_visible_ascii(Value);
+is_header_value(_) -> false.
+
+-spec is_visible_ascii(Value :: term()) -> boolean().
+is_visible_ascii([]) -> true;
+is_visible_ascii([Char | Rest]) when is_integer(Char), Char >= $!, Char =< $~ -> is_visible_ascii(Rest);
+is_visible_ascii(_) -> false.

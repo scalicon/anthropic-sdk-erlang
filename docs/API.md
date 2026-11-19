@@ -31,26 +31,34 @@ not listed below are kept in the result unchanged.
 
 | Key | Type                            | Default | Description |
 |-----|---------------------------------|---------|-------------|
-| `api_key` | `string()`, non-empty           | `ANTHROPIC_API_KEY` environment variable | API key. See [API key resolution](#api-key-resolution). |
+| `api_key` | `string()`, non-empty, visible ASCII | `ANTHROPIC_API_KEY` environment variable | API key. See [API key resolution](#api-key-resolution). |
 | `base_url` | `string()`                      | `"https://api.anthropic.com"` | Base URL of the API. |
 | `version` | `string()`                      | `"2023-06-01"` | Value of the `anthropic-version` header. |
-| `connect_timeout` | `non_neg_integer()`, milliseconds | `5000` | Time allowed to establish a connection. |
-| `recv_timeout` | `non_neg_integer()`, milliseconds | `60000` | Time allowed to receive a response. |
+| `connect_timeout` | `non_neg_integer()`, milliseconds | `5000` | Time allowed to establish a connection. `infinity` is not accepted. |
+| `recv_timeout` | `non_neg_integer()`, milliseconds | `60000` | Time allowed to receive a response. `infinity` is not accepted. |
 | `max_retries` | `non_neg_integer()`             | `2` | Maximum number of retries for transient errors. |
-| `beta` | `[string()]`                    | `[]` | List of beta feature flags. |
+| `beta` | `[string()]`, each non-empty, visible ASCII | `[]` | List of beta feature flags. |
 | `anthropic_user_profile_id` | `string()`                      | `""` | User profile ID to attribute the requests to. Use it when acting on behalf of a party other than your organization. `anthropic_client_messages:create/2` sends it as the `anthropic-user-profile-id` header. An empty string sends no header. |
 | `anthropic_workspace_id` | `string()`                      | `""` | Workspace ID to select the Workspace for the requests, for example `"wrkspc_..."`. `anthropic_client_messages:create/2` sends it as the `anthropic-workspace-id` header. An empty string sends no header. |
 | `cacertfile` | `file:filename()` | `undefined` | Path to a PEM file with the CA certificates the API server is verified against. See [Server certificate verification](#server-certificate-verification). |
 
-`api_key` is checked by `anthropic_client:new/1`. The other options are used as given.
+`anthropic_client:new/1` checks the shape of `api_key`, `connect_timeout`,
+`recv_timeout`, `max_retries` and `beta`, so a wrong value is reported before
+any request is sent. The key itself is not checked against the API. The other
+options are used as given.
+
+A visible ASCII string holds only the characters `$!`..`$~`: no spaces, control
+characters such as `\r\n`, or non-ASCII characters. Binaries are rejected, pass
+`"sk-ant-..."`, not `<<"sk-ant-...">>`.
 
 ### API key resolution
 
 The first match wins:
 
-1. `api_key` in `Opts`. It must be a non-empty string, otherwise
+1. `api_key` in `Opts`. It must be a non-empty visible ASCII string, otherwise
    `{error, _}` is returned and the environment is not consulted.
-2. The `ANTHROPIC_API_KEY` environment variable.
+2. The `ANTHROPIC_API_KEY` environment variable. An empty value counts as not
+   set; any other value must pass the same check as `api_key`.
 
 ### Server certificate verification
 
@@ -96,12 +104,20 @@ A certificate obtained from a CA may need to be converted to PEM first.
 
 | Result | When |
 |--------|------|
-| `{ok, Client}` | A key was found. `Client` is a map with atom keys. |
-| `{error, <<"api_key must be a non-empty string">>}` | `api_key` is in `Opts` but is not a non-empty string, for example `"sk-ant-..."`. |
-| `{error, <<"ANTHROPIC_API_KEY is not set in config, app env, or environment">>}` | `Opts` has no `api_key` and the `ANTHROPIC_API_KEY` environment variable is not set. |
+| `{ok, Client}` | A valid key was found and the options have the right shape. `Client` is a map with atom keys. |
+| `{error, <<"api_key MUST be a non-empty string of visible ASCII characters">>}` | `api_key` is in `Opts` but is not a non-empty visible ASCII string, for example `""`, `<<"sk-ant-...">>`, `1` or `[sk_ant]`. |
+| `{error, <<"api_key is not set in Opts or in the ANTHROPIC_API_KEY environment variable">>}` | `Opts` has no `api_key` and the `ANTHROPIC_API_KEY` environment variable is not set or is empty. |
+| `{error, <<"ANTHROPIC_API_KEY MUST be a string of visible ASCII characters">>}` | `Opts` has no `api_key` and `ANTHROPIC_API_KEY` holds other characters, for example a space. |
+| `{error, <<"connect_timeout MUST be a non-negative integer">>}` | `connect_timeout` is, for example, `-1`, `infinity` or `"5000"`. |
+| `{error, <<"recv_timeout MUST be a non-negative integer">>}` | `recv_timeout` is, for example, `-1`, `infinity` or `1.5`. |
+| `{error, <<"max_retries MUST be a non-negative integer">>}` | `max_retries` is, for example, `-1` or `two`. |
+| `{error, <<"beta MUST be a list of non-empty strings of visible ASCII characters">>}` | `beta` is a single string instead of a list, or holds `""`, a binary, or is an improper list. |
 
-`anthropic_client:new/1` does not raise for a missing or invalid key. It returns
-`{error, Reason}`, where `Reason` is a binary.
+The API key is checked first, then the options in the order above; only the
+first error is returned.
+
+`anthropic_client:new/1` does not raise for a missing or invalid key or option.
+It returns `{error, Reason}`, where `Reason` is a binary.
 
 ### Examples
 
