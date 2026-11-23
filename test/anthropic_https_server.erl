@@ -6,13 +6,15 @@
 -module(anthropic_https_server).
 -behaviour(httpd).
 
--export([start/2, stop/1]).
+-export([start/2, stop/1, requests/1]).
 -export([do/1, store/2]).
 
 -include_lib("inets/include/httpd.hrl").
 
 start(DataDir, Response) ->
     Root = filename:absname(DataDir),
+    %% Owned by the calling test process, so it goes away with it.
+    Requests = ets:new(requests, [ordered_set, public]),
     {ok, Pid} = inets:start(httpd, [
         {server_name, "localhost"},
         {server_root, Root},
@@ -25,13 +27,21 @@ start(DataDir, Response) ->
             {certfile, filename:join(Root, "cert.pem")},
             {keyfile, filename:join(Root, "key.pem")}
         ]}},
-        {response, Response}
+        {response, Response},
+        {requests, Requests}
     ]),
     [{port, Port}] = httpd:info(Pid, [port]),
     {ok, Pid, Port}.
 
 stop(Pid) ->
     inets:stop(httpd, Pid).
+
+%% Requests the server has received, oldest first, each
+%% #{method, uri, headers, body}: `method` and `uri` are strings, `headers` is
+%% a list of {LowercaseName, Value}, `body` is a binary.
+requests(Pid) ->
+    [{requests, Table}] = httpd:info(Pid, [requests]),
+    [Request || {_, Request} <- ets:tab2list(Table)].
 
 %% httpd callback for the `response` option given to start/2. Response is a
 %% 3-tuple {Code, Head, Body}:
@@ -40,14 +50,29 @@ stop(Pid) ->
 %%          {"request-id", "req_..."}]; do/1 adds `code` and `content_length`;
 %%   Body - response body, a binary or an iolist.
 store({response, {_, _, _} = Response}, _) ->
-    {ok, {response, Response}}.
+    {ok, {response, Response}};
+store({requests, Table}, _) ->
+    {ok, {requests, Table}}.
 
-do(#mod{config_db = ConfigDB, data = Data}) ->
+do(#mod{config_db = ConfigDB, data = Data} = Mod) ->
     case {proplists:get_value(status, Data), proplists:get_value(response, Data)} of
         {undefined, undefined} ->
+            record_request(Mod),
             {Code, Head, Body} = httpd_util:lookup(ConfigDB, response),
             Length = integer_to_list(iolist_size(Body)),
             {proceed, [{response, {response, [{code, Code}, {content_length, Length} | Head], Body}} | Data]};
         _ ->
             {proceed, Data}
     end.
+
+%% Keeps the request in the `requests` table. The `config_db` of httpd is
+%% protected, so a handler cannot write to it.
+record_request(#mod{config_db = ConfigDB, method = Method, request_uri = Uri,
+                    parsed_header = Headers, entity_body = Body}) ->
+    Request = #{
+        method => Method,
+        uri => Uri,
+        headers => [{string:lowercase(Name), Value} || {Name, Value} <- Headers],
+        body => iolist_to_binary(Body)
+    },
+    ets:insert(httpd_util:lookup(ConfigDB, requests), {erlang:unique_integer([monotonic]), Request}).
