@@ -36,6 +36,9 @@ Cases:
   `api_error_event` - an `error` event gives `{error, {api_error, Body}}`.
   `http_error` - a non-2xx answer, which the API does not stream, gives
     `{error, {http_error, ...}}`.
+  `wrong_content_type` - a 200 that is not a `text/event-stream` does not open
+    a stream.
+  `content_type_parameters` - `text/event-stream; charset=utf-8` opens a stream.
   `missing_fields` - `{error, _}` is returned without any request.
   `sse_split_chunks` - the decoder keeps a half-received event until the rest
     of it arrives.
@@ -63,6 +66,8 @@ all() -> [
     no_text_content,
     api_error_event,
     http_error,
+    wrong_content_type,
+    content_type_parameters,
     missing_fields,
     sse_split_chunks,
     accumulate_without_message_start,
@@ -248,6 +253,16 @@ http_error(Config) ->
     }}} = anthropic_client_messages:create(client(Config), stream_params()),
     {error, {http_error, #{status := 401}}} = anthropic_client_messages:stream(client(Config), params()).
 
+wrong_content_type(Config) ->
+    {error, {invalid_content_type, "text/html"}} =
+        anthropic_client_messages:create(client(Config), stream_params()),
+    {error, {invalid_content_type, "text/html"}} =
+        anthropic_client_messages:stream(client(Config), params()).
+
+content_type_parameters(Config) ->
+    {ok, Stream} = anthropic_client_messages:create(client(Config), stream_params()),
+    {_, [#{<<"type">> := <<"message_start">>} | _]} = drain(fun anthropic_stream:next/1, Stream).
+
 missing_fields(Config) ->
     [{error, _} = anthropic_client_messages:stream(client(Config), maps:remove(Field, params()))
      || Field <- [model, max_tokens, messages]],
@@ -369,6 +384,12 @@ start_server(http_error, CertsDir) ->
         <<"type">> => <<"error">>,
         <<"error">> => #{<<"type">> => <<"authentication_error">>, <<"message">> => <<"invalid x-api-key">>}
     }));
+start_server(wrong_content_type, CertsDir) ->
+    anthropic_https_server:start(CertsDir, {200, [{content_type, "text/html"}], <<"<html>proxy error</html>">>});
+start_server(content_type_parameters, CertsDir) ->
+    anthropic_https_server:start(CertsDir, {
+        200, [{content_type, "Text/Event-Stream; charset=utf-8"}], iolist_to_binary(message_events())
+    });
 start_server(missing_fields, CertsDir) ->
     anthropic_https_server:start(CertsDir, json_response(200, #{}));
 start_server(_, CertsDir) ->

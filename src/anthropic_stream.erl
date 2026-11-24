@@ -43,7 +43,8 @@ reported by `anthropic_http_client`.
 -type error() ::
     timeout
     | {api_error, json:decode_value() | binary()}
-    | {invalid_event, binary()}.
+    | {invalid_event, binary()}
+    | {invalid_content_type, string()}.
 
 -doc "A raw stream event, decoded from the `data` field of an SSE event.".
 -type event() :: #{binary() => json:decode_value()}.
@@ -83,6 +84,10 @@ A refused request fails here, before any event is read. Returns
     which the API sends in full rather than as a stream;
   * `{error, {not_a_stream, Body}}` for a 2xx answer other than `200`, which
     `httpc` does not stream;
+  * `{error, {invalid_content_type, ContentType}}` for a `200` answer whose
+    `Content-Type` is not `text/event-stream`, parameters such as `charset`
+    aside, for example the HTML page of a proxy. An answer with no
+    `Content-Type` at all is accepted as a stream;
   * `{error, timeout}` when the answer does not start in time;
   * `{error, Reason}` from `httpc` when the request itself failed.
 """.
@@ -172,24 +177,48 @@ message holding the whole response instead.
     {ok, stream()} | {error, term()}.
 await_start(RequestId, Timeout) ->
     receive
-        {http, {RequestId, stream_start, _, Handler}} ->
-            {ok, #{
-                request_id => RequestId,
-                handler => Handler,
-                timeout => Timeout,
-                sse => anthropic_sse:new(),
-                pending => []
-            }};
+        {http, {RequestId, stream_start, Headers, Handler}} ->
+            case proplists:get_value("content-type", Headers) of
+                undefined ->
+                    start(RequestId, Handler, Timeout);
+                ContentType ->
+                    case media_type(ContentType) of
+                        "text/event-stream" -> start(RequestId, Handler, Timeout);
+                        _ -> cancel(RequestId, {error, {invalid_content_type, ContentType}})
+                    end
+            end;
         {http, {RequestId, {error, Reason}}} ->
             {error, Reason};
         {http, {RequestId, Response}} ->
             case anthropic_http_client:process_response({ok, Response}) of
                 {ok, Body} -> {error, {not_a_stream, Body}};
+                {error, {invalid_response, Body}} -> {error, {not_a_stream, Body}};
                 {error, _} = Error -> Error
             end
     after Timeout ->
         cancel(RequestId, {error, timeout})
     end.
+
+-doc "Builds the stream of a request whose answer has started.".
+-spec start(RequestId :: reference(), Handler :: pid(), Timeout :: timeout()) -> {ok, stream()}.
+start(RequestId, Handler, Timeout) ->
+    {ok, #{
+        request_id => RequestId,
+        handler => Handler,
+        timeout => Timeout,
+        sse => anthropic_sse:new(),
+        pending => []
+    }}.
+
+-doc """
+Returns the media type of a `Content-Type` header value, lowercased and
+without parameters, so `Text/Event-Stream; charset=utf-8` gives
+`"text/event-stream"`.
+""".
+-spec media_type(ContentType :: string()) -> string().
+media_type(ContentType) ->
+    [MediaType | _] = string:split(ContentType, ";"),
+    string:lowercase(string:trim(MediaType)).
 
 -doc """
 Cancels the request and drops the messages `httpc` already sent for it.
