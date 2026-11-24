@@ -878,6 +878,18 @@ the events of the answer do not fit together:
 | `{error, {unexpected_event, Type}}` | The first event is not `message_start`. |
 | `{error, {unknown_content_block, Index}}` | An event belongs to a content block that never started. |
 | `{error, {invalid_tool_input, Json}}` | The JSON input of a tool call does not parse once the call is complete. |
+| `{error, {incomplete_tool_input, Index}}` | `message_stop` arrived while the tool call at `Index` had no `content_block_stop`. |
+| `{error, {incomplete_message, Snapshot}}` | The response ended before `message_stop`, so the message is cut short. `Snapshot` is the message as far as it got. |
+
+For a message stream, `eos` means `message_stop` was received, not just that the
+HTTP body ended. `get_final_message/1` and `get_final_text/1` return
+`{error, {incomplete_message, Snapshot}}` for a cut answer and never a partial
+message as `{ok, _}`. To keep the partial text after a cut or a cancellation, use
+the `Snapshot` of the error, or
+[`current_message_snapshot/1`](#anthropic_message_streamcurrent_message_snapshot1)
+of the stream you cancelled with `close/1`. A text block that was never closed
+is not an error by itself: only a missing `message_stop` is. `anthropic_stream`
+(raw events) does not know about messages and returns `eos` at the end of the body.
 
 After `eos` or an error the stream is over and its request is closed. Don't
 call `next/1` on it again.
@@ -1039,8 +1051,10 @@ the same map as the [Response](#response) of `create/2` without streaming:
 `usage` holds the final token counts. The Python SDK equivalent is
 `stream.get_final_message()`.
 
-Returns `{ok, Message}`, an error of [`next/1`](#anthropic_message_streamnext1),
-or `{error, empty_stream}` when the answer ended without any event.
+Returns `{ok, Message}` only once `message_stop` arrived, an error of
+[`next/1`](#anthropic_message_streamnext1) such as
+`{error, {incomplete_message, Snapshot}}` when the answer was cut short, or
+`{error, empty_stream}` when the answer ended without any event.
 
 ```erlang
 {ok, Stream} = anthropic_client_messages:stream(Client, Params),

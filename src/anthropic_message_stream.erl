@@ -59,7 +59,8 @@ end, so it cannot be read again after them.
 -opaque stream() :: #{
     raw := anthropic_stream:stream(),
     snapshot := anthropic_message_accumulator:snapshot(),
-    pending := [item()]
+    pending := [item()],
+    stopped := boolean()
 }.
 
 -doc """
@@ -70,31 +71,46 @@ stream with.
 """.
 -spec new(Raw :: anthropic_stream:stream()) -> stream().
 new(Raw) ->
-    #{raw => Raw, snapshot => undefined, pending => []}.
+    #{raw => Raw, snapshot => undefined, pending => [], stopped => false}.
 
 -doc """
 Returns the next item of the stream.
 
-Returns `{ok, Item, Stream}`, `eos` once the stream has ended, an error of
+Returns `{ok, Item, Stream}`, `eos` once the message is complete, an error of
 `anthropic_stream:next/1`, or an error of
 `anthropic_message_accumulator:accumulate/2` when the answer is not well
 formed, such as `{error, {invalid_tool_input, Json}}`; the request is closed
 then.
+
+`eos` means `message_stop` arrived. When the HTTP body ends after some events
+but before it, the answer was cut short and the result is
+`{error, {incomplete_message, Snapshot}}`, where `Snapshot` is the message as
+far as it got. A body without any event is `eos`, which
+`get_final_message/1` reports as `{error, empty_stream}`.
 """.
 -spec next(Stream :: stream()) -> {ok, item(), stream()} | eos | {error, term()}.
 next(#{pending := [Item | Rest]} = Stream) ->
     {ok, Item, Stream#{pending := Rest}};
-next(#{raw := Raw, snapshot := Snapshot} = Stream) ->
+next(#{raw := Raw, snapshot := Snapshot, stopped := Stopped} = Stream) ->
     case anthropic_stream:next(Raw) of
         {ok, Event, NewRaw} ->
             case anthropic_message_accumulator:accumulate(Event, Snapshot) of
                 {ok, Updated} ->
                     Items = anthropic_message_accumulator:build_events(Event, Updated),
-                    next(Stream#{raw := NewRaw, snapshot := Updated, pending := Items});
+                    next(Stream#{
+                        raw := NewRaw,
+                        snapshot := Updated,
+                        pending := Items,
+                        stopped := Stopped orelse is_message_stop(Event)
+                    });
                 {error, _} = Error ->
                     ok = anthropic_stream:close(NewRaw),
                     Error
             end;
+        eos when Stopped; Snapshot =:= undefined ->
+            eos;
+        eos ->
+            {error, {incomplete_message, Snapshot}};
         Other ->
             Other
     end.
@@ -110,9 +126,10 @@ current_message_snapshot(#{snapshot := Snapshot}) ->
 -doc """
 Reads the rest of the stream and returns the message it describes.
 
-This is `get_final_message()` of the Python SDK. Returns `{ok, Message}`, an
-error of `next/1`, or `{error, empty_stream}` when the answer carried no
-event at all.
+This is `get_final_message()` of the Python SDK. Returns `{ok, Message}` only
+when `message_stop` arrived, an error of `next/1` such as
+`{error, {incomplete_message, Snapshot}}` when the answer ended before it, or
+`{error, empty_stream}` when the answer carried no event at all.
 """.
 -spec get_final_message(Stream :: stream()) ->
     {ok, anthropic_message_accumulator:message()} | {error, term()}.
@@ -188,6 +205,11 @@ close(#{raw := Raw}) ->
 %% ===================
 %% Internal functions
 %% ===================
+
+-doc "Whether the raw event is the `message_stop` that completes the message.".
+-spec is_message_stop(anthropic_stream:event()) -> boolean().
+is_message_stop(#{<<"type">> := <<"message_stop">>}) -> true;
+is_message_stop(_) -> false.
 
 -doc "The snapshot of an ended stream as its result.".
 -spec final_snapshot(anthropic_message_accumulator:snapshot()) ->
