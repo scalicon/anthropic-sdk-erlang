@@ -75,7 +75,9 @@ Returns `{ok, Snapshot}`, or:
   * `{error, {unknown_content_block, Index}}` when a delta addresses a content
     block that never started;
   * `{error, {invalid_tool_input, Json}}` when the JSON input of a tool call
-    does not parse once the block is complete.
+    does not parse once the block is complete;
+  * `{error, {incomplete_tool_input, Index}}` when `message_stop` arrives while
+    the tool call at `Index` never got its `content_block_stop`.
 """.
 -spec accumulate(Event :: anthropic_stream:event(), Snapshot :: snapshot()) ->
     {ok, message()} | {error, term()}.
@@ -93,6 +95,11 @@ accumulate(#{<<"type">> := <<"message_delta">>} = Event, Snapshot) ->
     Delta = maps:get(<<"delta">>, Event, #{}),
     Usage = maps:get(<<"usage">>, Event, #{}),
     {ok, apply_usage(Usage, apply_message_delta(Delta, Snapshot))};
+accumulate(#{<<"type">> := <<"message_stop">>}, Snapshot) ->
+    case [I || {I, #{partial_json := _}} <- lists:enumerate(0, content(Snapshot))] of
+        [] -> {ok, Snapshot};
+        [Index | _] -> {error, {incomplete_tool_input, Index}}
+    end;
 accumulate(_, Snapshot) ->
     {ok, Snapshot}.
 
