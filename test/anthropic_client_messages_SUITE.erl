@@ -22,6 +22,11 @@ Cases:
   `http_401` - a 401 with a JSON body gives `{http_error, ...}` with
     status, `request-id` header and the decoded body.
   `http_500` - a 500 with a plain text body keeps the raw binary.
+  `html_200` - a 200 with an HTML body is not a message.
+  `malformed_json_200` - a 200 with truncated JSON is not a message.
+  `array_200` - a 200 with a JSON array is not a message.
+  `scalar_200` - a 200 with a JSON scalar is not a message.
+  `empty_200` - a 200 with no body is not a message.
   `missing_fields` - `{error, _}` is returned without any request.
   `server_unreachable` - `{error, _}` from `httpc` when nothing listens.
 """.
@@ -33,6 +38,11 @@ all() -> [
     http_400,
     http_401,
     http_500,
+    html_200,
+    malformed_json_200,
+    array_200,
+    scalar_200,
+    empty_200,
     missing_fields,
     server_unreachable
 ].
@@ -96,6 +106,27 @@ http_500(Config) ->
     {error, {http_error, #{status := 500, body := <<"upstream down">>}}} =
         anthropic_client_messages:create(client(Config), params()).
 
+%% A 2xx body that is not a JSON object is an error that keeps the raw body.
+html_200(Config) ->
+    {error, {invalid_response, <<"<html>proxy error</html>">>}} =
+        anthropic_client_messages:create(client(Config), params()).
+
+malformed_json_200(Config) ->
+    {error, {invalid_response, <<"{\"id\": \"msg_01">>}} =
+        anthropic_client_messages:create(client(Config), params()).
+
+array_200(Config) ->
+    {error, {invalid_response, <<"[1, 2]">>}} =
+        anthropic_client_messages:create(client(Config), params()).
+
+scalar_200(Config) ->
+    {error, {invalid_response, <<"\"ok\"">>}} =
+        anthropic_client_messages:create(client(Config), params()).
+
+empty_200(Config) ->
+    {error, {invalid_response, <<>>}} =
+        anthropic_client_messages:create(client(Config), params()).
+
 %% Each required param, dropped in turn, fails before any request is sent.
 missing_fields(Config) ->
     [{error, _} = anthropic_client_messages:create(client(Config), maps:remove(Field, params()))
@@ -132,6 +163,16 @@ response(http_401) ->
            | auth_error_headers()], error_body()};
 response(http_500) ->
     {500, [{content_type, "text/plain"} | api_headers()], <<"upstream down">>};
+response(html_200) ->
+    {200, [{content_type, "text/html"}], <<"<html>proxy error</html>">>};
+response(malformed_json_200) ->
+    {200, [{content_type, "application/json"}], <<"{\"id\": \"msg_01">>};
+response(array_200) ->
+    {200, [{content_type, "application/json"}], <<"[1, 2]">>};
+response(scalar_200) ->
+    {200, [{content_type, "application/json"}], <<"\"ok\"">>};
+response(empty_200) ->
+    {200, [{content_type, "application/json"}], <<>>};
 response(_) ->
     {200, [{content_type, "application/json"} | api_headers()], <<"{}">>}.
 

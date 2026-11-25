@@ -63,7 +63,10 @@ defaults to `false`:
     request and accumulates the events into the message.
 
 A non-2xx answer gives `{error, {http_error, #{status, request_id, body}}}`,
-streamed or not; a failed connection gives `{error, Reason}` from `httpc`;
+streamed or not. A 2xx answer that is not what was asked for gives
+`{error, {invalid_response, Body}}` when the body is not a JSON object, or
+`{error, {invalid_content_type, ContentType}}` when a streamed answer is not
+a `text/event-stream`; a failed connection gives `{error, Reason}` from `httpc`;
 missing required parameters give `{error, Reason}`. A streamed answer can also
 fail with `{error, timeout}` when it does not start within `recv_timeout`.
 """.

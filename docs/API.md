@@ -255,6 +255,7 @@ the response timeout of the request. `cacertfile` of the client, when it is not
 |--------|------|
 | `{ok, Message}` | The API answered with a 2xx status. `Message` is the JSON body decoded into a map with binary keys, see [Response](#response). |
 | `{ok, Stream}` | Only with `stream => true`: the answer has started. Read it with `anthropic_stream:next/1`, see [Streaming](#streaming). |
+| `{error, {invalid_response, Body}}` | The API answered with a 2xx status but the body is empty, is not JSON or is not a JSON object, for example the HTML page of a proxy. `Body` is the raw binary. |
 | `{error, {http_error, Error}}` | The API answered with any other status. See [HTTP errors](#http-errors). |
 | `{error, Reason}` | The request did not get an answer, for example a refused connection or a timeout. `Reason` is the error from `httpc`. |
 | `{error, <<"Missed required fields for message API. Please provide model, max_tokens, messages.">>}` | `Params` has no `model`, `max_tokens` or `messages` key. No request is sent. |
@@ -854,6 +855,7 @@ as for any request.
 | `{error, {http_error, Error}}` | The API refused the request, for example because of a wrong API key or a missing parameter. See [HTTP errors](#http-errors). |
 | `{error, timeout}` | The answer did not start within `recv_timeout`. |
 | `{error, {not_a_stream, Body}}` | The server answered with a success status other than `200` and sent the whole body at once. The Anthropic API does not do this; it can happen with a proxy in between. |
+| `{error, {invalid_content_type, ContentType}}` | The server answered `200` but its `Content-Type` is not `text/event-stream` (parameters such as `charset` are ignored), for example the HTML page of a proxy. An answer with no `Content-Type` is accepted as a stream. |
 | `{error, Reason}` | The request did not get an answer, for example a refused connection. `Reason` is the error from `httpc`. |
 | `{error, <<"Missed required fields for message API. Please provide model, max_tokens, messages.">>}` | `Params` has no `model`, `max_tokens` or `messages` key. No request is sent. |
 
