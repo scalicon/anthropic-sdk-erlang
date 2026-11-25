@@ -15,9 +15,9 @@ The requests go to a local `anthropic_stream_server` that answers with a canned
 
 Cases:
   `get_final_message` - `get_final_message/1` of `stream/2` reads the whole stream
-    back into the message it describes.
+    back into the message it describes, from a streaming request.
   `raw_events` - `create/2` with `stream => true` gives every event but
-    `ping`, in order, then `eos`.
+    `ping`, in order, then `eos`, from a streaming request.
   `close_early` - the body is not read ahead of `next/1`, and `close/1` ends a
     raw stream and leaves nothing of it in the mailbox.
   `stream_message` - the snapshot of a message stream follows every item.
@@ -39,7 +39,7 @@ Cases:
   `wrong_content_type` - a 200 that is not a `text/event-stream` does not open
     a stream.
   `content_type_parameters` - `text/event-stream; charset=utf-8` opens a stream.
-  `missing_fields` - `{error, _}` is returned without any request.
+  `missing_fields` - `{error, _}` is returned and the server gets no request.
   `sse_split_chunks` - the decoder keeps a half-received event until the rest
     of it arrives.
   `accumulate_without_message_start` - an event before `message_start` is an
@@ -128,7 +128,8 @@ get_final_message(Config) ->
         <<"input">> := #{<<"city">> := <<"Lviv">>}
     } = ToolUse,
     %% output_tokens comes from message_delta, input_tokens survives from message_start.
-    #{<<"input_tokens">> := 13, <<"output_tokens">> := 42} = Usage.
+    #{<<"input_tokens">> := 13, <<"output_tokens">> := 42} = Usage,
+    assert_stream_request(Config).
 
 raw_events(Config) ->
     {ok, Stream} = anthropic_client_messages:create(client(Config), stream_params()),
@@ -145,7 +146,8 @@ raw_events(Config) ->
         <<"content_block_stop">>,
         <<"message_delta">>,
         <<"message_stop">>
-    ] = [Type || #{<<"type">> := Type} <- Events].
+    ] = [Type || #{<<"type">> := Type} <- Events],
+    assert_stream_request(Config).
 
 close_early(Config) ->
     {ok, Stream} = anthropic_client_messages:create(client(Config), stream_params()),
@@ -279,7 +281,7 @@ content_type_parameters(Config) ->
 missing_fields(Config) ->
     [{error, _} = anthropic_client_messages:stream(client(Config), maps:remove(Field, params()))
      || Field <- [model, max_tokens, messages]],
-    ok.
+    [] = anthropic_https_server:requests(proplists:get_value(server, Config)).
 
 sse_split_chunks(_) ->
     Decoder = anthropic_sse:new(),
@@ -357,6 +359,21 @@ params() ->
     }.
 
 stream_params() -> (params())#{stream => true}.
+
+%% The one request the server got is a streaming `POST /v1/messages`: `accept`
+%% is `text/event-stream` and the JSON body is `stream_params()`.
+assert_stream_request(Config) ->
+    [#{method := "POST", uri := "/v1/messages", headers := Headers, body := Body}] =
+        anthropic_https_server:requests(proplists:get_value(server, Config)),
+    "application/json" = proplists:get_value("content-type", Headers),
+    "text/event-stream" = proplists:get_value("accept", Headers),
+    "sk-ant-test" = proplists:get_value("x-api-key", Headers),
+    "2023-06-01" = proplists:get_value("anthropic-version", Headers),
+    %% Decoded, so the order of the keys does not matter. Bound first, so a
+    %% mismatch shows both sides in the badmatch.
+    Expected = json:decode(iolist_to_binary(json:encode(stream_params()))),
+    Expected = json:decode(Body),
+    ok.
 
 read_message(Client) ->
     {ok, Stream} = anthropic_client_messages:stream(Client, params()),

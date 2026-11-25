@@ -16,7 +16,10 @@ client is given it as its `cacertfile`, so every case also goes through the
 verified connection a real request uses.
 
 Cases:
-  `http_200` - a 200 answer is decoded into a map.
+  `http_200` - a 200 answer is decoded into a map, and the request the server
+    got is the expected `POST /v1/messages`.
+  `optional_headers` - workspace and user profile ids are sent when set and
+    left out when empty.
   `http_400` - the 400 the API sends to a plain `http://` request gives
     `{http_error, ...}` with no `request_id` and the decoded body.
   `http_401` - a 401 with a JSON body gives `{http_error, ...}` with
@@ -27,7 +30,7 @@ Cases:
   `array_200` - a 200 with a JSON array is not a message.
   `scalar_200` - a 200 with a JSON scalar is not a message.
   `empty_200` - a 200 with no body is not a message.
-  `missing_fields` - `{error, _}` is returned without any request.
+  `missing_fields` - `{error, _}` is returned and the server gets no request.
   `server_unreachable` - `{error, _}` from `httpc` when nothing listens.
 """.
 
@@ -35,6 +38,7 @@ Cases:
 
 all() -> [
     http_200,
+    optional_headers,
     http_400,
     http_401,
     http_500,
@@ -79,7 +83,26 @@ http_200(Config) ->
         <<"role">> := <<"assistant">>,
         <<"content">> := [#{<<"type">> := <<"text">>, <<"text">> := <<"2 + 2 = 4">>}],
         <<"stop_reason">> := <<"end_turn">>
-    }} = anthropic_client_messages:create(client(Config), params()).
+    }} = anthropic_client_messages:create(client(Config), params()),
+    [#{headers := Headers}] = assert_request(Config, params()),
+    undefined = proplists:get_value("anthropic-workspace-id", Headers),
+    undefined = proplists:get_value("anthropic-user-profile-id", Headers).
+
+%% Workspace and user profile ids are sent when set, and left out when empty.
+optional_headers(Config) ->
+    Server = proplists:get_value(server, Config),
+    Client = client(Config),
+    {ok, _} = anthropic_client_messages:create(
+        Client#{anthropic_workspace_id => "wrkspc_1", anthropic_user_profile_id => "uprof_1"},
+        params()),
+    {ok, _} = anthropic_client_messages:create(
+        Client#{anthropic_workspace_id => "", anthropic_user_profile_id => ""},
+        params()),
+    [#{headers := With}, #{headers := Without}] = anthropic_https_server:requests(Server),
+    "wrkspc_1" = proplists:get_value("anthropic-workspace-id", With),
+    "uprof_1" = proplists:get_value("anthropic-user-profile-id", With),
+    undefined = proplists:get_value("anthropic-workspace-id", Without),
+    undefined = proplists:get_value("anthropic-user-profile-id", Without).
 
 %% The API refuses a plain `http://` request with a 400 that has no `request-id`.
 http_400(Config) ->
@@ -131,7 +154,7 @@ empty_200(Config) ->
 missing_fields(Config) ->
     [{error, _} = anthropic_client_messages:create(client(Config), maps:remove(Field, params()))
      || Field <- [model, max_tokens, messages]],
-    ok.
+    [] = anthropic_https_server:requests(proplists:get_value(server, Config)).
 
 %% With nothing listening, the `httpc` failure comes back as `{error, _}`.
 server_unreachable(Config) ->
@@ -143,6 +166,20 @@ server_unreachable(Config) ->
 %% ===================
 
 client(Config) -> proplists:get_value(client, Config).
+
+%% The one request the server got is `POST /v1/messages` with the headers of
+%% the client and `Params` as JSON; returns it for further checks.
+assert_request(Config, Params) ->
+    [#{method := "POST", uri := "/v1/messages", headers := Headers, body := Body} = Request] =
+        anthropic_https_server:requests(proplists:get_value(server, Config)),
+    "application/json" = proplists:get_value("content-type", Headers),
+    "sk-ant-test" = proplists:get_value("x-api-key", Headers),
+    "2023-06-01" = proplists:get_value("anthropic-version", Headers),
+    %% Decoded, so the order of the keys does not matter. Bound first, so a
+    %% mismatch shows both sides in the badmatch.
+    Expected = json:decode(json(Params)),
+    Expected = json:decode(Body),
+    [Request].
 
 params() ->
     #{
