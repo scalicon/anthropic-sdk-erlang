@@ -20,7 +20,8 @@ Sends an HTTP request with `httpc:request/4` and decodes the JSON response.
 `{connect_timeout, Ms}`.
 
 Returns `{ok, Decoded}` for a 2xx status, where `Decoded` is the response body
-decoded into a map with binary keys. Any other status gives
+decoded into a map with binary keys. A 2xx body that is not a JSON object gives
+`{error, {invalid_response, Body}}`. Any other status gives
 `{error, {http_error, #{status, request_id, body}}}`, see `process_response/1`.
 """.
 -spec request(
@@ -92,7 +93,10 @@ Decodes the body of an `httpc` response.
 Takes the `{ok, {{HttpVersion, Code, Reason}, Headers, Body}}` result of
 `httpc:request/4` and returns:
 
-  * `{ok, DecodedBody}` for a 2xx status code;
+  * `{ok, DecodedBody}` for a 2xx status code whose body is a JSON object;
+  * `{error, {invalid_response, Body}}` for a 2xx status code whose body is
+    empty, is not JSON or is JSON other than an object, for example the HTML
+    page of a proxy. `Body` is the raw binary;
   * `{error, {http_error, #{status, request_id, body}}}` for any other status.
     `request_id` is the `request-id` response header (or `undefined`); `body` is
     the decoded JSON error, or the raw binary when it is not JSON;
@@ -107,6 +111,7 @@ Takes the `{ok, {{HttpVersion, Code, Reason}, Headers, Body}}` result of
     | {error, term()}
 ) ->
     {ok, map()}
+    | {error, {invalid_response, binary()}}
     | {error,
         {http_error, #{
             status := integer(),
@@ -115,7 +120,10 @@ Takes the `{ok, {{HttpVersion, Code, Reason}, Headers, Body}}` result of
         }}}
     | {error, term()}.
 process_response({ok, {{_, Code, _}, _, Body}}) when Code >= 200, Code =< 299 ->
-    {ok, decode_response_body(Body)};
+    case decode_response_body(Body) of
+        Decoded when is_map(Decoded) -> {ok, Decoded};
+        _ -> {error, {invalid_response, Body}}
+    end;
 process_response({ok, {{_, Code, _}, Headers, Body}}) ->
     {error,
         {http_error, #{

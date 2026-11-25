@@ -255,6 +255,7 @@ the response timeout of the request. `cacertfile` of the client, when it is not
 |--------|------|
 | `{ok, Message}` | The API answered with a 2xx status. `Message` is the JSON body decoded into a map with binary keys, see [Response](#response). |
 | `{ok, Stream}` | Only with `stream => true`: the answer has started. Read it with `anthropic_stream:next/1`, see [Streaming](#streaming). |
+| `{error, {invalid_response, Body}}` | The API answered with a 2xx status but the body is empty, is not JSON or is not a JSON object, for example the HTML page of a proxy. `Body` is the raw binary. |
 | `{error, {http_error, Error}}` | The API answered with any other status. See [HTTP errors](#http-errors). |
 | `{error, Reason}` | The request did not get an answer, for example a refused connection or a timeout. `Reason` is the error from `httpc`. |
 | `{error, <<"Missed required fields for message API. Please provide model, max_tokens, messages.">>}` | `Params` has no `model`, `max_tokens` or `messages` key. No request is sent. |
@@ -854,6 +855,7 @@ as for any request.
 | `{error, {http_error, Error}}` | The API refused the request, for example because of a wrong API key or a missing parameter. See [HTTP errors](#http-errors). |
 | `{error, timeout}` | The answer did not start within `recv_timeout`. |
 | `{error, {not_a_stream, Body}}` | The server answered with a success status other than `200` and sent the whole body at once. The Anthropic API does not do this; it can happen with a proxy in between. |
+| `{error, {invalid_content_type, ContentType}}` | The server answered `200` but its `Content-Type` is not `text/event-stream` (parameters such as `charset` are ignored), for example the HTML page of a proxy. An answer with no `Content-Type` is accepted as a stream. |
 | `{error, Reason}` | The request did not get an answer, for example a refused connection. `Reason` is the error from `httpc`. |
 | `{error, <<"Missed required fields for message API. Please provide model, max_tokens, messages.">>}` | `Params` has no `model`, `max_tokens` or `messages` key. No request is sent. |
 
@@ -878,6 +880,18 @@ the events of the answer do not fit together:
 | `{error, {unexpected_event, Type}}` | The first event is not `message_start`. |
 | `{error, {unknown_content_block, Index}}` | An event belongs to a content block that never started. |
 | `{error, {invalid_tool_input, Json}}` | The JSON input of a tool call does not parse once the call is complete. |
+| `{error, {incomplete_tool_input, Index}}` | `message_stop` arrived while the tool call at `Index` had no `content_block_stop`. |
+| `{error, {incomplete_message, Snapshot}}` | The response ended before `message_stop`, so the message is cut short. `Snapshot` is the message as far as it got. |
+
+For a message stream, `eos` means `message_stop` was received, not just that the
+HTTP body ended. `get_final_message/1` and `get_final_text/1` return
+`{error, {incomplete_message, Snapshot}}` for a cut answer and never a partial
+message as `{ok, _}`. To keep the partial text after a cut or a cancellation, use
+the `Snapshot` of the error, or
+[`current_message_snapshot/1`](#anthropic_message_streamcurrent_message_snapshot1)
+of the stream you cancelled with `close/1`. A text block that was never closed
+is not an error by itself: only a missing `message_stop` is. `anthropic_stream`
+(raw events) does not know about messages and returns `eos` at the end of the body.
 
 After `eos` or an error the stream is over and its request is closed. Don't
 call `next/1` on it again.
@@ -1039,8 +1053,10 @@ the same map as the [Response](#response) of `create/2` without streaming:
 `usage` holds the final token counts. The Python SDK equivalent is
 `stream.get_final_message()`.
 
-Returns `{ok, Message}`, an error of [`next/1`](#anthropic_message_streamnext1),
-or `{error, empty_stream}` when the answer ended without any event.
+Returns `{ok, Message}` only once `message_stop` arrived, an error of
+[`next/1`](#anthropic_message_streamnext1) such as
+`{error, {incomplete_message, Snapshot}}` when the answer was cut short, or
+`{error, empty_stream}` when the answer ended without any event.
 
 ```erlang
 {ok, Stream} = anthropic_client_messages:stream(Client, Params),

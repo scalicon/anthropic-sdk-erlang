@@ -36,6 +36,9 @@ Cases:
   `api_error_event` - an `error` event gives `{error, {api_error, Body}}`.
   `http_error` - a non-2xx answer, which the API does not stream, gives
     `{error, {http_error, ...}}`.
+  `wrong_content_type` - a 200 that is not a `text/event-stream` does not open
+    a stream.
+  `content_type_parameters` - `text/event-stream; charset=utf-8` opens a stream.
   `missing_fields` - `{error, _}` is returned and the server gets no request.
   `sse_split_chunks` - the decoder keeps a half-received event until the rest
     of it arrives.
@@ -44,6 +47,15 @@ Cases:
     keeps the snapshot.
   `mismatched_delta` - a delta sent to a block of another type is ignored and
     derives no event; one sent to a block that never started is an error.
+  `only_message_start` - an answer that ends after `message_start` is
+    `{error, {incomplete_message, Snapshot}}`, not a final message.
+  `cut_after_text_delta` - an answer cut after a text delta is an error for
+    `get_final_message/1` and `get_final_text/1`, and the partial text stays in
+    the snapshot of the error and of the stream.
+  `cut_before_tool_input_complete` - an answer cut inside a tool call is an
+    error too.
+  `message_stop_with_open_tool_input` - `message_stop` before the
+    `content_block_stop` of a tool call is `{error, {incomplete_tool_input, Index}}`.
 """.
 
 -compile(export_all).
@@ -63,10 +75,16 @@ all() -> [
     no_text_content,
     api_error_event,
     http_error,
+    wrong_content_type,
+    content_type_parameters,
     missing_fields,
     sse_split_chunks,
     accumulate_without_message_start,
-    mismatched_delta
+    mismatched_delta,
+    only_message_start,
+    cut_after_text_delta,
+    cut_before_tool_input_complete,
+    message_stop_with_open_tool_input
 ].
 
 init_per_suite(Config) ->
@@ -250,6 +268,16 @@ http_error(Config) ->
     }}} = anthropic_client_messages:create(client(Config), stream_params()),
     {error, {http_error, #{status := 401}}} = anthropic_client_messages:stream(client(Config), params()).
 
+wrong_content_type(Config) ->
+    {error, {invalid_content_type, "text/html"}} =
+        anthropic_client_messages:create(client(Config), stream_params()),
+    {error, {invalid_content_type, "text/html"}} =
+        anthropic_client_messages:stream(client(Config), params()).
+
+content_type_parameters(Config) ->
+    {ok, Stream} = anthropic_client_messages:create(client(Config), stream_params()),
+    {_, [#{<<"type">> := <<"message_start">>} | _]} = drain(fun anthropic_stream:next/1, Stream).
+
 missing_fields(Config) ->
     [{error, _} = anthropic_client_messages:stream(client(Config), maps:remove(Field, params()))
      || Field <- [model, max_tokens, messages]],
@@ -289,6 +317,33 @@ mismatched_delta(_) ->
          anthropic_message_accumulator:accumulate(text_delta(Index, <<"Hello">>), Snapshot)
      || Index <- [1, -1]],
     ok.
+
+only_message_start(Config) ->
+    {ok, Stream} = anthropic_client_messages:stream(client(Config), params()),
+    {error, {incomplete_message, #{<<"content">> := [], <<"stop_reason">> := null}}} =
+        anthropic_message_stream:get_final_message(Stream).
+
+cut_after_text_delta(Config) ->
+    {ok, Stream} = anthropic_client_messages:stream(client(Config), params()),
+    {{error, {incomplete_message, #{<<"content">> := [#{<<"text">> := <<"Hello">>}]}}}, _} =
+        drain(fun anthropic_message_stream:next/1, Stream),
+    {ok, Stream1} = anthropic_client_messages:stream(client(Config), params()),
+    {error, {incomplete_message, _}} = anthropic_message_stream:get_final_text(Stream1),
+    %% Cancelling keeps the partial snapshot readable.
+    {ok, Stream2} = anthropic_client_messages:stream(client(Config), params()),
+    Stream3 = skip_to_text(Stream2),
+    ok = anthropic_message_stream:close(Stream3),
+    #{<<"content">> := [#{<<"text">> := <<"Hello">>}]} =
+        anthropic_message_stream:current_message_snapshot(Stream3).
+
+cut_before_tool_input_complete(Config) ->
+    {ok, Stream} = anthropic_client_messages:stream(client(Config), params()),
+    {error, {incomplete_message, #{<<"content">> := [#{partial_json := <<"{\"city\":">>}]}}} =
+        anthropic_message_stream:get_final_message(Stream).
+
+message_stop_with_open_tool_input(Config) ->
+    {ok, Stream} = anthropic_client_messages:stream(client(Config), params()),
+    {error, {incomplete_tool_input, 0}} = anthropic_message_stream:get_final_message(Stream).
 
 %% ===================
 %% Helpers
@@ -381,11 +436,25 @@ start_server(no_text_content, CertsDir) ->
         event(<<"content_block_stop">>, #{<<"type">> => <<"content_block_stop">>, <<"index">> => 0}),
         event(<<"message_stop">>, #{<<"type">> => <<"message_stop">>})
     ]);
+start_server(only_message_start, CertsDir) ->
+    anthropic_stream_server:start(CertsDir, [event(<<"message_start">>, message_start())]);
+start_server(cut_after_text_delta, CertsDir) ->
+    anthropic_stream_server:start(CertsDir, lists:sublist(message_events(), 3));
+start_server(cut_before_tool_input_complete, CertsDir) ->
+    anthropic_stream_server:start(CertsDir, tool_events());
+start_server(message_stop_with_open_tool_input, CertsDir) ->
+    anthropic_stream_server:start(CertsDir, tool_events() ++ [event(<<"message_stop">>, #{<<"type">> => <<"message_stop">>})]);
 start_server(http_error, CertsDir) ->
     anthropic_https_server:start(CertsDir, json_response(401, #{
         <<"type">> => <<"error">>,
         <<"error">> => #{<<"type">> => <<"authentication_error">>, <<"message">> => <<"invalid x-api-key">>}
     }));
+start_server(wrong_content_type, CertsDir) ->
+    anthropic_https_server:start(CertsDir, {200, [{content_type, "text/html"}], <<"<html>proxy error</html>">>});
+start_server(content_type_parameters, CertsDir) ->
+    anthropic_https_server:start(CertsDir, {
+        200, [{content_type, "Text/Event-Stream; charset=utf-8"}], iolist_to_binary(message_events())
+    });
 start_server(missing_fields, CertsDir) ->
     anthropic_https_server:start(CertsDir, json_response(200, #{}));
 start_server(_, CertsDir) ->
@@ -429,6 +498,18 @@ message_events() ->
             <<"usage">> => #{<<"output_tokens">> => 42, <<"input_tokens">> => null}
         }),
         event(<<"message_stop">>, #{<<"type">> => <<"message_stop">>})
+    ].
+
+%% A tool call that started and got half of its input, with no stop.
+tool_events() ->
+    [
+        event(<<"message_start">>, message_start()),
+        event(<<"content_block_start">>, #{
+            <<"type">> => <<"content_block_start">>,
+            <<"index">> => 0,
+            <<"content_block">> => #{<<"type">> => <<"tool_use">>, <<"name">> => <<"get_weather">>, <<"input">> => #{}}
+        }),
+        event(<<"content_block_delta">>, json_delta(0, <<"{\"city\":">>))
     ].
 
 message_start() ->
