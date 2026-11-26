@@ -296,6 +296,14 @@ The text of the answer is in the first text block:
 [#{<<"text">> := Text} | _] = maps:get(<<"content">>, Message).
 ```
 
+### Redirects
+
+Redirects are never followed, for streamed requests too. A `301`, `302`, `303`,
+`307` or `308` answer is returned as `{error, {http_error, #{status => 307, ...}}}`
+and nothing is sent to its `Location`, so the `x-api-key` header and the request
+body cannot reach another host, or be sent over plain `http://`. If your
+`base_url` sits behind a redirect, set it to the final URL.
+
 ### HTTP errors
 
 `Error` is a map:

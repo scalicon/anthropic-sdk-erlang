@@ -39,6 +39,8 @@ Cases:
   `wrong_content_type` - a 200 that is not a `text/event-stream` does not open
     a stream.
   `content_type_parameters` - `text/event-stream; charset=utf-8` opens a stream.
+  `redirect` - a 301, 302, 303, 307 or 308 to another origin does not open a
+    stream: it gives `{http_error, ...}` and the server it points to gets no request.
   `missing_fields` - `{error, _}` is returned and the server gets no request.
   `sse_split_chunks` - the decoder keeps a half-received event until the rest
     of it arrives.
@@ -77,6 +79,7 @@ all() -> [
     http_error,
     wrong_content_type,
     content_type_parameters,
+    redirect,
     missing_fields,
     sse_split_chunks,
     accumulate_without_message_start,
@@ -278,6 +281,24 @@ content_type_parameters(Config) ->
     {ok, Stream} = anthropic_client_messages:create(client(Config), stream_params()),
     {_, [#{<<"type">> := <<"message_start">>} | _]} = drain(fun anthropic_stream:next/1, Stream).
 
+%% A redirect is returned as an error, never followed: the server in `Location`
+%% (the one of the case) gets neither the API key nor the body.
+redirect(Config) ->
+    Target = proplists:get_value(server, Config),
+    CertsDir = filename:join(filename:dirname(code:which(?MODULE)), "anthropic_https_SUITE_data"),
+    Location = (maps:get(base_url, client(Config))) ++ "/v1/messages",
+    [begin
+         {ok, Redirector, Port} =
+             anthropic_https_server:start(CertsDir, {Code, [{"location", Location}], <<>>}),
+         Client = (client(Config))#{base_url := "https://127.0.0.1:" ++ integer_to_list(Port)},
+         {error, {http_error, #{status := Code}}} =
+             anthropic_client_messages:create(Client, stream_params()),
+         {error, {http_error, #{status := Code}}} =
+             anthropic_client_messages:stream(Client, params()),
+         anthropic_https_server:stop(Redirector)
+     end || Code <- [301, 302, 303, 307, 308]],
+    [] = anthropic_https_server:requests(Target).
+
 missing_fields(Config) ->
     [{error, _} = anthropic_client_messages:stream(client(Config), maps:remove(Field, params()))
      || Field <- [model, max_tokens, messages]],
@@ -455,7 +476,7 @@ start_server(content_type_parameters, CertsDir) ->
     anthropic_https_server:start(CertsDir, {
         200, [{content_type, "Text/Event-Stream; charset=utf-8"}], iolist_to_binary(message_events())
     });
-start_server(missing_fields, CertsDir) ->
+start_server(Case, CertsDir) when Case =:= redirect; Case =:= missing_fields ->
     anthropic_https_server:start(CertsDir, json_response(200, #{}));
 start_server(_, CertsDir) ->
     anthropic_stream_server:start(CertsDir, message_events()).

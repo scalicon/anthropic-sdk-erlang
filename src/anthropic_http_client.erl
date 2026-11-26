@@ -7,6 +7,11 @@
 
 -moduledoc """
 Thin HTTP layer over `httpc`.
+
+Redirects are never followed: both `request/3` and `stream_request/3` set
+`{autoredirect, false}`, so a 3xx answer is returned as an
+`{http_error, #{status, ...}}` and the `x-api-key` header and the body are
+never resent to the `Location` of a redirect, whatever its scheme or host.
 """.
 
 -export([request/3, stream_request/3, stream_next/1, cancel_request/1, process_response/1]).
@@ -35,7 +40,9 @@ decoded into a map with binary keys. A 2xx body that is not a JSON object gives
     HttpOpts :: [{atom(), term()}]
 ) -> {ok, map()} | {error, term()}.
 request(Method, Request, HttpOpts) ->
-    process_response(httpc:request(Method, Request, HttpOpts, [{body_format, binary}])).
+    process_response(
+        httpc:request(Method, Request, [{autoredirect, false} | HttpOpts], [{body_format, binary}])
+    ).
 
 -doc """
 Sends an HTTP request whose answer is read part by part, and returns without
@@ -68,7 +75,7 @@ messages tagged with `RequestId`:
 ) -> {ok, reference()} | {error, term()}.
 stream_request(Method, Request, HttpOpts) ->
     Opts = [{sync, false}, {stream, {self, once}}, {body_format, binary}],
-    httpc:request(Method, Request, HttpOpts, Opts).
+    httpc:request(Method, Request, [{autoredirect, false} | HttpOpts], Opts).
 
 -doc """
 Asks `Handler`, from the `stream_start` message of `stream_request/3`, to send
