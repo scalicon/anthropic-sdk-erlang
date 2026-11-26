@@ -75,6 +75,29 @@ To get the raw events of the API instead, pass `stream => true` to
 See [Streaming](API.md#streaming) for a step-by-step guide, the events, tool
 calls, extended thinking, errors and timeouts.
 
+## Python SDK equivalents
+
+If you know the [Python SDK](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python),
+this table shows where each call lives in Erlang.
+
+| Python | Erlang | Notes |
+|--------|--------|-------|
+| `anthropic.Anthropic(api_key=..., base_url=..., max_retries=...)` | [`anthropic_client:new/1`](API.md#anthropic_clientnew1) | Options are a map: `api_key`, `base_url`, `connect_timeout`, `recv_timeout`, `max_retries`. |
+| `client.messages.create(...)` | [`anthropic_client_messages:create/2`](API.md#anthropic_client_messagescreate2) | Parameters are a map with atom keys. The message is a map with binary keys. |
+| `client.messages.create(..., stream=True)` | `anthropic_client_messages:create(Client, Params#{stream => true})` | Returns an `anthropic_stream:stream()` of raw events. |
+| `client.messages.stream(...)` | [`anthropic_client_messages:stream/2`](API.md#anthropic_client_messagesstream2) | Returns an `anthropic_message_stream:stream()`. |
+| `for event in stream` (raw stream) | [`anthropic_stream:next/1`](API.md#anthropic_streamnext1) | Returns `{ok, Event, Stream}`, then `eos`. |
+| `for event in stream` (message stream) | [`anthropic_message_stream:next/1`](API.md#anthropic_message_streamnext1) | Raw and derived events. |
+| `stream.text_stream` | [`anthropic_message_stream:text_stream/3`](API.md#anthropic_message_streamtext_stream3) | Takes a fold function and an accumulator. |
+| `stream.get_final_message()` | [`anthropic_message_stream:get_final_message/1`](API.md#anthropic_message_streamget_final_message1) | |
+| `stream.get_final_text()` | [`anthropic_message_stream:get_final_text/1`](API.md#anthropic_message_streamget_final_text1) | |
+| `stream.current_message_snapshot` | [`anthropic_message_stream:current_message_snapshot/1`](API.md#anthropic_message_streamcurrent_message_snapshot1) | |
+| `stream.close()` | [`anthropic_stream:close/1`](API.md#anthropic_streamclose1), [`anthropic_message_stream:close/1`](API.md#anthropic_message_streamclose1) | |
+| `except anthropic.APIError` | `{error, Reason}` | Nothing is raised. HTTP errors are `{error, {http_error, #{status, request_id, body}}}`. |
+
+The streaming differences are listed in
+[Differences from the Python SDK](API.md#differences-from-the-python-sdk).
+
 ## Documentation
 
 - [API reference](API.md): options, types, defaults, parameters, the response, errors and streaming.
