@@ -30,6 +30,8 @@ Cases:
   `array_200` - a 200 with a JSON array is not a message.
   `scalar_200` - a 200 with a JSON scalar is not a message.
   `empty_200` - a 200 with no body is not a message.
+  `redirect` - a 301, 302, 303, 307 or 308 to another origin is not followed:
+    it gives `{http_error, ...}` and the server it points to gets no request.
   `missing_fields` - `{error, _}` is returned and the server gets no request.
   `server_unreachable` - `{error, _}` from `httpc` when nothing listens.
 """.
@@ -47,6 +49,7 @@ all() -> [
     array_200,
     scalar_200,
     empty_200,
+    redirect,
     missing_fields,
     server_unreachable
 ].
@@ -149,6 +152,21 @@ scalar_200(Config) ->
 empty_200(Config) ->
     {error, {invalid_response, <<>>}} =
         anthropic_client_messages:create(client(Config), params()).
+
+%% A redirect is returned as an error, never followed: the server in `Location`
+%% (the one of the case) gets neither the API key nor the body.
+redirect(Config) ->
+    Target = proplists:get_value(server, Config),
+    CertsDir = filename:join(filename:dirname(code:which(?MODULE)), "anthropic_https_SUITE_data"),
+    Location = (maps:get(base_url, client(Config))) ++ "/v1/messages",
+    [begin
+         {ok, Redirector, Port} =
+             anthropic_https_server:start(CertsDir, {Code, [{"location", Location}], <<>>}),
+         Client = (client(Config))#{base_url := "https://127.0.0.1:" ++ integer_to_list(Port)},
+         {error, {http_error, #{status := Code}}} = anthropic_client_messages:create(Client, params()),
+         anthropic_https_server:stop(Redirector)
+     end || Code <- [301, 302, 303, 307, 308]],
+    [] = anthropic_https_server:requests(Target).
 
 %% Each required param, dropped in turn, fails before any request is sent.
 missing_fields(Config) ->
