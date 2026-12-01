@@ -300,6 +300,14 @@ and nothing is sent to its `Location`, so the `x-api-key` header and the request
 body cannot reach another host, or be sent over plain `http://`. If your
 `base_url` sits behind a redirect, set it to the final URL.
 
+This does not depend on the OTP release (27 or later). The SDK sets
+`{autoredirect, false}` itself, so it does not rely on the fixes for the
+[`httpc` advisory](https://github.com/erlang/otp/security/advisories/GHSA-m75x-4vwg-ggjh)
+(OTP 29.1.2, 28.5.0.8 and 27.3.4.19), which is about `Authorization` and
+`Proxy-Authorization`, not `x-api-key`. The `redirect` cases of the test
+suites use local servers and a dummy key to check that nothing reaches the
+`Location` server.
+
 ### Retries
 
 `create/2` and `stream/2` retry a request up to `max_retries` more times, with
