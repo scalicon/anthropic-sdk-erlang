@@ -5,6 +5,12 @@ The Anthropic SDK for Erlang provides access to the
 applications. Its client configuration follows the official
 [Claude SDK for Python](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python).
 
+## Requirements
+
+Erlang/OTP 27 or later. OTP 26 and earlier are not supported. The SDK has no
+runtime dependencies besides `kernel`, `stdlib`, `inets` and `ssl`. CI builds
+and tests it on OTP 27, 28 and 29.
+
 ## Usage
 
 `anthropic_client_messages:create/2` is the equivalent of `client.messages.create`
