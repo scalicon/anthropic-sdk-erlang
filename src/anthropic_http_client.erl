@@ -27,7 +27,8 @@ Sends an HTTP request with `httpc:request/4` and decodes the JSON response.
 Returns `{ok, Decoded}` for a 2xx status, where `Decoded` is the response body
 decoded into a map with binary keys. A 2xx body that is not a JSON object gives
 `{error, {invalid_response, Body}}`. Any other status gives
-`{error, {http_error, #{status, request_id, body}}}`, see `process_response/1`.
+`{error, {http_error, #{status, request_id, headers, body}}}`, see
+`process_response/1`.
 """.
 -spec request(
     Method :: post,
@@ -104,8 +105,9 @@ Takes the `{ok, {{HttpVersion, Code, Reason}, Headers, Body}}` result of
   * `{error, {invalid_response, Body}}` for a 2xx status code whose body is
     empty, is not JSON or is JSON other than an object, for example the HTML
     page of a proxy. `Body` is the raw binary;
-  * `{error, {http_error, #{status, request_id, body}}}` for any other status.
-    `request_id` is the `request-id` response header (or `undefined`); `body` is
+  * `{error, {http_error, #{status, request_id, headers, body}}}` for any other
+    status. `request_id` is the `request-id` response header (or `undefined`);
+    `headers` are all the response headers, names in lowercase; `body` is
     the decoded JSON error, or the raw binary when it is not JSON;
   * `{error, Reason}` when `httpc` itself failed.
 """.
@@ -123,6 +125,7 @@ Takes the `{ok, {{HttpVersion, Code, Reason}, Headers, Body}}` result of
         {http_error, #{
             status := integer(),
             request_id := string() | undefined,
+            headers := [{string(), string()}],
             body := json:decode_value() | binary()
         }}}
     | {error, term()}.
@@ -136,6 +139,7 @@ process_response({ok, {{_, Code, _}, Headers, Body}}) ->
         {http_error, #{
             status => Code,
             request_id => proplists:get_value("request-id", Headers),
+            headers => Headers,
             body => decode_response_body(Body)
         }}};
 process_response({error, Reason}) ->

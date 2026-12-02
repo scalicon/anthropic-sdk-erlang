@@ -62,7 +62,11 @@ defaults to `false`:
     events from with `anthropic_stream:next/1`. `stream/2` sends the same
     request and accumulates the events into the message.
 
-A non-2xx answer gives `{error, {http_error, #{status, request_id, body}}}`,
+Transient failures are retried up to `max_retries` times, see `anthropic_retry`.
+A stream is retried only while it is being opened; once `{ok, Stream}` is
+returned it is never restarted.
+
+A non-2xx answer gives `{error, {http_error, #{status, request_id, headers, body}}}`,
 streamed or not. A 2xx answer that is not what was asked for gives
 `{error, {invalid_response, Body}}` when the body is not a JSON object, or
 `{error, {invalid_content_type, ContentType}}` when a streamed answer is not
@@ -76,10 +80,10 @@ fail with `{error, timeout}` when it does not start within `recv_timeout`.
 ) -> {ok, #{binary() => json:decode_value()} | anthropic_stream:stream()} | {error, term()}.
 create(Client, #{model := _, max_tokens := _, messages := _, stream := true} = Params) ->
     {Request, Opts} = build_request(Client, Params, [{"accept", "text/event-stream"}]),
-    anthropic_stream:open(Request, Opts);
+    anthropic_retry:run(Client, fun() -> anthropic_stream:open(Request, Opts) end);
 create(Client, #{model := _, max_tokens := _, messages := _} = Params) ->
     {Request, Opts} = build_request(Client, Params, []),
-    anthropic_http_client:request(post, Request, Opts);
+    anthropic_retry:run(Client, fun() -> anthropic_http_client:request(post, Request, Opts) end);
 create(_, _) ->
     {error, <<"Missed required fields for message API. Please provide model, max_tokens, messages.">>}.
 

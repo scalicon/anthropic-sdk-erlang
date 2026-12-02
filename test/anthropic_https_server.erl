@@ -49,23 +49,28 @@ requests(Pid) ->
 %%   Head - httpd header list, e.g. [{content_type, "application/json"},
 %%          {"request-id", "req_..."}]; do/1 adds `code` and `content_length`;
 %%   Body - response body, a binary or an iolist.
+%% Response may also be a non-empty list of them: the Nth request gets the Nth
+%% one, and the last one answers every request after that.
 store({response, {_, _, _} = Response}, _) ->
-    {ok, {response, Response}};
+    {ok, {response, [Response]}};
+store({response, [_ | _] = Responses}, _) ->
+    {ok, {response, Responses}};
 store({requests, Table}, _) ->
     {ok, {requests, Table}}.
 
 do(#mod{config_db = ConfigDB, data = Data} = Mod) ->
     case {proplists:get_value(status, Data), proplists:get_value(response, Data)} of
         {undefined, undefined} ->
-            record_request(Mod),
-            {Code, Head, Body} = httpd_util:lookup(ConfigDB, response),
+            Seen = record_request(Mod),
+            Responses = httpd_util:lookup(ConfigDB, response),
+            {Code, Head, Body} = lists:nth(min(Seen, length(Responses)), Responses),
             Length = integer_to_list(iolist_size(Body)),
             {proceed, [{response, {response, [{code, Code}, {content_length, Length} | Head], Body}} | Data]};
         _ ->
             {proceed, Data}
     end.
 
-%% Keeps the request in the `requests` table. The `config_db` of httpd is
+%% Keeps the request in the `requests` table and returns how many there are. The `config_db` of httpd is
 %% protected, so a handler cannot write to it.
 record_request(#mod{config_db = ConfigDB, method = Method, request_uri = Uri,
                     parsed_header = Headers, entity_body = Body}) ->
@@ -75,4 +80,6 @@ record_request(#mod{config_db = ConfigDB, method = Method, request_uri = Uri,
         headers => [{string:lowercase(Name), Value} || {Name, Value} <- Headers],
         body => iolist_to_binary(Body)
     },
-    ets:insert(httpd_util:lookup(ConfigDB, requests), {erlang:unique_integer([monotonic]), Request}).
+    Table = httpd_util:lookup(ConfigDB, requests),
+    ets:insert(Table, {erlang:unique_integer([monotonic]), Request}),
+    ets:info(Table, size).
