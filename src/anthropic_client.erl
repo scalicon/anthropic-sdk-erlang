@@ -41,7 +41,8 @@ Opts:
   `version` - `anthropic-version` header, default `"2023-06-01"`.
   `connect_timeout` - connect timeout in ms, default `5000`.
   `recv_timeout` - request timeout in ms, default `60000`.
-  `max_retries` - retries for transient errors, default `2`.
+  `max_retries` - attempts after the first request for transient errors,
+    default `2`; `0` sends the request once. See `anthropic_retry`.
   `anthropic_user_profile_id` - the user profile ID to attribute this request to.
     Use when acting on behalf of a party other than your organization.
   `anthropic_workspace_id` - header to select the Workspace for this request.

@@ -35,7 +35,7 @@ not listed below are kept in the result unchanged.
 | `version` | `string()`                      | `"2023-06-01"` | Value of the `anthropic-version` header. |
 | `connect_timeout` | `non_neg_integer()`, milliseconds | `5000` | Time allowed to establish a connection. `infinity` is not accepted. |
 | `recv_timeout` | `non_neg_integer()`, milliseconds | `60000` | Time allowed to receive a response. `infinity` is not accepted. |
-| `max_retries` | `non_neg_integer()`             | `2` | Maximum number of retries for transient errors. |
+| `max_retries` | `non_neg_integer()`             | `2` | Attempts after the first request for transient errors; `0` sends the request once. See [Retries](#retries). |
 | `anthropic_user_profile_id` | `string()`                      | `""` | User profile ID to attribute the requests to. Use it when acting on behalf of a party other than your organization. `anthropic_client_messages:create/2` sends it as the `anthropic-user-profile-id` header. An empty string sends no header. |
 | `anthropic_workspace_id` | `string()`                      | `""` | Workspace ID to select the Workspace for the requests, for example `"wrkspc_..."`. `anthropic_client_messages:create/2` sends it as the `anthropic-workspace-id` header. An empty string sends no header. |
 | `cacertfile` | `file:filename()` | `undefined` | Path to a PEM file with the CA certificates the API server is verified against. See [Server certificate verification](#server-certificate-verification). |
@@ -304,6 +304,30 @@ and nothing is sent to its `Location`, so the `x-api-key` header and the request
 body cannot reach another host, or be sent over plain `http://`. If your
 `base_url` sits behind a redirect, set it to the final URL.
 
+### Retries
+
+`create/2` and `stream/2` retry a request up to `max_retries` more times, with
+the rules of the [Python SDK](https://github.com/anthropics/anthropic-sdk-python)
+(`_base_client.py` at commit `22feda09`):
+
+  * retried: a failed or timed out connection, and an answer with status
+    `408`, `409`, `429` or `5xx`. The header `x-should-retry: true` or `false`
+    overrides the status;
+  * not retried: any other status, for example `401`, and an answer that
+    is not what was asked for (`invalid_response`, `invalid_content_type`);
+  * the wait is `retry-after-ms`, or `retry-after` in seconds or as an HTTP
+    date, when the answer has a positive one; otherwise `0.5 * 2^Retry`
+    seconds, at most 8, lowered by up to 25% at random.
+
+Streams are retried only while they are being opened. Once `{ok, Stream}` has
+been returned, an error of the stream is handed to the caller and the request
+is never sent again.
+
+`httpc` resends a `503` whose `Retry-After` has one or two digits (up to 99
+seconds) on its own, as many times as the server answers it, until
+`recv_timeout` runs out. This cannot be turned off, so `max_retries => 0` does
+not apply to that answer.
+
 ### HTTP errors
 
 `Error` is a map:
@@ -312,6 +336,7 @@ body cannot reach another host, or be sent over plain `http://`. If your
 |-----|------|-------------|
 | `status` | `integer()` | HTTP status code, for example `400`, `401`, `429`, `529`. |
 | `request_id` | `string()` \| `undefined` | Value of the `request-id` response header. Quote it when you report a problem to Anthropic. |
+| `headers` | `[{string(), string()}]` | All response headers, names in lowercase. |
 | `body` | `json:decode_value()` \| `binary()` | The response body decoded from JSON. A body that is not JSON is returned as a binary. |
 
 For an error returned by the API, `body` looks like this:

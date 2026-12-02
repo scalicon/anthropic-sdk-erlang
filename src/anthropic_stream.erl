@@ -80,7 +80,7 @@ as they are.
 A refused request fails here, before any event is read. Returns
 `{ok, Stream}`, or:
 
-  * `{error, {http_error, #{status, request_id, body}}}` for a non-2xx answer,
+  * `{error, {http_error, #{status, request_id, headers, body}}}` for a non-2xx answer,
     which the API sends in full rather than as a stream;
   * `{error, {not_a_stream, Body}}` for a 2xx answer other than `200`, which
     `httpc` does not stream;
