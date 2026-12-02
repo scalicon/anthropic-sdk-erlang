@@ -5,6 +5,16 @@ The Anthropic SDK for Erlang provides access to the
 applications. Its client configuration follows the official
 [Claude SDK for Python](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python).
 
+## Requirements
+
+Erlang/OTP 27 or later. OTP 26 and earlier are not supported. The SDK has no
+runtime dependencies besides `kernel`, `stdlib`, `inets` and `ssl`; start the
+`anthropic` application before sending requests:
+
+```erlang
+{ok, _} = application:ensure_all_started(anthropic).
+```
+
 ## Usage
 
 `anthropic_client_messages:create/2` is the equivalent of `client.messages.create`
@@ -31,11 +41,10 @@ Both functions return `{error, Reason}` instead of raising. See the
 ## TLS
 
 Requests to `https://api.anthropic.com` are verified with the trust store of
-the operating system, which `httpc` uses by default from OTP 26. Nothing needs
-to be configured.
+the operating system, which `httpc` uses by default. Nothing needs to be
+configured.
 
-A private CA, a corporate TLS proxy, or an OTP release up to 25, where `httpc`
-verifies no certificate at all, needs `cacertfile`:
+A private CA or a corporate TLS proxy needs `cacertfile`:
 
 ```erlang
 {ok, Client} = anthropic_client:new(#{

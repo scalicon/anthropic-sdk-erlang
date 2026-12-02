@@ -108,6 +108,8 @@ optional_headers(Config) ->
     undefined = proplists:get_value("anthropic-user-profile-id", Without).
 
 %% The API refuses a plain `http://` request with a 400 that has no `request-id`.
+%% The server here is TLS and only replays that canned answer, so this checks
+%% how the 400 is decoded, not a real plaintext connection.
 http_400(Config) ->
     {error, {http_error, #{
         status := 400,

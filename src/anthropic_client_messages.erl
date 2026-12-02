@@ -167,8 +167,7 @@ The `ssl` HTTP option built from `cacertfile`, or `[]` when it is `undefined`.
 A `cacertfile` is verified against: `httpc` is given `{verify, verify_peer}`,
 that file as the trusted store and the hostname check of `https`. Without one
 no `ssl` option is passed, so the defaults of `httpc` apply, which verify the
-server against the trust store of the operating system from OTP 26 and verify
-nothing up to OTP 25.
+server against the trust store of the operating system.
 """.
 -spec ssl_opts(Client :: anthropic_client:client()) -> [{ssl, [{atom(), term()}, ...]}].
 ssl_opts(#{cacertfile := [_ | _] = CaCertFile})->

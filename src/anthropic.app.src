@@ -1,5 +1,5 @@
 {application, anthropic, [
-    {description, "An OTP library"},
+    {description, "Erlang/OTP SDK for the Anthropic API"},
     {vsn, git},
     {registered, []},
     {applications, [

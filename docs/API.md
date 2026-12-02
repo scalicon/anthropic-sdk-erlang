@@ -61,13 +61,10 @@ The first match wins:
 ### Server certificate verification
 
 `cacertfile` sets the trusted store for `https` requests. It is `undefined` by
-default, and then no `ssl` option is passed to `httpc`, which leaves the
-defaults of the OTP release in place:
-
-| OTP | Default behaviour without `cacertfile` |
-|-----|----------------------------------------|
-| 26 and later | The server certificate is verified against the trust store of the operating system, and the hostname is checked. This is the default of `httpc`, which is `httpc:ssl_verify_host_options(true)`. |
-| 25 and earlier | `{verify, verify_none}`. The connection is encrypted, but **any** certificate is accepted, so the API key can be read by anyone able to intercept the connection. Pass `cacertfile` on these releases. |
+default, and then no `ssl` option is passed to `httpc`, which leaves its
+defaults in place: the server certificate is verified against the trust store
+of the operating system, and the hostname is checked. This is the default of
+`httpc` on OTP 27 and later, the releases the SDK supports.
 
 With `cacertfile` set, every request is made with:
 
@@ -78,8 +75,7 @@ With `cacertfile` set, every request is made with:
         [{match_fun, public_key:pkix_verify_hostname_match_fun(https)}]}]}
 ```
 
-Use it for a private CA, a corporate TLS proxy, or to verify the server on
-OTP 25 and earlier. Only the certificates in that file are trusted, the store
+Use it for a private CA or a corporate TLS proxy. Only the certificates in that file are trusted, the store
 of the operating system is then not consulted.
 
 No client certificate is ever sent: the SDK sets neither `certfile` nor `cert`,
@@ -121,7 +117,7 @@ It returns `{error, Reason}`, where `Reason` is a binary.
 Read the key from the environment:
 
 ```erlang
-ok = os:putenv("ANTHROPIC_API_KEY", "sk-ant-..."),
+true = os:putenv("ANTHROPIC_API_KEY", "sk-ant-..."),
 {ok, Client} = anthropic_client:new(#{}).
 ```
 
@@ -483,8 +479,9 @@ run_text() ->
   cut off while parts keep arriving. See [Timeouts](#timeouts).
 - **Read to the end, or close.** Read a stream until `next/1` returns `eos`
   or an error. If you stop before that, call `close/1`: the request is
-  cancelled, the rest of the answer is never received, and nothing of it is
-  left in your mailbox. See [Stopping early](#stopping-early).
+  cancelled and the rest of the answer is not read. The messages `httpc` has
+  already sent for it are dropped from your mailbox, but `httpc` cancels
+  asynchronously, so a message sent just after `close/1` may still arrive. See [Stopping early](#stopping-early).
 - **Read once.** A stream is a value, not an object that changes as it is
   read. Each `next/1` gives the stream to continue with, and a stream that
   `text_stream/3`, `get_final_message/1` or `get_final_text/1` has read to the
@@ -568,7 +565,8 @@ Two kinds of events are handled for you:
 
 Events of a type that this version of the SDK does not know yet are returned
 as they are, so new features of the API reach your code without an SDK
-update. (The Python SDK drops them.) All events and their fields are
+update. (Python SDK v1.12.0 drops them: it yields only the event types it
+lists.) All events and their fields are
 described in the
 [streaming reference](https://platform.claude.com/docs/en/api/messages-streaming).
 
@@ -988,8 +986,9 @@ A complete loop over all events is in
 ```
 
 Stops a stream opened with `create/2` and `stream => true` before the answer
-is complete. The request is cancelled, the rest of the answer is never
-received, and nothing of it is left in the mailbox. Closing a stream that has
+is complete. The request is cancelled and the rest of the answer is not read.
+The messages `httpc` has already sent are dropped from the mailbox; a message
+sent after the cancellation may still arrive. Closing a stream that has
 already ended does no harm. Always returns `ok`.
 
 ```erlang
