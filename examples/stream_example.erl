@@ -37,8 +37,13 @@ run() ->
         stream => true
     }),
 
-    %% 3. Read the events until the answer is complete.
-    print(Stream).
+    %% 3. Read the events until the answer is complete. `close/1` cancels the
+    %% request if `print/1` stops early or raises, and does no harm after `eos`.
+    try
+        print(Stream)
+    after
+        anthropic_stream:close(Stream)
+    end.
 
 run_text() ->
     {ok, Client} = anthropic_client:new(#{}),
@@ -60,7 +65,13 @@ run_final() ->
     }),
     %% `text_stream/3` would read the stream to its end and keep only the
     %% text, so read the events and take the message at the end.
-    {ok, Message} = print_and_keep(Stream),
+    %% Close the request if reading raises; harmless once the stream has ended.
+    {ok, Message} =
+        try
+            print_and_keep(Stream)
+        after
+            anthropic_message_stream:close(Stream)
+        end,
     io:format("stop reason: ~ts~n", [maps:get(<<"stop_reason">>, Message)]),
     Message.
 

@@ -49,9 +49,8 @@ Opts:
     server, default `undefined`. When set, requests are made with
     `{verify, verify_peer}`, that file as the trusted store and a hostname
     check. When `undefined`, no `ssl` option is passed and the defaults of
-    `httpc` apply: from OTP 26 that is `{verify, verify_peer}` with the trust
-    store of the operating system, up to OTP 25 it is `{verify, verify_none}`,
-    which accepts any certificate.
+    `httpc` apply: `{verify, verify_peer}` with the trust store of the
+    operating system.
 
 Returns `{ok, Client}` where `Client` is a map with atom keys, or
 `{error, Reason}` when no API key can be found, the API key is not a non-empty
