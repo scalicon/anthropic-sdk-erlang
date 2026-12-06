@@ -58,11 +58,44 @@ Cases:
     error too.
   `message_stop_with_open_tool_input` - `message_stop` before the
     `content_block_stop` of a tool call is `{error, {incomplete_tool_input, Index}}`.
+
+Network cases, with the parts of the answer delivered as the server is told:
+  `timeout_before_start` - an answer that does not start within `recv_timeout`
+    gives `{error, timeout}` and the connection is closed.
+  `idle_timeout` - a pause between two parts longer than `recv_timeout` gives
+    `{error, timeout}` after the events before it, the connection is closed
+    and nothing of the request is left in the mailbox.
+  `slow_stream` - a stream that lasts longer than `recv_timeout` is read to
+    the end while every part arrives in time.
+  `split_parts` - SSE lines, the blank line that ends an event and a UTF-8
+    character split across network parts decode to the same events.
+  `malformed_event` - an event whose data is not JSON gives
+    `{error, {invalid_event, Data}}` after the events before it.
+  `closed_before_start` - a connection closed before the answer starts gives
+    `{error, socket_closed_remotely}`, not `{error, timeout}`.
+  `connection_interrupted` - a connection closed before the body has ended
+    gives `{error, socket_closed_remotely}` after the events before it,
+    rather than `eos`.
+  `untrusted_ca` - a certificate the client's CA did not sign is refused,
+    streamed or not.
+  `hostname_mismatch` - a certificate of the CA for another host is refused.
+  `cancel_then_new_stream` - a stream closed early and a late message of
+    another request do not reach the stream opened next.
 """.
 
 -compile(export_all).
 
 all() -> [
+    timeout_before_start,
+    idle_timeout,
+    slow_stream,
+    split_parts,
+    malformed_event,
+    closed_before_start,
+    connection_interrupted,
+    untrusted_ca,
+    hostname_mismatch,
+    cancel_then_new_stream,
     get_final_message,
     raw_events,
     close_early,
@@ -103,9 +136,15 @@ init_per_testcase(Case, Config) ->
         api_key => "sk-ant-test",
         base_url => "https://127.0.0.1:" ++ integer_to_list(Port),
         cacertfile => filename:join(CertsDir, "ca.pem"),
-        recv_timeout => 5000
+        recv_timeout => recv_timeout(Case)
     }),
     [{server, Server}, {client, Client} | Config].
+
+%% The timeout cases wait for it, so it is short there.
+recv_timeout(timeout_before_start) -> 200;
+recv_timeout(idle_timeout) -> 200;
+recv_timeout(slow_stream) -> 300;
+recv_timeout(_) -> 5000.
 
 end_per_testcase(_, Config) ->
     anthropic_stream_server:stop(proplists:get_value(server, Config)).
@@ -231,7 +270,63 @@ text_stream_fun_raises(Config) ->
     after 1000 ->
         ct:fail(not_closed)
     end,
+    %% The connection is released: the server sees it closed.
+    peer_closed(),
     {messages, []} = process_info(self(), messages).
+
+timeout_before_start(Config) ->
+    {error, timeout} = anthropic_client_messages:create(client(Config), stream_params()),
+    peer_closed().
+
+idle_timeout(Config) ->
+    {ok, Stream} = anthropic_client_messages:create(client(Config), stream_params()),
+    {{error, timeout}, [#{<<"type">> := <<"message_start">>}, #{<<"type">> := <<"content_block_start">>}]} =
+        drain(fun anthropic_stream:next/1, Stream),
+    peer_closed(),
+    {messages, []} = process_info(self(), messages).
+
+slow_stream(Config) ->
+    {ok, Message} = read_message(client(Config)),
+    #{<<"stop_reason">> := <<"tool_use">>} = Message.
+
+split_parts(Config) ->
+    {ok, Stream} = anthropic_client_messages:stream(client(Config), params()),
+    {ok, <<"Café costs €5"/utf8>>} = anthropic_message_stream:get_final_text(Stream).
+
+malformed_event(Config) ->
+    {ok, Stream} = anthropic_client_messages:create(client(Config), stream_params()),
+    {{error, {invalid_event, <<"{not json">>}}, [#{<<"type">> := <<"message_start">>}]} =
+        drain(fun anthropic_stream:next/1, Stream).
+
+closed_before_start(Config) ->
+    {error, socket_closed_remotely} = anthropic_client_messages:create(client(Config), stream_params()).
+
+connection_interrupted(Config) ->
+    {ok, Stream} = anthropic_client_messages:create(client(Config), stream_params()),
+    {{error, socket_closed_remotely}, [#{<<"type">> := <<"message_start">>}]} =
+        drain(fun anthropic_stream:next/1, Stream).
+
+untrusted_ca(Config) ->
+    unknown_ca = tls_alert(anthropic_client_messages:create(client(Config), params())),
+    unknown_ca = tls_alert(anthropic_client_messages:create(client(Config), stream_params())).
+
+hostname_mismatch(Config) ->
+    bad_certificate = tls_alert(anthropic_client_messages:create(client(Config), params())),
+    bad_certificate = tls_alert(anthropic_client_messages:create(client(Config), stream_params())).
+
+cancel_then_new_stream(Config) ->
+    {ok, Stream} = anthropic_client_messages:create(client(Config), stream_params()),
+    {ok, #{<<"type">> := <<"message_start">>}, Stream1} = anthropic_stream:next(Stream),
+    ok = anthropic_stream:close(Stream1),
+    {messages, []} = process_info(self(), messages),
+    %% A message of a request this process knows nothing about, as one that
+    %% `httpc` delivers late would be, is left alone.
+    Late = {http, {make_ref(), stream, event(<<"message_stop">>, #{<<"type">> => <<"message_stop">>})}},
+    self() ! Late,
+    {ok, Stream2} = anthropic_client_messages:create(client(Config), stream_params()),
+    {eos, Events} = drain(fun anthropic_stream:next/1, Stream2),
+    11 = length(Events),
+    {messages, [Late]} = process_info(self(), messages).
 
 text_and_final_message(Config) ->
     {ok, Stream} = anthropic_client_messages:stream(client(Config), params()),
@@ -424,6 +519,19 @@ text_and_message(Stream, Texts) ->
         {error, _} = Error -> Error
     end.
 
+%% Waits for the server to see the connection closed by the client.
+peer_closed() ->
+    receive
+        {anthropic_stream_server, peer_closed} -> ok
+    after 3000 ->
+        ct:fail(connection_not_closed)
+    end.
+
+%% The TLS alert a request failed with, whichever way `httpc` reports it.
+tls_alert({error, {failed_connect, Details}}) ->
+    [Alert] = [Alert || {inet, _, {tls_alert, {Alert, _}}} <- Details],
+    Alert.
+
 %% Reads a message stream up to and with its first `text` event.
 skip_to_text(Stream) ->
     case anthropic_message_stream:next(Stream) of
@@ -478,8 +586,58 @@ start_server(content_type_parameters, CertsDir) ->
     });
 start_server(Case, CertsDir) when Case =:= redirect; Case =:= missing_fields ->
     anthropic_https_server:start(CertsDir, json_response(200, #{}));
+start_server(text_stream_fun_raises, CertsDir) ->
+    anthropic_stream_server:start(CertsDir, message_events() ++ [await_close]);
+start_server(timeout_before_start, CertsDir) ->
+    anthropic_stream_server:start(CertsDir, [{delay, 500}, await_close]);
+start_server(idle_timeout, CertsDir) ->
+    [Start, BlockStart | _] = message_events(),
+    anthropic_stream_server:start(CertsDir, [headers, {delay, 100}, Start, BlockStart, await_close]);
+start_server(slow_stream, CertsDir) ->
+    anthropic_stream_server:start(CertsDir, [Step || Event <- message_events(), Step <- [{delay, 100}, Event]]);
+start_server(split_parts, CertsDir) ->
+    anthropic_stream_server:start(CertsDir, split_events());
+start_server(malformed_event, CertsDir) ->
+    anthropic_stream_server:start(CertsDir, [
+        event(<<"message_start">>, message_start()),
+        <<"event: content_block_start\ndata: {not json\n\n">>
+    ]);
+start_server(closed_before_start, CertsDir) ->
+    anthropic_stream_server:start(CertsDir, [close]);
+start_server(connection_interrupted, CertsDir) ->
+    %% The pauses let the client read `message_start` before the close.
+    anthropic_stream_server:start(CertsDir, [
+        headers, {delay, 100}, event(<<"message_start">>, message_start()), {delay, 300}, close
+    ]);
+start_server(untrusted_ca, CertsDir) ->
+    anthropic_stream_server:start(CertsDir, "untrusted-cert.pem", message_events());
+start_server(hostname_mismatch, CertsDir) ->
+    anthropic_stream_server:start(CertsDir, "mismatch-cert.pem", message_events());
+start_server(cancel_then_new_stream, CertsDir) ->
+    [Start | Rest] = message_events(),
+    anthropic_stream_server:start(CertsDir, [Start, {delay, 100} | Rest]);
 start_server(_, CertsDir) ->
     anthropic_stream_server:start(CertsDir, message_events()).
+
+%% A text answer sent in parts that cut an SSE line, the blank line that ends
+%% an event and a UTF-8 character, with a pause between them.
+split_events() ->
+    Delta = event(<<"content_block_delta">>, text_delta(0, <<"Café costs €5"/utf8>>)),
+    {Pos, _} = binary:match(Delta, <<"€"/utf8>>),
+    %% `Pos + 1` is inside the three bytes of `€`, `byte_size - 1` between the two `\n`.
+    Cuts = [10, Pos + 1, byte_size(Delta) - 1],
+    Parts = [binary:part(Delta, From, To - From) || {From, To} <- lists:zip([0 | Cuts], Cuts ++ [byte_size(Delta)])],
+    [
+        event(<<"message_start">>, message_start()),
+        event(<<"content_block_start">>, #{
+            <<"type">> => <<"content_block_start">>,
+            <<"index">> => 0,
+            <<"content_block">> => #{<<"type">> => <<"text">>, <<"text">> => <<>>}
+        })
+    ] ++ [Step || Part <- Parts, Step <- [{delay, 50}, Part]] ++ [
+        event(<<"content_block_stop">>, #{<<"type">> => <<"content_block_stop">>, <<"index">> => 0}),
+        event(<<"message_stop">>, #{<<"type">> => <<"message_stop">>})
+    ].
 
 %% The events of one answer: a text block, a tool call and the final usage,
 %% with a `ping` in between, which the SDK drops.

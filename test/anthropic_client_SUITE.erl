@@ -123,7 +123,7 @@ api_key_not_string(_) ->
             <<"sk-ant-binary">>,
             "sk-ant key",
             "sk-ant\r\nx-injected: 1",
-            "sk-ant-ключ"
+            "sk-ant-ké"
         ]
     ].
 
