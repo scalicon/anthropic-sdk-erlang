@@ -122,8 +122,8 @@ After `eos` or an error the stream is over and the request is closed; do not
 call `next/1` on it again.
 """.
 -spec next(Stream :: stream()) -> {ok, event(), stream()} | eos | {error, term()}.
-next(#{pending := [{error, _} = Error | _], request_id := RequestId}) ->
-    cancel(RequestId, Error);
+next(#{pending := [{error, _} = Error | _]} = Stream) ->
+    cancel(Stream, Error);
 next(#{pending := [Event | Rest]} = Stream) ->
     {ok, Event, Stream#{pending := Rest}};
 next(#{request_id := RequestId, handler := Handler, timeout := Timeout, sse := Sse} = Stream) ->
@@ -137,7 +137,7 @@ next(#{request_id := RequestId, handler := Handler, timeout := Timeout, sse := S
         {http, {RequestId, {error, Reason}}} ->
             {error, Reason}
     after Timeout ->
-        cancel(RequestId, {error, timeout})
+        cancel(Stream, {error, timeout})
     end.
 
 -doc """
@@ -148,8 +148,8 @@ what `httpc` already sent for it is dropped from the mailbox. Closing a stream
 that has already ended does no harm.
 """.
 -spec close(Stream :: stream()) -> ok.
-close(#{request_id := RequestId}) ->
-    cancel(RequestId, ok).
+close(Stream) ->
+    cancel(Stream, ok).
 
 %% ===================
 %% Internal functions
@@ -183,8 +183,11 @@ await_start(RequestId, Timeout) ->
                     start(RequestId, Handler, Timeout);
                 ContentType ->
                     case media_type(ContentType) of
-                        "text/event-stream" -> start(RequestId, Handler, Timeout);
-                        _ -> cancel(RequestId, {error, {invalid_content_type, ContentType}})
+                        "text/event-stream" ->
+                            start(RequestId, Handler, Timeout);
+                        _ ->
+                            {ok, Stream} = start(RequestId, Handler, Timeout),
+                            cancel(Stream, {error, {invalid_content_type, ContentType}})
                     end
             end;
         {http, {RequestId, {error, Reason}}} ->
@@ -196,7 +199,9 @@ await_start(RequestId, Timeout) ->
                 {error, _} = Error -> Error
             end
     after Timeout ->
-        cancel(RequestId, {error, timeout})
+        ok = anthropic_http_client:cancel_request(RequestId),
+        flush(RequestId),
+        {error, timeout}
     end.
 
 -doc "Builds the stream of a request whose answer has started.".
@@ -221,15 +226,25 @@ media_type(ContentType) ->
     string:lowercase(string:trim(MediaType)).
 
 -doc """
-Cancels the request and drops the messages `httpc` already sent for it.
+Cancels the request and drops the messages `httpc` sent for it.
 
-Cancelling does not take back what is in the mailbox. As `httpc` sends a chunk
-only when asked for one, at most one message is there, and it is flushed
-before returning `Result` to the caller.
+`httpc:cancel_request/1` is asynchronous and does not take back what is in
+the mailbox, so the messages of the request are flushed only once no more can
+come: the `httpc` process that holds the body sends them all, and either it
+stops on the cancellation, or it has sent `stream_end` or an error already.
+`timeout` of the stream bounds the wait.
 """.
--spec cancel(RequestId :: reference(), Result :: ok | {error, error()}) -> ok | {error, error()}.
-cancel(RequestId, Result) ->
+-spec cancel(Stream :: stream(), Result :: ok | {error, error()}) -> ok | {error, error()}.
+cancel(#{request_id := RequestId, handler := Handler, timeout := Timeout}, Result) ->
     ok = anthropic_http_client:cancel_request(RequestId),
+    Monitor = monitor(process, Handler),
+    receive
+        {'DOWN', Monitor, process, _, _} -> ok;
+        {http, {RequestId, stream_end, _}} -> true = demonitor(Monitor, [flush]);
+        {http, {RequestId, {error, _}}} -> true = demonitor(Monitor, [flush])
+    after Timeout ->
+        true = demonitor(Monitor, [flush])
+    end,
     flush(RequestId),
     Result.
 

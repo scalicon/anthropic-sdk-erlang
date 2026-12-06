@@ -487,9 +487,12 @@ run_text() ->
   cut off while parts keep arriving. See [Timeouts](#timeouts).
 - **Read to the end, or close.** Read a stream until `next/1` returns `eos`
   or an error. If you stop before that, call `close/1`: the request is
-  cancelled and the rest of the answer is not read. The messages `httpc` has
-  already sent for it are dropped from your mailbox, but `httpc` cancels
-  asynchronously, so a message sent just after `close/1` may still arrive. See [Stopping early](#stopping-early).
+  cancelled, the rest of the answer is never received, and nothing of it is
+  left in your mailbox. See [Stopping early](#stopping-early). The one
+  exception is an answer that did not start within `recv_timeout`: `httpc`
+  may still deliver a message of that request later. It is harmless, as
+  `next/1` reads only the messages of its own stream, but a `receive` of
+  yours that matches any message should expect it.
 - **Read once.** A stream is a value, not an object that changes as it is
   read. Each `next/1` gives the stream to continue with, and a stream that
   `text_stream/3`, `get_final_message/1` or `get_final_text/1` has read to the

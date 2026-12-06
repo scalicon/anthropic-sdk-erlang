@@ -6,13 +6,22 @@
 -module(anthropic_https_server).
 -behaviour(httpd).
 
--export([start/2, stop/1, requests/1]).
+-export([start/2, start/3, stop/1, requests/1, record_request/1]).
 -export([do/1, store/2]).
 
 -include_lib("inets/include/httpd.hrl").
 
 start(DataDir, Response) ->
+    start(DataDir, ?MODULE, [{response, Response}]).
+
+%% Starts an httpd on 127.0.0.1 over TLS with `cert.pem` of DataDir, or the
+%% `certfile` of Props, whose only module is Module. The other Props go to
+%% httpd as they are, for Module to read with httpd_util:lookup/2, along with
+%% the `requests` table that record_request/1 fills; Module must accept both
+%% in its store/2.
+start(DataDir, Module, Props) ->
     Root = filename:absname(DataDir),
+    CertFile = proplists:get_value(certfile, Props, "cert.pem"),
     %% Owned by the calling test process, so it goes away with it.
     Requests = ets:new(requests, [ordered_set, public]),
     {ok, Pid} = inets:start(httpd, [
@@ -22,13 +31,13 @@ start(DataDir, Response) ->
         {bind_address, {127, 0, 0, 1}},
         {port, 0},
         {keep_alive, false},
-        {modules, [?MODULE]},
+        {modules, [Module]},
         {socket_type, {ssl, [
-            {certfile, filename:join(Root, "cert.pem")},
+            {certfile, filename:join(Root, CertFile)},
             {keyfile, filename:join(Root, "key.pem")}
         ]}},
-        {response, Response},
         {requests, Requests}
+        | proplists:delete(certfile, Props)
     ]),
     [{port, Port}] = httpd:info(Pid, [port]),
     {ok, Pid, Port}.
