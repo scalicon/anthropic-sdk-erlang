@@ -246,6 +246,8 @@ batch_a_in_progress() ->
         <<"results_url">> => null
     }.
 
+%% The API gives an absolute `results_url` on its own host; the path alone
+%% keeps the download on the local server.
 batch_a_ended() ->
     #{
         <<"id">> => <<"msgbatch_01Q7rXk2WmNa9TfBv3LcYpHd">>,
@@ -259,7 +261,7 @@ batch_a_ended() ->
         <<"archived_at">> => null,
         <<"cancel_initiated_at">> => null,
         <<"results_url">> =>
-            <<"https://api.anthropic.com/v1/messages/batches/msgbatch_01Q7rXk2WmNa9TfBv3LcYpHd/results">>
+            <<"/v1/messages/batches/msgbatch_01Q7rXk2WmNa9TfBv3LcYpHd/results">>
     }.
 
 %% Batch B as `cancel/2` and `list/2` returned it.
@@ -291,7 +293,7 @@ batch_b_ended() ->
         <<"archived_at">> => null,
         <<"cancel_initiated_at">> => <<"2026-11-15T11:19:01.717573+00:00">>,
         <<"results_url">> =>
-            <<"https://api.anthropic.com/v1/messages/batches/msgbatch_01Z8sMw4KhRe6JdUq2VnTgCx/results">>
+            <<"/v1/messages/batches/msgbatch_01Z8sMw4KhRe6JdUq2VnTgCx/results">>
     }.
 
 %% Lines of the results file of batch A.

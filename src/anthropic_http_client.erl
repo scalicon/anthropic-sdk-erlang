@@ -117,7 +117,8 @@ Builds the `httpc` request from the client settings, the URL and the request bod
 Returns `{Request, HttpOpts}`:
 
   * `Request` is `{Url, Headers, ContentType, Body}`, or `{Url, Headers}` when
-    `Body` is `none`. `Url` is `base_url ++ Endpoint`. `Headers` holds
+    `Body` is `none`. `Url` is `base_url ++ Endpoint`, or `Endpoint` itself when
+    it is an absolute URL. `Headers` holds
     `ExtraHeaders`, `anthropic-version`, `x-api-key`, and
     `anthropic-user-profile-id` and `anthropic-workspace-id` when they are not
     empty. `ContentType` is `"application/json"`.
@@ -143,9 +144,13 @@ build_request(#{
     Headers = ExtraHeaders ++
         [{"anthropic-version", Version}, {"x-api-key", ApiKey} | optional_headers(Client)],
     HttpOpts = [{timeout, Timeout}, {connect_timeout, ConnTimeout} | ssl_opts(Client)],
+    Url = case uri_string:parse(Endpoint) of
+        #{scheme := _} -> Endpoint;
+        _ -> BaseUrl ++ Endpoint
+    end,
     case Body of
-        none -> {{BaseUrl ++ Endpoint, Headers}, HttpOpts};
-        _ -> {{BaseUrl ++ Endpoint, Headers, "application/json", json:encode(Body)}, HttpOpts}
+        none -> {{Url, Headers}, HttpOpts};
+        _ -> {{Url, Headers, "application/json", json:encode(Body)}, HttpOpts}
     end.
 
 -doc """

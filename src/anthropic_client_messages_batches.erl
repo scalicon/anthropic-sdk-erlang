@@ -53,7 +53,9 @@ Returns `{ok, Batch}` with `processing_status` `<<"in_progress">>`, or
     Params :: create_params()
 ) -> {ok, #{binary() => json:decode_value()}} | {error, term()}.
 create(Client, #{requests := [_ | _]} = Params) ->
-    request(post, Client, "/v1/messages/batches", Params);
+    {Request, Opts} = anthropic_http_client:build_request(
+        Client, "/v1/messages/batches", Params, [{"accept", "application/json"}]),
+    anthropic_http_client:request(post, Request, Opts);
 create(_, _) ->
     {error, <<"Missed required field for message batches API. Please provide non-empty requests.">>}.
 
@@ -131,7 +133,7 @@ cancel(_, MessageBatchId) ->
 Returns the results of an ended batch.
 
 As in the Python SDK, the batch is retrieved first and its `results_url` is
-downloaded (its path, from `base_url` of the client). The `.jsonl` file is decoded into a list with one map per request:
+downloaded as is. The `.jsonl` file is decoded into a list with one map per request:
 `#{<<"custom_id">> => Id, <<"result">> => Result}`, where `Result` has
 `<<"type">>` `<<"succeeded">>` (with `<<"message">>`), `<<"errored">>` (with
 `<<"error">>`), `<<"canceled">>` or `<<"expired">>`. Results are not in the
@@ -149,7 +151,8 @@ results(Client, MessageBatchId) when is_binary(MessageBatchId), MessageBatchId =
     maybe
         {ok, Batch} ?= retrieve(Client, MessageBatchId),
         {ok, ResultsUrl} ?= results_url(Batch),
-        {Request, Opts} = anthropic_http_client:build_request(Client, ResultsUrl, none, []),
+        {Request, Opts} = anthropic_http_client:build_request(
+            Client#{anthropic_user_profile_id => ""}, ResultsUrl, none, [{"accept", "application/binary"}]),
         {ok, Body} ?= anthropic_http_client:request_raw(get, Request, Opts),
         decode_jsonl(Body)
     end;
@@ -160,7 +163,12 @@ results(_, MessageBatchId) ->
 %% Internal functions
 %% ===================
 
--doc "Sends a request built from the client settings; `Body` is `none` for `get` and `delete`.".
+-doc """
+Sends a request built from the client settings; `Body` is `none` for `get` and `delete`.
+
+As in the Python SDK, `anthropic-user-profile-id` is a header of `create/2`
+only, so it is left out here.
+""".
 -spec request(
     Method :: get | post | delete,
     Client :: anthropic_client:client(),
@@ -168,7 +176,8 @@ results(_, MessageBatchId) ->
     Body :: map() | none
 ) -> {ok, map()} | {error, term()}.
 request(Method, Client, Endpoint, Body) ->
-    {Request, Opts} = anthropic_http_client:build_request(Client, Endpoint, Body, []),
+    {Request, Opts} = anthropic_http_client:build_request(
+        Client#{anthropic_user_profile_id => ""}, Endpoint, Body, [{"accept", "application/json"}]),
     anthropic_http_client:request(Method, Request, Opts).
 
 -doc "The path of a batch, with the id escaped as one path segment.".
@@ -176,16 +185,14 @@ request(Method, Client, Endpoint, Body) ->
 path(MessageBatchId) ->
     "/v1/messages/batches/" ++ binary_to_list(uri_string:quote(MessageBatchId)).
 
--doc """
-The path of `results_url` of a batch, sent to `base_url` of the client, or
-`{error, Reason}` while `results_url` is `null`.
-""".
+-doc "`results_url` of a batch, or `{error, Reason}` while it is `null`.".
 -spec results_url(Batch :: #{binary() => json:decode_value()}) -> {ok, string()} | {error, binary()}.
 results_url(#{<<"results_url">> := Url}) when is_binary(Url) ->
-    #{path := Path} = uri_string:parse(Url),
-    {ok, binary_to_list(Path)};
-results_url(#{<<"processing_status">> := Status}) ->
-    {error, <<"No results_url for the given batch; has it finished processing? ", Status/binary>>}.
+    {ok, binary_to_list(Url)};
+results_url(#{<<"processing_status">> := Status}) when is_binary(Status) ->
+    {error, <<"No results_url for the given batch; has it finished processing? ", Status/binary>>};
+results_url(_) ->
+    {error, <<"No results_url for the given batch; has it finished processing?">>}.
 
 -doc "Decodes JSON Lines: one JSON value per non-empty line.".
 -spec decode_jsonl(Body :: binary()) ->
