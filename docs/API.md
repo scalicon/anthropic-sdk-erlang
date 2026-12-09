@@ -36,8 +36,8 @@ not listed below are kept in the result unchanged.
 | `connect_timeout` | `non_neg_integer()`, milliseconds | `5000` | Time allowed to establish a connection. `infinity` is not accepted. |
 | `recv_timeout` | `non_neg_integer()`, milliseconds | `60000` | Time allowed to receive a response. `infinity` is not accepted. |
 | `max_retries` | `non_neg_integer()`             | `2` | Attempts after the first request for transient errors; `0` sends the request once. See [Retries](#retries). |
-| `anthropic_user_profile_id` | `string()`                      | `""` | User profile ID to attribute the requests to. Use it when acting on behalf of a party other than your organization. `anthropic_client_messages:create/2` sends it as the `anthropic-user-profile-id` header. An empty string sends no header. |
-| `anthropic_workspace_id` | `string()`                      | `""` | Workspace ID to select the Workspace for the requests, for example `"wrkspc_..."`. `anthropic_client_messages:create/2` sends it as the `anthropic-workspace-id` header. An empty string sends no header. |
+| `anthropic_user_profile_id` | `string()`                      | `""` | User profile ID to attribute the requests to. Use it when acting on behalf of a party other than your organization. `anthropic_client_messages:create/2` and `anthropic_client_messages_batches:create/2` send it as the `anthropic-user-profile-id` header. An empty string sends no header. |
+| `anthropic_workspace_id` | `string()`                      | `""` | Workspace ID to select the Workspace for the requests, for example `"wrkspc_..."`. Every request sends it as the `anthropic-workspace-id` header. An empty string sends no header. |
 | `cacertfile` | `file:filename()` | `undefined` | Path to a PEM file with the CA certificates the API server is verified against. See [Server certificate verification](#server-certificate-verification). |
 
 `anthropic_client:new/1` checks the shape of `api_key`, `connect_timeout`,
@@ -1165,3 +1165,325 @@ far stays available from
 [`current_message_snapshot/1`](#anthropic_message_streamcurrent_message_snapshot1).
 The Python SDK equivalent is `stream.close()`. Always returns `ok`. See
 [Stopping early](#stopping-early) for an example.
+
+## Message batches
+
+The `anthropic_client_messages_batches` module sends many Messages requests at
+once for asynchronous processing, at half the token cost. It is the equivalent
+of `client.messages.batches` in the
+[Python SDK](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#message-batches).
+See the
+[batch processing guide](https://platform.claude.com/docs/en/build-with-claude/batch-processing).
+
+The flow is create, poll, collect:
+
+1. `create/2` sends the requests. Processing begins immediately.
+2. `retrieve/2` returns the batch. Poll it until `processing_status` is `<<"ended">>`.
+3. `results/2` returns one result per request.
+
+```erlang
+{ok, Client} = anthropic_client:new(#{}),
+{ok, #{<<"id">> := BatchId}} = anthropic_client_messages_batches:create(Client, #{
+    requests => [
+        #{custom_id => <<"my-first-request">>,
+          params => #{model => <<"claude-haiku-4-5-20251001">>,
+                      max_tokens => 1024,
+                      messages => [#{role => <<"user">>, content => <<"Hello, world">>}]}},
+        #{custom_id => <<"my-second-request">>,
+          params => #{model => <<"claude-haiku-4-5-20251001">>,
+                      max_tokens => 1024,
+                      messages => [#{role => <<"user">>, content => <<"Hi again, friend">>}]}}
+    ]
+}),
+%% ... later, once processing_status is <<"ended">>:
+{ok, Results} = anthropic_client_messages_batches:results(Client, BatchId),
+[io:format("~s: ~p~n", [Id, Message])
+ || #{<<"custom_id">> := Id,
+      <<"result">> := #{<<"type">> := <<"succeeded">>, <<"message">> := Message}} <- Results].
+```
+
+### Limits
+
+| Limit | Value |
+|-------|-------|
+| Requests per batch | 100,000, or 256 MB, whichever is reached first. |
+| Processing time | A batch ends when every request is done, or after 24 hours. Requests not done by then are `expired`. |
+| Results | Available for 29 days after the batch was created. |
+| `max_tokens` | At least `1` in every request. |
+
+### Requests
+
+Every function sends the headers, timeouts and `ssl` option described in
+[Request](#request) of `anthropic_client_messages:create/2`:
+
+| Function | Method and URL |
+|----------|----------------|
+| `create/2` | `POST` `base_url` + `/v1/messages/batches` |
+| `retrieve/2` | `GET` `base_url` + `/v1/messages/batches/{message_batch_id}` |
+| `list/1`, `list/2` | `GET` `base_url` + `/v1/messages/batches`, with the query of [`list/2`](#anthropic_client_messages_batcheslist2) |
+| `cancel/2` | `POST` `base_url` + `/v1/messages/batches/{message_batch_id}/cancel`, body `{}` |
+| `delete/2` | `DELETE` `base_url` + `/v1/messages/batches/{message_batch_id}` |
+| `results/2` | `GET` `base_url` + `/v1/messages/batches/{message_batch_id}`, then `GET` `base_url` + the path of `results_url` |
+
+`message_batch_id` is escaped as one path segment.
+
+### Common return values
+
+| Result | When |
+|--------|------|
+| `{error, {http_error, Error}}` | The API answered with a status that is not 2xx. See [HTTP errors](#http-errors). |
+| `{error, Reason}` | The request did not get an answer, for example a refused connection or a timeout. `Reason` is the error from `httpc`. |
+| `{error, <<"Expected a non-empty binary value for message_batch_id but received ...">>}` | `MessageBatchId` is not a non-empty binary. No request is sent. |
+
+The functions return these results and do not raise for them.
+
+### Batch object
+
+`create/2`, `retrieve/2` and `cancel/2` return a batch, and `list/2` returns a
+list of them. A batch is a map with binary keys:
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `id` | `binary()` | Batch ID, for example `<<"msgbatch_01Q7rXk2WmNa9TfBv3LcYpHd">>`. |
+| `type` | `binary()` | Always `<<"message_batch">>`. |
+| `processing_status` | `binary()` | `<<"in_progress">>`, `<<"canceling">>` or `<<"ended">>`. |
+| `request_counts` | `map()` | Number of requests in each state: `processing`, `succeeded`, `errored`, `canceled`, `expired`. Requests stay in `processing` until the whole batch ends. The sum is the number of requests in the batch. |
+| `created_at` | `binary()` | RFC 3339 time the batch was created. |
+| `expires_at` | `binary()` | RFC 3339 time processing stops, 24 hours after creation. |
+| `ended_at` | `binary()` \| `null` | RFC 3339 time processing ended. |
+| `cancel_initiated_at` | `binary()` \| `null` | RFC 3339 time `cancel/2` was called. |
+| `archived_at` | `binary()` \| `null` | RFC 3339 time the results became unavailable. |
+| `results_url` | `binary()` \| `null` | URL of the `.jsonl` results file. Set only once processing has ended. |
+
+Example of a batch that has ended:
+
+```erlang
+#{<<"id">> => <<"msgbatch_01Q7rXk2WmNa9TfBv3LcYpHd">>,
+  <<"type">> => <<"message_batch">>,
+  <<"processing_status">> => <<"ended">>,
+  <<"request_counts">> => #{<<"processing">> => 0, <<"succeeded">> => 1,
+                            <<"errored">> => 1, <<"canceled">> => 0,
+                            <<"expired">> => 0},
+  <<"created_at">> => <<"2026-11-15T11:19:00.212387+00:00">>,
+  <<"expires_at">> => <<"2026-11-16T11:19:00.212387+00:00">>,
+  <<"ended_at">> => <<"2026-11-15T11:20:56.807110+00:00">>,
+  <<"cancel_initiated_at">> => null,
+  <<"archived_at">> => null,
+  <<"results_url">> => <<"https://api.anthropic.com/v1/messages/batches/msgbatch_01Q7rXk2WmNa9TfBv3LcYpHd/results">>}
+```
+
+## `anthropic_client_messages_batches:create/2`
+
+```erlang
+-spec create(Client :: anthropic_client:client(), Params :: create_params()) ->
+    {ok, #{binary() => json:decode_value()}} | {error, term()}.
+```
+
+Creates a batch. It sends `POST /v1/messages/batches` with `Params` as the JSON
+body and returns the new batch, with `processing_status` `<<"in_progress">>`.
+
+The Python SDK equivalent is `client.messages.batches.create`.
+
+### Params
+
+| Key | Type | Required | Description |
+|-----|------|----------|-------------|
+| `requests` | `[batch_request()]`, non-empty | yes | The requests of the batch. |
+
+Each `batch_request()` is a map:
+
+| Key | Type | Required | Description |
+|-----|------|----------|-------------|
+| `custom_id` | `binary()` | yes | 1 to 64 letters, digits, `-` or `_`, unique within the batch. It identifies the request in the results. |
+| `params` | `message_params()` | yes | The same params as [`anthropic_client_messages:create/2`](#params). |
+
+`params` are checked by the API only while the batch is processed: a request
+the Messages API would refuse is accepted here and ends as `errored` in the
+results.
+
+### Return values
+
+| Result | When |
+|--------|------|
+| `{ok, Batch}` | The batch was created. See [Batch object](#batch-object). |
+| `{error, <<"Missed required field for message batches API. Please provide non-empty requests.">>}` | `Params` has no `requests` key, or it is `[]`. No request is sent. |
+
+See also [Common return values](#common-return-values).
+
+## `anthropic_client_messages_batches:retrieve/2`
+
+```erlang
+-spec retrieve(Client :: anthropic_client:client(), MessageBatchId :: binary()) ->
+    {ok, #{binary() => json:decode_value()}} | {error, term()}.
+```
+
+Returns the batch. The request is idempotent, so it is the one to poll for
+completion. The Python SDK equivalent is `client.messages.batches.retrieve`.
+
+```erlang
+wait(Client, BatchId) ->
+    case anthropic_client_messages_batches:retrieve(Client, BatchId) of
+        {ok, #{<<"processing_status">> := <<"ended">>} = Batch} ->
+            {ok, Batch};
+        {ok, _} ->
+            timer:sleep(60000),
+            wait(Client, BatchId);
+        Error ->
+            Error
+    end.
+```
+
+`{ok, Batch}` is a [Batch object](#batch-object). See also
+[Common return values](#common-return-values).
+
+## `anthropic_client_messages_batches:list/2`
+
+```erlang
+-spec list(Client :: anthropic_client:client()) ->
+    {ok, #{binary() => json:decode_value()}} | {error, term()}.
+-spec list(Client :: anthropic_client:client(), Params :: list_params()) ->
+    {ok, #{binary() => json:decode_value()}} | {error, term()}.
+```
+
+Returns one page of batches, the most recently created first. `list/1` is
+`list(Client, #{})`. The Python SDK equivalent is `client.messages.batches.list`;
+it returns one page and does not fetch the next ones by itself.
+
+### Params
+
+All keys are optional and are sent as the query of the URL.
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `limit` | `1..1000` | Number of batches per page. The API default is `20`. |
+| `after_id` | `binary()` | Returns the page right after this batch. |
+| `before_id` | `binary()` | Returns the page right before this batch. |
+
+### Response
+
+`Page` is a map with binary keys:
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `data` | `[Batch]` | The batches, see [Batch object](#batch-object). |
+| `has_more` | `boolean()` | `true` when there are more batches after this page. |
+| `first_id` | `binary()` \| `null` | ID of the first batch, the `before_id` of the previous page. |
+| `last_id` | `binary()` \| `null` | ID of the last batch, the `after_id` of the next page. |
+
+Read every page:
+
+```erlang
+all(Client, Params, Acc) ->
+    case anthropic_client_messages_batches:list(Client, Params) of
+        {ok, #{<<"data">> := Data, <<"has_more">> := true, <<"last_id">> := LastId}} ->
+            all(Client, Params#{after_id => LastId}, Acc ++ Data);
+        {ok, #{<<"data">> := Data}} ->
+            {ok, Acc ++ Data};
+        Error ->
+            Error
+    end.
+```
+
+See also [Common return values](#common-return-values).
+
+## `anthropic_client_messages_batches:cancel/2`
+
+```erlang
+-spec cancel(Client :: anthropic_client:client(), MessageBatchId :: binary()) ->
+    {ok, #{binary() => json:decode_value()}} | {error, term()}.
+```
+
+Cancels a batch that has not ended. The Python SDK equivalent is
+`client.messages.batches.cancel`.
+
+The batch moves to `processing_status` `<<"canceling">>` and `cancel_initiated_at`
+is set. Requests already in progress may still complete, so the results can
+mix `canceled` and `succeeded` requests. The batch then ends like any other.
+
+`{ok, Batch}` is a [Batch object](#batch-object). See also
+[Common return values](#common-return-values).
+
+## `anthropic_client_messages_batches:delete/2`
+
+```erlang
+-spec delete(Client :: anthropic_client:client(), MessageBatchId :: binary()) ->
+    {ok, #{binary() => json:decode_value()}} | {error, term()}.
+```
+
+Deletes a batch and its results. Only a batch that has ended can be deleted;
+cancel an in-progress batch first. The Python SDK equivalent is
+`client.messages.batches.delete`.
+
+```erlang
+{ok, #{<<"id">> => <<"msgbatch_01Q7rXk2WmNa9TfBv3LcYpHd">>,
+       <<"type">> => <<"message_batch_deleted">>}} =
+    anthropic_client_messages_batches:delete(Client, <<"msgbatch_01Q7rXk2WmNa9TfBv3LcYpHd">>).
+```
+
+A batch that was deleted gives a 404 `not_found_error` afterwards. See also
+[Common return values](#common-return-values).
+
+## `anthropic_client_messages_batches:results/2`
+
+```erlang
+-spec results(Client :: anthropic_client:client(), MessageBatchId :: binary()) ->
+    {ok, [#{binary() => json:decode_value()}]} | {error, term()}.
+```
+
+Returns the results of a batch that has ended. The Python SDK equivalent is
+`client.messages.batches.results`.
+
+As in the Python SDK, the batch is retrieved first, and the `.jsonl` file at
+its `results_url` is downloaded. The path of `results_url` is requested from
+`base_url` of the client. Each line of the file is decoded into one map. The
+whole file is read into memory.
+
+Results are not in the order of the requests; match them by `custom_id`.
+
+### Response
+
+Each result is a map with binary keys:
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `custom_id` | `binary()` | The `custom_id` of the request. |
+| `result` | `map()` | The outcome, by its `type`, see below. |
+
+| `type` of `result` | Other keys | Description |
+|--------------------|------------|-------------|
+| `<<"succeeded">>` | `message` | The request succeeded. `message` is the same map as the [Response](#response) of `anthropic_client_messages:create/2`. |
+| `<<"errored">>` | `error` | The request failed and is not billed. `error` is the error body, as `body` in [HTTP errors](#http-errors). An `invalid_request_error` needs a fixed request; other types can be retried. |
+| `<<"canceled">>` | | The batch was canceled before the request ran. Not billed. |
+| `<<"expired">>` | | The batch reached its 24-hour limit before the request ran. Not billed. |
+
+Example of the results of a batch with one valid request and one without
+`max_tokens`:
+
+```erlang
+{ok, [#{<<"custom_id">> => <<"my-first-request">>,
+        <<"result">> => #{<<"type">> => <<"succeeded">>,
+                          <<"message">> => #{<<"id">> => <<"msg_011CaB7xQ9mKp2LrT5vWnYhE">>,
+                                             <<"type">> => <<"message">>,
+                                             <<"role">> => <<"assistant">>,
+                                             <<"content">> => [#{<<"type">> => <<"text">>,
+                                                                 <<"text">> => <<"Hello! How can I help you today?">>}],
+                                             <<"stop_reason">> => <<"end_turn">>,
+                                             ...}}},
+      #{<<"custom_id">> => <<"my-second-request">>,
+        <<"result">> => #{<<"type">> => <<"errored">>,
+                          <<"error">> => #{<<"type">> => <<"error">>,
+                                           <<"error">> => #{<<"type">> => <<"invalid_request_error">>,
+                                                            <<"message">> => <<"max_tokens: Field required">>,
+                                                            <<"details">> => null},
+                                           <<"request_id">> => null}}}]}
+```
+
+### Return values
+
+| Result | When |
+|--------|------|
+| `{ok, Results}` | The batch has ended. `Results` is the list described in [Response](#response-2). |
+| `{error, <<"No results_url for the given batch; has it finished processing? in_progress">>}` | The batch has not ended, its `results_url` is `null`. The status is at the end of the message. The file is not requested. |
+| `{error, {invalid_jsonl, Reason}}` | A line of the file is not JSON. |
+
+See also [Common return values](#common-return-values).
