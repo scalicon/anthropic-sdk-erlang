@@ -342,3 +342,4 @@ batch_a_results() ->
 batch_b_results() ->
     [#{<<"custom_id">> => <<"req-2">>, <<"result">> => #{<<"type">> => <<"canceled">>}},
      #{<<"custom_id">> => <<"req-1">>, <<"result">> => #{<<"type">> => <<"canceled">>}}].
+
