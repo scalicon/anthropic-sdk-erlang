@@ -1,5 +1,7 @@
 # API reference
 
+See the [Python to Erlang API mapping](PYTHON-ERLANG-API-MAPPING.md) for the corresponding pinned Python definitions.
+
 ## `anthropic_client:new/1`
 
 ```erlang
@@ -327,10 +329,10 @@ Streams are retried only while they are being opened. Once `{ok, Stream}` has
 been returned, an error of the stream is handed to the caller and the request
 is never sent again.
 
-`httpc` resends a `503` whose `Retry-After` has one or two digits (up to 99
-seconds) on its own, as many times as the server answers it, until
-`recv_timeout` runs out. This cannot be turned off, so `max_retries => 0` does
-not apply to that answer.
+The underlying `httpc` can replay HTTP 503 responses with a positive
+`Retry-After` before the SDK sees the response. Accepted durations and replay
+behavior depend on the inets version. In particular, `max_retries => 0`
+disables SDK retries while leaving the transport behavior in effect.
 
 ### HTTP errors
 

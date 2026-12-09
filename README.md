@@ -1,5 +1,7 @@
 # anthropic-sdk-erlang
 
+See the [Python to Erlang API mapping](docs/PYTHON-ERLANG-API-MAPPING.md) for the corresponding pinned Python definitions.
+
 A pure Erlang/OTP SDK for the Anthropic API, featuring streaming, tool use, and zero external runtime dependencies.
 
 Requires Erlang/OTP 27 or later.

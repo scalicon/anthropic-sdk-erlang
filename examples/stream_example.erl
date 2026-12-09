@@ -1,7 +1,5 @@
 %% Copyright (c) 2026 Scalicon Inc.
 %% SPDX-License-Identifier: MIT
-%%
-%% Licensed under the MIT License. See LICENSE in the project root.
 
 -module(stream_example).
 
@@ -52,7 +50,10 @@ run_text() ->
         max_tokens => 1024,
         messages => [#{role => <<"user">>, content => <<"Write a haiku about Erlang.">>}]
     }),
-    Print = fun(Text, ok) -> io:format("~ts", [Text]), ok end,
+    Print = fun(Text, ok) ->
+        io:format("~ts", [Text]),
+        ok
+    end,
     {ok, ok} = anthropic_message_stream:text_stream(Print, ok, Stream),
     io:format("~n").
 
@@ -93,8 +94,12 @@ print_and_keep(Stream) ->
 print(Stream) ->
     case anthropic_stream:next(Stream) of
         %% A piece of the text of the answer.
-        {ok, #{<<"type">> := <<"content_block_delta">>,
-               <<"delta">> := #{<<"type">> := <<"text_delta">>, <<"text">> := Text}}, Next} ->
+        {ok,
+            #{
+                <<"type">> := <<"content_block_delta">>,
+                <<"delta">> := #{<<"type">> := <<"text_delta">>, <<"text">> := Text}
+            },
+            Next} ->
             io:format("~ts", [Text]),
             print(Next);
         %% Any other event: the start of the message, the end of a block, ...

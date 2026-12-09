@@ -1,3 +1,6 @@
+%% Copyright (c) 2026 Scalicon Inc.
+%% SPDX-License-Identifier: MIT
+
 {application, anthropic, [
     {description, "Erlang/OTP SDK for the Anthropic API"},
     {vsn, git},
@@ -12,4 +15,4 @@
     {modules, []},
     {licenses, ["MIT"]},
     {links, []}
- ]}.
+]}.

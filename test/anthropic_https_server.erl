@@ -1,7 +1,5 @@
 %% Copyright (c) 2026 Scalicon Inc.
 %% SPDX-License-Identifier: MIT
-%%
-%% Licensed under the MIT License. See LICENSE in the project root.
 
 -module(anthropic_https_server).
 -behaviour(httpd).
@@ -32,10 +30,11 @@ start(DataDir, Module, Props) ->
         {port, 0},
         {keep_alive, false},
         {modules, [Module]},
-        {socket_type, {ssl, [
-            {certfile, filename:join(Root, CertFile)},
-            {keyfile, filename:join(Root, "key.pem")}
-        ]}},
+        {socket_type,
+            {ssl, [
+                {certfile, filename:join(Root, CertFile)},
+                {keyfile, filename:join(Root, "key.pem")}
+            ]}},
         {requests, Requests}
         | proplists:delete(certfile, Props)
     ]),
@@ -67,6 +66,10 @@ store({response, [_ | _] = Responses}, _) ->
 store({requests, Table}, _) ->
     {ok, {requests, Table}}.
 
+%% The published httpd callback also supports a legacy property-list input.
+%% That form supplies no request socket or config database for this fixture.
+do(Props) when is_list(Props) ->
+    {proceed, proplists:get_value(data, Props, [])};
 do(#mod{config_db = ConfigDB, data = Data} = Mod) ->
     case {proplists:get_value(status, Data), proplists:get_value(response, Data)} of
         {undefined, undefined} ->
@@ -74,15 +77,22 @@ do(#mod{config_db = ConfigDB, data = Data} = Mod) ->
             Responses = httpd_util:lookup(ConfigDB, response),
             {Code, Head, Body} = lists:nth(min(Seen, length(Responses)), Responses),
             Length = integer_to_list(iolist_size(Body)),
-            {proceed, [{response, {response, [{code, Code}, {content_length, Length} | Head], Body}} | Data]};
+            {proceed, [
+                {response, {response, [{code, Code}, {content_length, Length} | Head], Body}} | Data
+            ]};
         _ ->
             {proceed, Data}
     end.
 
 %% Keeps the request in the `requests` table and returns how many there are. The `config_db` of httpd is
 %% protected, so a handler cannot write to it.
-record_request(#mod{config_db = ConfigDB, method = Method, request_uri = Uri,
-                    parsed_header = Headers, entity_body = Body}) ->
+record_request(#mod{
+    config_db = ConfigDB,
+    method = Method,
+    request_uri = Uri,
+    parsed_header = Headers,
+    entity_body = Body
+}) ->
     Request = #{
         method => Method,
         uri => Uri,

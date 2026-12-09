@@ -1,9 +1,7 @@
 %% Copyright (c) 2026 Scalicon Inc.
 %% SPDX-License-Identifier: MIT
-%%
-%% Licensed under the MIT License. See LICENSE in the project root.
 
--module(anthropic_http_client).
+-module(anthropic_http).
 
 -moduledoc """
 Thin HTTP layer over `httpc`.
@@ -61,7 +59,9 @@ for answers that are not a JSON object, such as JSON Lines.
     HttpOpts :: [{atom(), term()}]
 ) -> {ok, binary()} | {error, term()}.
 request_raw(Method, Request, HttpOpts) ->
-    case httpc:request(Method, Request, [{autoredirect, false} | HttpOpts], [{body_format, binary}]) of
+    case
+        httpc:request(Method, Request, [{autoredirect, false} | HttpOpts], [{body_format, binary}])
+    of
         {ok, {{_, Code, _}, _, Body}} when Code >= 200, Code =< 299 -> {ok, Body};
         Response -> process_response(Response)
     end.
@@ -130,24 +130,32 @@ Returns `{Request, HttpOpts}`:
     Endpoint :: string(),
     Body :: map() | none,
     ExtraHeaders :: [{string(), string()}]
-) -> {
-    request(),
-    HttpOpts :: [{timeout | connect_timeout, timeout()} | {ssl, [tuple()]}]
-}.
-build_request(#{
-    api_key := ApiKey,
-    base_url := BaseUrl,
-    version := Version,
-    recv_timeout := Timeout,
-    connect_timeout := ConnTimeout
-} = Client, Endpoint, Body, ExtraHeaders) ->
-    Headers = ExtraHeaders ++
-        [{"anthropic-version", Version}, {"x-api-key", ApiKey} | optional_headers(Client)],
+) ->
+    {
+        request(),
+        HttpOpts :: [{timeout | connect_timeout, timeout()} | {ssl, [tuple()]}]
+    }.
+build_request(
+    #{
+        api_key := ApiKey,
+        base_url := BaseUrl,
+        version := Version,
+        recv_timeout := Timeout,
+        connect_timeout := ConnTimeout
+    } = Client,
+    Endpoint,
+    Body,
+    ExtraHeaders
+) ->
+    Headers =
+        ExtraHeaders ++
+            [{"anthropic-version", Version}, {"x-api-key", ApiKey} | optional_headers(Client)],
     HttpOpts = [{timeout, Timeout}, {connect_timeout, ConnTimeout} | ssl_opts(Client)],
-    Url = case uri_string:parse(Endpoint) of
-        #{scheme := _} -> Endpoint;
-        _ -> BaseUrl ++ Endpoint
-    end,
+    Url =
+        case uri_string:parse(Endpoint) of
+            #{scheme := _} -> Endpoint;
+            _ -> BaseUrl ++ Endpoint
+        end,
     case Body of
         none -> {{Url, Headers}, HttpOpts};
         _ -> {{Url, Headers, "application/json", json:encode(Body)}, HttpOpts}

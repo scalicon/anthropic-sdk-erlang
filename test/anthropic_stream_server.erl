@@ -1,7 +1,5 @@
 %% Copyright (c) 2026 Scalicon Inc.
 %% SPDX-License-Identifier: MIT
-%%
-%% Licensed under the MIT License. See LICENSE in the project root.
 
 -module(anthropic_stream_server).
 -behaviour(httpd).
@@ -49,21 +47,36 @@ start(CertsDir, CertFile, Script) ->
     ]).
 
 -doc "Stops a server started by this module.".
-stop(Server) -> anthropic_https_server:stop(Server).
+stop(Server) ->
+    anthropic_https_server:stop(Server).
 
 %% ===================
 %% httpd callbacks
 %% ===================
 
-store({script, _} = Option, _) -> {ok, Option};
-store({owner, _} = Option, _) -> {ok, Option};
-store({requests, _} = Option, _) -> {ok, Option}.
+store({script, _} = Option, _) ->
+    {ok, Option};
+store({owner, _} = Option, _) ->
+    {ok, Option};
+store({requests, _} = Option, _) ->
+    {ok, Option}.
 
+%% The published httpd callback also supports a legacy property-list input.
+%% That form supplies no request socket or config database for this fixture.
+do(Props) when is_list(Props) ->
+    {proceed, proplists:get_value(data, Props, [])};
 do(#mod{config_db = ConfigDB, socket_type = SocketType, socket = Socket, data = Data} = Mod) ->
     _ = anthropic_https_server:record_request(Mod),
-    Headers = <<"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
-                "Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n">>,
-    run({SocketType, Socket}, httpd_util:lookup(ConfigDB, script), Headers, httpd_util:lookup(ConfigDB, owner)),
+    Headers = <<
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+        "Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+    >>,
+    run(
+        {SocketType, Socket},
+        httpd_util:lookup(ConfigDB, script),
+        Headers,
+        httpd_util:lookup(ConfigDB, owner)
+    ),
     {proceed, [{response, {already_sent, 200, 0}} | Data]}.
 
 %% ===================
@@ -108,7 +121,14 @@ run(Socket, [], Headers, _) ->
 %% Sends each non-empty part of `Parts` as a write of its own.
 send({SocketType, Socket}, Parts) ->
     lists:foldl(
-        fun(<<>>, Result) -> Result;
-           (Part, ok) -> httpd_socket:deliver(SocketType, Socket, Part);
-           (_, Error) -> Error
-        end, ok, Parts).
+        fun
+            (<<>>, Result) ->
+                Result;
+            (Part, ok) ->
+                httpd_socket:deliver(SocketType, Socket, Part);
+            (_, Error) ->
+                Error
+        end,
+        ok,
+        Parts
+    ).

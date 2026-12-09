@@ -1,7 +1,5 @@
 %% Copyright (c) 2026 Scalicon Inc.
 %% SPDX-License-Identifier: MIT
-%%
-%% Licensed under the MIT License. See LICENSE in the project root.
 
 -module(anthropic_client).
 
@@ -91,11 +89,14 @@ get_api_key(#{api_key := ApiKey}) ->
 get_api_key(_) ->
     case os:getenv("ANTHROPIC_API_KEY", "") of
         "" ->
-            {error, <<"api_key is not set in Opts or in the ANTHROPIC_API_KEY environment variable">>};
+            {error,
+                <<"api_key is not set in Opts or in the ANTHROPIC_API_KEY environment variable">>};
         ApiKey ->
             case is_header_value(ApiKey) of
-                true -> {ok, ApiKey};
-                false -> {error, <<"ANTHROPIC_API_KEY MUST be a string of visible ASCII characters">>}
+                true ->
+                    {ok, ApiKey};
+                false ->
+                    {error, <<"ANTHROPIC_API_KEY MUST be a string of visible ASCII characters">>}
             end
     end.
 
@@ -125,16 +126,24 @@ reported by `new/1` instead of failing inside `httpc` later. Returns the first
 failed check.
 """.
 -spec check_opts(Client :: client()) -> {ok, client()} | {error, binary()}.
-check_opts(#{
-    connect_timeout := ConnTimeout,
-    recv_timeout := RecvTimeout,
-    max_retries := MaxRetries
-} = Client) ->
-    Errors = [Error || {false, Error} <- [
-        {is_timeout(ConnTimeout), <<"connect_timeout MUST be a non-negative integer">>},
-        {is_timeout(RecvTimeout), <<"recv_timeout MUST be a non-negative integer">>},
-        {is_integer(MaxRetries) andalso MaxRetries >= 0, <<"max_retries MUST be a non-negative integer">>}
-    ]],
+check_opts(
+    #{
+        connect_timeout := ConnTimeout,
+        recv_timeout := RecvTimeout,
+        max_retries := MaxRetries
+    } = Client
+) ->
+    Errors = [
+        Error
+     || {false, Error} <- [
+            {is_timeout(ConnTimeout), <<"connect_timeout MUST be a non-negative integer">>},
+            {is_timeout(RecvTimeout), <<"recv_timeout MUST be a non-negative integer">>},
+            {
+                is_integer(MaxRetries) andalso MaxRetries >= 0,
+                <<"max_retries MUST be a non-negative integer">>
+            }
+        ]
+    ],
     case Errors of
         [] -> {ok, Client};
         [Error | _] -> {error, Error}
@@ -145,8 +154,10 @@ check_opts(#{
 -dialyzer({nowarn_function, [is_timeout/1]}).
 
 -spec is_timeout(Value :: term()) -> boolean().
-is_timeout(Value) when is_integer(Value), Value >= 0 -> true;
-is_timeout(_) -> false.
+is_timeout(Value) when is_integer(Value), Value >= 0 ->
+    true;
+is_timeout(_) ->
+    false.
 
 -doc """
 `true` for a non-empty proper list of visible ASCII characters (`$!`..`$~`),
@@ -154,10 +165,15 @@ the value an HTTP header can carry as is. Rejects binaries, atoms, improper
 lists and control characters such as `\r\n`.
 """.
 -spec is_header_value(Value :: term()) -> boolean().
-is_header_value([_ | _] = Value) -> is_visible_ascii(Value);
-is_header_value(_) -> false.
+is_header_value([_ | _] = Value) ->
+    is_visible_ascii(Value);
+is_header_value(_) ->
+    false.
 
 -spec is_visible_ascii(Value :: term()) -> boolean().
-is_visible_ascii([]) -> true;
-is_visible_ascii([Char | Rest]) when is_integer(Char), Char >= $!, Char =< $~ -> is_visible_ascii(Rest);
-is_visible_ascii(_) -> false.
+is_visible_ascii([]) ->
+    true;
+is_visible_ascii([Char | Rest]) when is_integer(Char), Char >= $!, Char =< $~ ->
+    is_visible_ascii(Rest);
+is_visible_ascii(_) ->
+    false.

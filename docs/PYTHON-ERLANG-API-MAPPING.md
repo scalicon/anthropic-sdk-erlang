@@ -1,0 +1,59 @@
+# Python to Erlang API mapping
+
+This guide covers the current Erlang client and the stable Messages and Message Batches APIs. Python source links refer to Anthropic SDK v2.18.0 at commit `c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5`. Sync and async are separate Python contracts. Erlang streams use explicit pull operations from the owning process.
+
+See the [Erlang API reference](API.md) for specs and return values. Response objects are generally maps with binary keys, while input parameters use the keys documented by each Erlang function.
+
+## Client
+
+| Python public API | Pinned definition | Erlang MFA | Mode and result | Adaptation |
+|---|---|---|---|---|
+| `Anthropic / AsyncAnthropic` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/_client.py#L141) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/_client.py#L552) | `anthropic_client:new/1` | Client map | API key and direct HTTP configuration. Provider credentials and Python transport injection have no equivalent. |
+| `client.copy / client.with_options` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/_client.py#L426) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/_client.py#L824) | — | Unavailable | Erlang callers can construct another configuration explicitly. |
+| `client.close` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/_client.py#L420) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/_client.py#L818) | — | Unavailable | The current client is a configuration map. Active streams have their own close functions. |
+
+## Messages
+
+| Python public API | Pinned definition | Erlang MFA | Mode and result | Adaptation |
+|---|---|---|---|---|
+| `client.messages.create` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/messages.py#L1222) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/messages.py#L3045) | `anthropic_client_messages:create/2` | Normal map or raw event stream | Pass stream => true for raw SSE. Per-call options and full Python model validation are not implemented. |
+| `client.messages.stream` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/messages.py#L1314) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/messages.py#L3137) | `anthropic_client_messages:stream/2` | Typed SSE helper | The owner process pulls events explicitly and closes the stream. |
+| `client.messages.count_tokens` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/messages.py#L1558) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/messages.py#L3380) | — | Unavailable | No Erlang export. |
+| `client.messages.parse` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/messages.py#L1440) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/messages.py#L3262) | — | Unavailable | Structured response parsing is not exposed. |
+| `client.messages.with_raw_response.create` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/messages.py#L3718) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/messages.py#L3734) | — | Unavailable | The Erlang raw event stream does not expose the Python response metadata wrapper. |
+| `client.messages.with_streaming_response.create` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/messages.py#L3750) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/messages.py#L3766) | — | Unavailable | The Python lazy HTTP body wrapper has no Erlang equivalent. |
+
+## Message batches
+
+| Python public API | Pinned definition | Erlang MFA | Mode and result | Adaptation |
+|---|---|---|---|---|
+| `client.messages.batches.create` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L50) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L491) | `anthropic_client_messages_batches:create/2` | Normal map | Takes a map with a request list. |
+| `client.messages.batches.retrieve` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L135) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L576) | `anthropic_client_messages_batches:retrieve/2` | Normal map | Takes the batch ID as a binary. |
+| `client.messages.batches.list` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L196) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L637) | `anthropic_client_messages_batches:list/1`, `anthropic_client_messages_batches:list/2` | Single page map | Pass pagination parameters explicitly. Python paginator iteration has no equivalent. |
+| `client.messages.batches.delete` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L269) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L710) | `anthropic_client_messages_batches:delete/2` | Normal map | Returns the decoded response. |
+| `client.messages.batches.cancel` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L330) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L771) | `anthropic_client_messages_batches:cancel/2` | Normal map | Returns the decoded response. |
+| `client.messages.batches.results` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L397) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L838) | `anthropic_client_messages_batches:results/2` | Buffered JSONL results | Retrieves the batch first. Returns the full list rather than a lazy JSONL decoder. |
+
+## Stream operations
+
+| Python public API | Pinned definition | Erlang MFA | Mode and result | Adaptation |
+|---|---|---|---|---|
+| `Stream iteration` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/_streaming.py#L63) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/_streaming.py#L191) | `anthropic_stream:next/1` | Raw event | Continue with the returned state until eos or an error. |
+| `Stream.close` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/_streaming.py#L148) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/_streaming.py#L277) | `anthropic_stream:close/1` | Close | Use the owner process to stop an in-flight stream. |
+| `MessageStream iteration` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/lib/streaming/_messages.py#L74) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/lib/streaming/_messages.py#L241) | `anthropic_message_stream:next/1` | Raw and derived events | Continue with the returned state. |
+| `MessageStream.current_message_snapshot` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/lib/streaming/_messages.py#L134) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/lib/streaming/_messages.py#L301) | `anthropic_message_stream:current_message_snapshot/1` | Snapshot map | Returns undefined before the first event. |
+| `MessageStream.get_final_message` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/lib/streaming/_messages.py#L100) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/lib/streaming/_messages.py#L267) | `anthropic_message_stream:get_final_message/1` | Final map | Consumes remaining events. An incomplete message can return an error with the snapshot. |
+| `MessageStream.get_final_text` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/lib/streaming/_messages.py#L108) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/lib/streaming/_messages.py#L275) | `anthropic_message_stream:get_final_text/1` | Final binary | Returns an error for a message without text. |
+| `MessageStream.text_stream` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/lib/streaming/_messages.py#L38) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/lib/streaming/_messages.py#L205) | `anthropic_message_stream:text_stream/3` | Text callback and accumulator | Feeds text chunks to a caller-supplied function. |
+| `MessageStream.close` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/lib/streaming/_messages.py#L92) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/lib/streaming/_messages.py#L259) | `anthropic_message_stream:close/1` | Close | Cancels the underlying raw stream. |
+
+## Other surfaces
+
+Python providers, tool and workflow runners, and typed models have no corresponding Erlang interfaces today. Pagination currently returns a single page map. Errors use Erlang error tuples. For authentication, request options and HTTP errors, see the [API reference](API.md).
+
+## Erlang module names
+
+Create clients with `anthropic_client:new/1`. The resource modules
+`anthropic_client_messages` and `anthropic_client_messages_batches` correspond
+to `client.messages` and `client.messages.batches`.
+`anthropic_client:new/1` remains available.

@@ -1,7 +1,5 @@
 %% Copyright (c) 2026 Scalicon Inc.
 %% SPDX-License-Identifier: MIT
-%%
-%% Licensed under the MIT License. See LICENSE in the project root.
 
 -module(anthropic_client_messages_batches).
 
@@ -50,14 +48,16 @@ Returns `{ok, Batch}` with `processing_status` `<<"in_progress">>`, or
 """.
 -spec create(
     Client :: anthropic_client:client(),
-    Params :: create_params()
+    Params :: term()
 ) -> {ok, #{binary() => json:decode_value()}} | {error, term()}.
 create(Client, #{requests := [_ | _]} = Params) ->
-    {Request, Opts} = anthropic_http_client:build_request(
-        Client, "/v1/messages/batches", Params, [{"accept", "application/json"}]),
-    anthropic_http_client:request(post, Request, Opts);
+    {Request, Opts} = anthropic_http:build_request(
+        Client, "/v1/messages/batches", Params, [{"accept", "application/json"}]
+    ),
+    anthropic_http:request(post, Request, Opts);
 create(_, _) ->
-    {error, <<"Missed required field for message batches API. Please provide non-empty requests.">>}.
+    {error,
+        <<"Missed required field for message batches API. Please provide non-empty requests.">>}.
 
 -doc """
 Retrieves a batch: sends `GET /v1/messages/batches/{message_batch_id}`.
@@ -151,9 +151,12 @@ results(Client, MessageBatchId) when is_binary(MessageBatchId), MessageBatchId =
     maybe
         {ok, Batch} ?= retrieve(Client, MessageBatchId),
         {ok, ResultsUrl} ?= results_url(Batch),
-        {Request, Opts} = anthropic_http_client:build_request(
-            Client#{anthropic_user_profile_id => ""}, ResultsUrl, none, [{"accept", "application/binary"}]),
-        {ok, Body} ?= anthropic_http_client:request_raw(get, Request, Opts),
+        {Request, Opts} = anthropic_http:build_request(
+            Client#{anthropic_user_profile_id => ""}, ResultsUrl, none, [
+                {"accept", "application/binary"}
+            ]
+        ),
+        {ok, Body} ?= anthropic_http:request_raw(get, Request, Opts),
         decode_jsonl(Body)
     end;
 results(_, MessageBatchId) ->
@@ -176,9 +179,10 @@ only, so it is left out here.
     Body :: map() | none
 ) -> {ok, map()} | {error, term()}.
 request(Method, Client, Endpoint, Body) ->
-    {Request, Opts} = anthropic_http_client:build_request(
-        Client#{anthropic_user_profile_id => ""}, Endpoint, Body, [{"accept", "application/json"}]),
-    anthropic_http_client:request(Method, Request, Opts).
+    {Request, Opts} = anthropic_http:build_request(
+        Client#{anthropic_user_profile_id => ""}, Endpoint, Body, [{"accept", "application/json"}]
+    ),
+    anthropic_http:request(Method, Request, Opts).
 
 -doc "The path of a batch, with the id escaped as one path segment.".
 -spec path(MessageBatchId :: binary()) -> [byte(), ...].
@@ -186,7 +190,8 @@ path(MessageBatchId) ->
     "/v1/messages/batches/" ++ binary_to_list(uri_string:quote(MessageBatchId)).
 
 -doc "`results_url` of a batch, or `{error, Reason}` while it is `null`.".
--spec results_url(Batch :: #{binary() => json:decode_value()}) -> {ok, string()} | {error, binary()}.
+-spec results_url(Batch :: #{binary() => json:decode_value()}) ->
+    {ok, string()} | {error, binary()}.
 results_url(#{<<"results_url">> := Url}) when is_binary(Url) ->
     {ok, binary_to_list(Url)};
 results_url(#{<<"processing_status">> := Status}) when is_binary(Status) ->
@@ -205,14 +210,24 @@ decode_jsonl(Body) ->
     end.
 
 -spec query_string(Query :: [{string(), string()}]) -> string().
-query_string([]) -> "";
-query_string(Query) -> "?" ++ uri_string:compose_query(Query).
+query_string([]) ->
+    "";
+query_string(Query) ->
+    "?" ++ uri_string:compose_query(Query).
 
 -spec query_value(Value :: binary() | integer()) -> string().
-query_value(Value) when is_integer(Value) -> integer_to_list(Value);
-query_value(Value) -> binary_to_list(Value).
+query_value(Value) when is_integer(Value) ->
+    integer_to_list(Value);
+query_value(Value) ->
+    binary_to_list(Value).
 
 -spec empty_id_error(MessageBatchId :: term()) -> {error, binary()}.
 empty_id_error(MessageBatchId) ->
-    {error, iolist_to_binary(io_lib:format(
-        "Expected a non-empty binary value for message_batch_id but received ~p", [MessageBatchId]))}.
+    {error,
+        iolist_to_binary(
+            io_lib:format(
+                "Expected a non-empty binary value for message_batch_id but received ~p", [
+                    MessageBatchId
+                ]
+            )
+        )}.

@@ -1,7 +1,5 @@
 %% Copyright (c) 2026 Scalicon Inc.
 %% SPDX-License-Identifier: MIT
-%%
-%% Licensed under the MIT License. See LICENSE in the project root.
 
 -module(anthropic_client_messages).
 
@@ -81,14 +79,20 @@ fail with `{error, timeout}` when it does not start within `recv_timeout`.
     Params :: message_params()
 ) -> {ok, #{binary() => json:decode_value()} | anthropic_stream:stream()} | {error, term()}.
 create(Client, #{model := _, max_tokens := _, messages := _, stream := true} = Params) ->
-    {Request, Opts} = anthropic_http_client:build_request(
-        Client, "/v1/messages", Params, [{"accept", "text/event-stream"}]),
-    anthropic_retry:run(Client, fun() -> anthropic_stream:open(Request, Opts) end);
+    {Request, Opts} = anthropic_http:build_request(
+        Client, "/v1/messages", Params, [{"accept", "text/event-stream"}]
+    ),
+    anthropic_retry:run(Client, fun() ->
+        anthropic_stream:open(Request, Opts)
+    end);
 create(Client, #{model := _, max_tokens := _, messages := _} = Params) ->
-    {Request, Opts} = anthropic_http_client:build_request(Client, "/v1/messages", Params, []),
-    anthropic_retry:run(Client, fun() -> anthropic_http_client:request(post, Request, Opts) end);
+    {Request, Opts} = anthropic_http:build_request(Client, "/v1/messages", Params, []),
+    anthropic_retry:run(Client, fun() ->
+        anthropic_http:request(post, Request, Opts)
+    end);
 create(_, _) ->
-    {error, <<"Missed required fields for message API. Please provide model, max_tokens, messages.">>}.
+    {error,
+        <<"Missed required fields for message API. Please provide model, max_tokens, messages.">>}.
 
 -doc """
 Streams a message that is accumulated while it is read.

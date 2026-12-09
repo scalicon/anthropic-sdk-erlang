@@ -1,7 +1,5 @@
 %% Copyright (c) 2026 Scalicon Inc.
 %% SPDX-License-Identifier: MIT
-%%
-%% Licensed under the MIT License. See LICENSE in the project root.
 
 -module(anthropic_stream).
 
@@ -38,7 +36,7 @@ and `close/1` must be called from that process too.
 
 -doc """
 An error of the stream itself, as opposed to one of the request, which is
-reported by `anthropic_http_client`.
+reported by `anthropic_http`.
 """.
 -type error() ::
     timeout
@@ -102,7 +100,7 @@ A refused request fails here, before any event is read. Returns
 ) -> {ok, stream()} | {error, term()}.
 open(Request, HttpOpts) ->
     {Timeout, Rest} = take_timeout(HttpOpts),
-    case anthropic_http_client:stream_request(post, Request, Rest) of
+    case anthropic_http:stream_request(post, Request, Rest) of
         {ok, RequestId} -> await_start(RequestId, Timeout);
         {error, _} = Error -> Error
     end.
@@ -127,7 +125,7 @@ next(#{pending := [{error, _} = Error | _]} = Stream) ->
 next(#{pending := [Event | Rest]} = Stream) ->
     {ok, Event, Stream#{pending := Rest}};
 next(#{request_id := RequestId, handler := Handler, timeout := Timeout, sse := Sse} = Stream) ->
-    ok = anthropic_http_client:stream_next(Handler),
+    ok = anthropic_http:stream_next(Handler),
     receive
         {http, {RequestId, stream, Chunk}} ->
             {SseEvents, NewSse} = anthropic_sse:decode(Chunk, Sse),
@@ -193,13 +191,13 @@ await_start(RequestId, Timeout) ->
         {http, {RequestId, {error, Reason}}} ->
             {error, Reason};
         {http, {RequestId, Response}} ->
-            case anthropic_http_client:process_response({ok, Response}) of
+            case anthropic_http:process_response({ok, Response}) of
                 {ok, Body} -> {error, {not_a_stream, Body}};
                 {error, {invalid_response, Body}} -> {error, {not_a_stream, Body}};
                 {error, _} = Error -> Error
             end
     after Timeout ->
-        ok = anthropic_http_client:cancel_request(RequestId),
+        ok = anthropic_http:cancel_request(RequestId),
         flush(RequestId),
         {error, timeout}
     end.
@@ -236,7 +234,7 @@ stops on the cancellation, or it has sent `stream_end` or an error already.
 """.
 -spec cancel(Stream :: stream(), Result :: ok | {error, error()}) -> ok | {error, error()}.
 cancel(#{request_id := RequestId, handler := Handler, timeout := Timeout}, Result) ->
-    ok = anthropic_http_client:cancel_request(RequestId),
+    ok = anthropic_http:cancel_request(RequestId),
     Monitor = monitor(process, Handler),
     receive
         {'DOWN', Monitor, process, _, _} -> ok;

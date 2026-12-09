@@ -1,0 +1,25 @@
+{
+    "format_version": 1,
+    "entries": [
+        {"source":"src/anthropic/resources/messages/batches.py:Batches.cancel","line":330,"owner":"API-0339","mfas":["anthropic_client_messages_batches:cancel/2"]},
+        {"source":"src/anthropic/resources/messages/batches.py:AsyncBatches.cancel","line":771,"owner":"API-0339","mfas":["anthropic_client_messages_batches:cancel/2"]},
+        {"source":"src/anthropic/resources/messages/batches.py:Batches.create","line":50,"owner":"API-0340","mfas":["anthropic_client_messages_batches:create/2"]},
+        {"source":"src/anthropic/resources/messages/batches.py:AsyncBatches.create","line":491,"owner":"API-0340","mfas":["anthropic_client_messages_batches:create/2"]},
+        {"source":"src/anthropic/resources/messages/batches.py:Batches.delete","line":269,"owner":"API-0341","mfas":["anthropic_client_messages_batches:delete/2"]},
+        {"source":"src/anthropic/resources/messages/batches.py:AsyncBatches.delete","line":710,"owner":"API-0341","mfas":["anthropic_client_messages_batches:delete/2"]},
+        {"source":"src/anthropic/resources/messages/batches.py:Batches.list","line":196,"owner":"API-0342","mfas":["anthropic_client_messages_batches:list/1","anthropic_client_messages_batches:list/2"]},
+        {"source":"src/anthropic/resources/messages/batches.py:AsyncBatches.list","line":637,"owner":"API-0342","mfas":["anthropic_client_messages_batches:list/1","anthropic_client_messages_batches:list/2"]},
+        {"source":"src/anthropic/resources/messages/batches.py:Batches.results","line":397,"owner":"API-0343","mfas":["anthropic_client_messages_batches:results/2"]},
+        {"source":"src/anthropic/resources/messages/batches.py:AsyncBatches.results","line":838,"owner":"API-0343","mfas":["anthropic_client_messages_batches:results/2"]},
+        {"source":"src/anthropic/resources/messages/batches.py:Batches.retrieve","line":135,"owner":"API-0344","mfas":["anthropic_client_messages_batches:retrieve/2"]},
+        {"source":"src/anthropic/resources/messages/batches.py:AsyncBatches.retrieve","line":576,"owner":"API-0344","mfas":["anthropic_client_messages_batches:retrieve/2"]},
+        {"source":"src/anthropic/resources/messages/messages.py:Messages.count_tokens","line":1558,"owner":"API-0345","mfas":[]},
+        {"source":"src/anthropic/resources/messages/messages.py:AsyncMessages.count_tokens","line":3380,"owner":"API-0345","mfas":[]},
+        {"source":"src/anthropic/resources/messages/messages.py:Messages.create","line":1222,"owner":"API-0346","mfas":["anthropic_client_messages:create/2"]},
+        {"source":"src/anthropic/resources/messages/messages.py:AsyncMessages.create","line":3045,"owner":"API-0346","mfas":["anthropic_client_messages:create/2"]},
+        {"source":"src/anthropic/resources/messages/messages.py:Messages.parse","line":1440,"owner":"API-0347","mfas":[]},
+        {"source":"src/anthropic/resources/messages/messages.py:AsyncMessages.parse","line":3262,"owner":"API-0347","mfas":[]},
+        {"source":"src/anthropic/resources/messages/messages.py:Messages.stream","line":1314,"owner":"API-0348","mfas":["anthropic_client_messages:stream/2"]},
+        {"source":"src/anthropic/resources/messages/messages.py:AsyncMessages.stream","line":3137,"owner":"API-0348","mfas":["anthropic_client_messages:stream/2"]}
+    ]
+}

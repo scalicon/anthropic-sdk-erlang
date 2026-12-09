@@ -1,7 +1,5 @@
 %% Copyright (c) 2026 Scalicon Inc.
 %% SPDX-License-Identifier: MIT
-%%
-%% Licensed under the MIT License. See LICENSE in the project root.
 
 -module(anthropic_message_stream).
 
@@ -180,7 +178,9 @@ Unlike the Python SDK, the stream cannot be read again afterwards, so it gives
 only the text. To print the text and keep the message too, read the stream
 with `next/1` and take `current_message_snapshot/1` at `eos`.
 """.
--spec text_stream(Fun :: fun((Text :: binary(), Acc :: term()) -> term()), Acc :: term(), Stream :: stream()) ->
+-spec text_stream(
+    Fun :: fun((Text :: binary(), Acc :: term()) -> term()), Acc :: term(), Stream :: stream()
+) ->
     {ok, term()} | {error, term()}.
 text_stream(Fun, Acc, Stream) ->
     case next(Stream) of
@@ -192,9 +192,12 @@ text_stream(Fun, Acc, Stream) ->
                     ok = close(NewStream),
                     erlang:raise(Class, Reason, Stacktrace)
             end;
-        {ok, _, NewStream} -> text_stream(Fun, Acc, NewStream);
-        eos -> {ok, Acc};
-        {error, _} = Error -> Error
+        {ok, _, NewStream} ->
+            text_stream(Fun, Acc, NewStream);
+        eos ->
+            {ok, Acc};
+        {error, _} = Error ->
+            Error
     end.
 
 -doc "Closes the stream before it has ended, see `anthropic_stream:close/1`.".
@@ -208,11 +211,15 @@ close(#{raw := Raw}) ->
 
 -doc "Whether the raw event is the `message_stop` that completes the message.".
 -spec is_message_stop(anthropic_stream:event()) -> boolean().
-is_message_stop(#{<<"type">> := <<"message_stop">>}) -> true;
-is_message_stop(_) -> false.
+is_message_stop(#{<<"type">> := <<"message_stop">>}) ->
+    true;
+is_message_stop(_) ->
+    false.
 
 -doc "The snapshot of an ended stream as its result.".
 -spec final_snapshot(anthropic_message_accumulator:snapshot()) ->
     {ok, anthropic_message_accumulator:message()} | {error, empty_stream}.
-final_snapshot(undefined) -> {error, empty_stream};
-final_snapshot(Message) -> {ok, Message}.
+final_snapshot(undefined) ->
+    {error, empty_stream};
+final_snapshot(Message) ->
+    {ok, Message}.

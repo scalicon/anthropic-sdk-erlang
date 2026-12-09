@@ -1,7 +1,5 @@
 %% Copyright (c) 2026 Scalicon Inc.
 %% SPDX-License-Identifier: MIT
-%%
-%% Licensed under the MIT License. See LICENSE in the project root.
 
 -module(anthropic_client_messages_SUITE).
 
@@ -36,29 +34,50 @@ Cases:
   `server_unreachable` - `{error, _}` from `httpc` when nothing listens.
 """.
 
--compile(export_all).
+-export([
+    all/0,
+    array_200/1,
+    empty_200/1,
+    end_per_suite/1,
+    end_per_testcase/2,
+    html_200/1,
+    http_200/1,
+    http_400/1,
+    http_401/1,
+    http_500/1,
+    init_per_suite/1,
+    init_per_testcase/2,
+    malformed_json_200/1,
+    missing_fields/1,
+    optional_headers/1,
+    redirect/1,
+    scalar_200/1,
+    server_unreachable/1
+]).
 
-all() -> [
-    http_200,
-    optional_headers,
-    http_400,
-    http_401,
-    http_500,
-    html_200,
-    malformed_json_200,
-    array_200,
-    scalar_200,
-    empty_200,
-    redirect,
-    missing_fields,
-    server_unreachable
-].
+all() ->
+    [
+        http_200,
+        optional_headers,
+        http_400,
+        http_401,
+        http_500,
+        html_200,
+        malformed_json_200,
+        array_200,
+        scalar_200,
+        empty_200,
+        redirect,
+        missing_fields,
+        server_unreachable
+    ].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(anthropic),
     Config.
 
-end_per_suite(_) -> ok.
+end_per_suite(_) ->
+    ok.
 
 init_per_testcase(Case, Config) ->
     CertsDir = filename:join(filename:dirname(code:which(?MODULE)), "anthropic_https_SUITE_data"),
@@ -80,6 +99,7 @@ end_per_testcase(_, Config) ->
 %% ===================
 
 %% A 200 answer is decoded into a map with the message fields.
+-doc "a 200 answer is decoded into a map, and the request the server got is the expected `POST /v1/messages`.".
 http_200(Config) ->
     {ok, #{
         <<"id">> := <<"msg_011Cg7Y2g7E7nBAqVAqpNQau">>,
@@ -92,15 +112,18 @@ http_200(Config) ->
     undefined = proplists:get_value("anthropic-user-profile-id", Headers).
 
 %% Workspace and user profile ids are sent when set, and left out when empty.
+-doc "workspace and user profile ids are sent when set and left out when empty.".
 optional_headers(Config) ->
     Server = proplists:get_value(server, Config),
     Client = client(Config),
     {ok, _} = anthropic_client_messages:create(
         Client#{anthropic_workspace_id => "wrkspc_1", anthropic_user_profile_id => "uprof_1"},
-        params()),
+        params()
+    ),
     {ok, _} = anthropic_client_messages:create(
         Client#{anthropic_workspace_id => "", anthropic_user_profile_id => ""},
-        params()),
+        params()
+    ),
     [#{headers := With}, #{headers := Without}] = anthropic_https_server:requests(Server),
     "wrkspc_1" = proplists:get_value("anthropic-workspace-id", With),
     "uprof_1" = proplists:get_value("anthropic-user-profile-id", With),
@@ -110,82 +133,112 @@ optional_headers(Config) ->
 %% The API refuses a plain `http://` request with a 400 that has no `request-id`.
 %% The server here is TLS and only replays that canned answer, so this checks
 %% how the 400 is decoded, not a real plaintext connection.
+-doc "the 400 the API sends to a plain `http://` request gives `{http_error, ...}` with no `request_id` and the decoded body.".
 http_400(Config) ->
-    {error, {http_error, #{
-        status := 400,
-        body := #{<<"error">> := #{
-            <<"type">> := <<"invalid_request_error">>,
-            <<"message">> := <<"This request was sent over HTTP. Only HTTPS is supported for API use. "
-                               "Consider revoking your API key, as it was sent in plaintext over "
-                               "the internet with this request.">>
-        }}
-    }}} = anthropic_client_messages:create(client(Config), params()).
+    {error,
+        {http_error, #{
+            status := 400,
+            body := #{
+                <<"error">> := #{
+                    <<"type">> := <<"invalid_request_error">>,
+                    <<"message">> := <<
+                        "This request was sent over HTTP. Only HTTPS is supported for API use. "
+                        "Consider revoking your API key, as it was sent in plaintext over "
+                        "the internet with this request."
+                    >>
+                }
+            }
+        }}} = anthropic_client_messages:create(client(Config), params()).
 
 %% A JSON error body gives `{http_error, ...}` with status, `request-id` and the decoded body.
+-doc "a 401 with a JSON body gives `{http_error, ...}` with status, `request-id` header and the decoded body.".
 http_401(Config) ->
-    {error, {http_error, #{
-        status := 401,
-        request_id := "req_011Cg7Y2euYt81wRFoQuwggU",
-        body := #{<<"error">> := #{<<"type">> := <<"authentication_error">>}}
-    }}} = anthropic_client_messages:create(client(Config), params()).
+    {error,
+        {http_error, #{
+            status := 401,
+            request_id := "req_011Cg7Y2euYt81wRFoQuwggU",
+            body := #{<<"error">> := #{<<"type">> := <<"authentication_error">>}}
+        }}} = anthropic_client_messages:create(client(Config), params()).
 
 %% A non-JSON error body is kept as the raw binary.
+-doc "a 500 with a plain text body keeps the raw binary.".
 http_500(Config) ->
     {error, {http_error, #{status := 500, body := <<"upstream down">>}}} =
         anthropic_client_messages:create(client(Config), params()).
 
 %% A 2xx body that is not a JSON object is an error that keeps the raw body.
+-doc "a 200 with an HTML body is not a message.".
 html_200(Config) ->
     {error, {invalid_response, <<"<html>proxy error</html>">>}} =
         anthropic_client_messages:create(client(Config), params()).
 
+-doc "a 200 with truncated JSON is not a message.".
 malformed_json_200(Config) ->
     {error, {invalid_response, <<"{\"id\": \"msg_01">>}} =
         anthropic_client_messages:create(client(Config), params()).
 
+-doc "a 200 with a JSON array is not a message.".
 array_200(Config) ->
     {error, {invalid_response, <<"[1, 2]">>}} =
         anthropic_client_messages:create(client(Config), params()).
 
+-doc "a 200 with a JSON scalar is not a message.".
 scalar_200(Config) ->
     {error, {invalid_response, <<"\"ok\"">>}} =
         anthropic_client_messages:create(client(Config), params()).
 
+-doc "a 200 with no body is not a message.".
 empty_200(Config) ->
     {error, {invalid_response, <<>>}} =
         anthropic_client_messages:create(client(Config), params()).
 
 %% A redirect is returned as an error, never followed: the server in `Location`
 %% (the one of the case) gets neither the API key nor the body.
+-doc "a 301, 302, 303, 307 or 308 to another origin is not followed: it gives `{http_error, ...}` and the server it points to gets no request.".
 redirect(Config) ->
     Target = proplists:get_value(server, Config),
     CertsDir = filename:join(filename:dirname(code:which(?MODULE)), "anthropic_https_SUITE_data"),
     Location = (maps:get(base_url, client(Config))) ++ "/v1/messages",
-    [begin
-         {ok, Redirector, Port} =
-             anthropic_https_server:start(CertsDir, {Code, [{"location", Location}], <<>>}),
-         Client = (client(Config))#{base_url := "https://127.0.0.1:" ++ integer_to_list(Port)},
-         {error, {http_error, #{status := Code}}} = anthropic_client_messages:create(Client, params()),
-         anthropic_https_server:stop(Redirector)
-     end || Code <- [301, 302, 303, 307, 308]],
+    lists:foreach(
+        fun(Code) ->
+            {ok, Redirector, Port} =
+                anthropic_https_server:start(CertsDir, {Code, [{"location", Location}], <<>>}),
+            Client = (client(Config))#{base_url := "https://127.0.0.1:" ++ integer_to_list(Port)},
+            {error, {http_error, #{status := Code}}} = anthropic_client_messages:create(
+                Client, params()
+            ),
+            ok = anthropic_https_server:stop(Redirector)
+        end,
+        [301, 302, 303, 307, 308]
+    ),
     [] = anthropic_https_server:requests(Target).
 
 %% Each required param, dropped in turn, fails before any request is sent.
+-doc "`{error, _}` is returned and the server gets no request.".
 missing_fields(Config) ->
-    [{error, _} = anthropic_client_messages:create(client(Config), maps:remove(Field, params()))
-     || Field <- [model, max_tokens, messages]],
+    lists:foreach(
+        fun(Field) ->
+            {error, _} = anthropic_client_messages:create(
+                client(Config), maps:remove(Field, params())
+            ),
+            ok
+        end,
+        [model, max_tokens, messages]
+    ),
     [] = anthropic_https_server:requests(proplists:get_value(server, Config)).
 
 %% With nothing listening, the `httpc` failure comes back as `{error, _}`.
+-doc "`{error, _}` from `httpc` when nothing listens.".
 server_unreachable(Config) ->
-    anthropic_https_server:stop(proplists:get_value(server, Config)),
+    ok = anthropic_https_server:stop(proplists:get_value(server, Config)),
     {error, _} = anthropic_client_messages:create(client(Config), params()).
 
 %% ===================
 %% Helpers
 %% ===================
 
-client(Config) -> proplists:get_value(client, Config).
+client(Config) ->
+    proplists:get_value(client, Config).
 
 %% The one request the server got is `POST /v1/messages` with the headers of
 %% the client and `Params` as JSON; returns it for further checks.
@@ -211,13 +264,23 @@ params() ->
 %% Canned answer {Code, Headers, Body} for each case. Cases that never reach
 %% the server (`missing_fields`, `server_unreachable`) get a harmless empty object.
 response(http_200) ->
-    {200, [{content_type, "application/json"}, {"request-id", "req_011CgYEeCeEyCy68sAVLRBgf"}
-           | api_headers()], ok_body()};
+    {200,
+        [
+            {content_type, "application/json"},
+            {"request-id", "req_011CgYEeCeEyCy68sAVLRBgf"}
+            | api_headers()
+        ],
+        ok_body()};
 response(http_400) ->
     {400, [{content_type, "application/json"}], http_only_body()};
 response(http_401) ->
-    {401, [{content_type, "application/json"}, {"request-id", "req_011Cg7Y2euYt81wRFoQuwggU"}
-           | auth_error_headers()], error_body()};
+    {401,
+        [
+            {content_type, "application/json"},
+            {"request-id", "req_011Cg7Y2euYt81wRFoQuwggU"}
+            | auth_error_headers()
+        ],
+        error_body()};
 response(http_500) ->
     {500, [{content_type, "text/plain"} | api_headers()], <<"upstream down">>};
 response(html_200) ->
@@ -233,7 +296,8 @@ response(empty_200) ->
 response(_) ->
     {200, [{content_type, "application/json"} | api_headers()], <<"{}">>}.
 
-json(Term) -> iolist_to_binary(json:encode(Term)).
+json(Term) ->
+    iolist_to_binary(json:encode(Term)).
 
 ok_body() ->
     json(#{
@@ -276,49 +340,55 @@ http_only_body() ->
     json(#{
         <<"error">> => #{
             <<"type">> => <<"invalid_request_error">>,
-            <<"message">> => <<"This request was sent over HTTP. Only HTTPS is supported for API use. "
-                               "Consider revoking your API key, as it was sent in plaintext over "
-                               "the internet with this request.">>
+            <<"message">> => <<
+                "This request was sent over HTTP. Only HTTPS is supported for API use. "
+                "Consider revoking your API key, as it was sent in plaintext over "
+                "the internet with this request."
+            >>
         }
     }).
 
 %% Headers of a real /v1/messages answer. `connection` and `content-length`
 %% are left to httpd and the server; organization and workspace ids are dummies.
 api_headers() ->
-    [{"date", "Fri, 31 Dec 2029 10:07:12 GMT"},
-     {"server", "cloudflare"},
-     {"vary", "Accept-Encoding"},
-     {"anthropic-ratelimit-input-tokens-limit", "500000"},
-     {"anthropic-ratelimit-input-tokens-remaining", "500000"},
-     {"anthropic-ratelimit-input-tokens-reset", "2029-12-31T10:07:12Z"},
-     {"anthropic-ratelimit-output-tokens-limit", "80000"},
-     {"anthropic-ratelimit-output-tokens-remaining", "80000"},
-     {"anthropic-ratelimit-output-tokens-reset", "2026-10-30T10:07:12Z"},
-     {"anthropic-ratelimit-requests-limit", "1000"},
-     {"anthropic-ratelimit-requests-remaining", "999"},
-     {"anthropic-ratelimit-requests-reset", "2029-12-31T10:07:11Z"},
-     {"anthropic-ratelimit-tokens-limit", "580000"},
-     {"anthropic-ratelimit-tokens-remaining", "580000"},
-     {"anthropic-ratelimit-tokens-reset", "2026-10-30T10:07:12Z"},
-     {"strict-transport-security", "max-age=31536000; includeSubDomains; preload"},
-     {"traceresponse", "00-cefe5ba34324807f97230356fc6df42d-f7a81da48be4a0b8-01"},
-     {"anthropic-organization-id", "00000000-0000-0000-0000-000000000000"},
-     {"anthropic-workspace-id", "wrkspc_00000000000000000000000000"},
-     {"server-timing", "x-originResponse;dur=704"},
-     {"x-robots-tag", "none"},
-     {"content-security-policy", "default-src 'none'; frame-ancestors 'none'"},
-     {"cf-cache-status", "DYNAMIC"},
-     {"cf-ray", "a5299c8ff8c4b7fb-SOF"}].
+    [
+        {"date", "Fri, 31 Dec 2029 10:07:12 GMT"},
+        {"server", "cloudflare"},
+        {"vary", "Accept-Encoding"},
+        {"anthropic-ratelimit-input-tokens-limit", "500000"},
+        {"anthropic-ratelimit-input-tokens-remaining", "500000"},
+        {"anthropic-ratelimit-input-tokens-reset", "2029-12-31T10:07:12Z"},
+        {"anthropic-ratelimit-output-tokens-limit", "80000"},
+        {"anthropic-ratelimit-output-tokens-remaining", "80000"},
+        {"anthropic-ratelimit-output-tokens-reset", "2026-10-30T10:07:12Z"},
+        {"anthropic-ratelimit-requests-limit", "1000"},
+        {"anthropic-ratelimit-requests-remaining", "999"},
+        {"anthropic-ratelimit-requests-reset", "2029-12-31T10:07:11Z"},
+        {"anthropic-ratelimit-tokens-limit", "580000"},
+        {"anthropic-ratelimit-tokens-remaining", "580000"},
+        {"anthropic-ratelimit-tokens-reset", "2026-10-30T10:07:12Z"},
+        {"strict-transport-security", "max-age=31536000; includeSubDomains; preload"},
+        {"traceresponse", "00-cefe5ba34324807f97230356fc6df42d-f7a81da48be4a0b8-01"},
+        {"anthropic-organization-id", "00000000-0000-0000-0000-000000000000"},
+        {"anthropic-workspace-id", "wrkspc_00000000000000000000000000"},
+        {"server-timing", "x-originResponse;dur=704"},
+        {"x-robots-tag", "none"},
+        {"content-security-policy", "default-src 'none'; frame-ancestors 'none'"},
+        {"cf-cache-status", "DYNAMIC"},
+        {"cf-ray", "a5299c8ff8c4b7fb-SOF"}
+    ].
 
 %% Headers of a real 401 answer (invalid x-api-key): no rate limit or
 %% organization headers, but `cache-control` and `x-should-retry`.
 auth_error_headers() ->
-    [{"cache-control", "no-store"},
-     {"date", "Fri, 31 Dec 2029 10:10:21 GMT"},
-     {"server", "cloudflare"},
-     {"server-timing", "x-originResponse;dur="},
-     {"x-should-retry", "false"},
-     {"x-robots-tag", "none"},
-     {"content-security-policy", "default-src 'none'; frame-ancestors 'none'"},
-     {"cf-cache-status", "DYNAMIC"},
-     {"cf-ray", "a529a1349baddc3a-SOF"}].
+    [
+        {"cache-control", "no-store"},
+        {"date", "Fri, 31 Dec 2029 10:10:21 GMT"},
+        {"server", "cloudflare"},
+        {"server-timing", "x-originResponse;dur="},
+        {"x-should-retry", "false"},
+        {"x-robots-tag", "none"},
+        {"content-security-policy", "default-src 'none'; frame-ancestors 'none'"},
+        {"cf-cache-status", "DYNAMIC"},
+        {"cf-ray", "a529a1349baddc3a-SOF"}
+    ].

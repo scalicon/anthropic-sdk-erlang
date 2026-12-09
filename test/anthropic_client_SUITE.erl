@@ -1,7 +1,5 @@
 %% Copyright (c) 2026 Scalicon Inc.
 %% SPDX-License-Identifier: MIT
-%%
-%% Licensed under the MIT License. See LICENSE in the project root.
 
 -module(anthropic_client_SUITE).
 
@@ -19,15 +17,31 @@ Groups:
 value under test; `end_per_testcase/2` restores the saved value.
 """.
 
--compile(export_all).
+-export([
+    all/0,
+    api_key_empty_os_env/1,
+    api_key_from_opts/1,
+    api_key_from_os_env/1,
+    api_key_invalid_no_os_env_fallback/1,
+    api_key_invalid_os_env/1,
+    api_key_missing/1,
+    api_key_not_string/1,
+    api_key_opts_over_os_env/1,
+    end_per_testcase/2,
+    groups/0,
+    init_per_testcase/2,
+    opts_invalid/1,
+    opts_valid/1
+]).
 
 -include_lib("common_test/include/ct.hrl").
 -include_lib("stdlib/include/assert.hrl").
 
-all() -> [
-    {group, client_successfully_created},
-    {group, client_failure}
-].
+all() ->
+    [
+        {group, client_successfully_created},
+        {group, client_failure}
+    ].
 
 groups() ->
     [
@@ -64,6 +78,7 @@ end_per_testcase(_, Config) ->
 
 %% API key passed in Opts is used; explicit opts (timeout) override defaults,
 %% untouched keys keep their default values.
+-doc "API key passed in Opts is used; explicit opts (timeout) override defaults, untouched keys keep their default values.".
 api_key_from_opts(_) ->
     {ok, Client} = anthropic_client:new(#{api_key => "sk-ant-opts"}),
     ?assertEqual("sk-ant-opts", maps:get(api_key, Client)),
@@ -77,14 +92,19 @@ api_key_from_opts(_) ->
 
 %% No api_key in Opts: the key is taken from the OS environment
 %% (set in init_per_testcase via os:putenv/2) as is, a string.
+-doc "No api_key in Opts: the key is taken from the OS environment (set in init_per_testcase via os:putenv/2) as is, a string.".
 api_key_from_os_env(_) ->
     ?assertMatch({ok, #{api_key := "sk-ant-os-env"}}, anthropic_client:new(#{})).
 
 %% api_key in Opts wins over the OS environment.
+-doc "api_key in Opts wins over the OS environment.".
 api_key_opts_over_os_env(_) ->
-    ?assertMatch({ok, #{api_key := "sk-ant-opts"}}, anthropic_client:new(#{api_key => "sk-ant-opts"})).
+    ?assertMatch(
+        {ok, #{api_key := "sk-ant-opts"}}, anthropic_client:new(#{api_key => "sk-ant-opts"})
+    ).
 
 %% Edge values of the checked options are accepted and kept as given.
+-doc "Edge values of the checked options are accepted and kept as given.".
 opts_valid(_) ->
     Opts = #{
         api_key => "sk-ant-opts",
@@ -96,6 +116,7 @@ opts_valid(_) ->
     ?assertEqual(Opts, maps:with(maps:keys(Opts), Client)).
 
 %% The key is not set anywhere: new/1 returns {error, _}.
+-doc "The key is not set anywhere: new/1 returns {error, _}.".
 api_key_missing(_) ->
     ?assertEqual(
         {error, <<"api_key is not set in Opts or in the ANTHROPIC_API_KEY environment variable">>},
@@ -103,6 +124,7 @@ api_key_missing(_) ->
     ).
 
 %% ANTHROPIC_API_KEY set to "" counts as not set.
+-doc "ANTHROPIC_API_KEY set to \"\" counts as not set.".
 api_key_empty_os_env(_) ->
     ?assertEqual(
         {error, <<"api_key is not set in Opts or in the ANTHROPIC_API_KEY environment variable">>},
@@ -110,14 +132,17 @@ api_key_empty_os_env(_) ->
     ).
 
 %% api_key in Opts that is not a non-empty string of visible ASCII characters.
+-doc "api_key in Opts that is not a non-empty string of visible ASCII characters.".
 api_key_not_string(_) ->
+    {ok, Tokens, _} = erl_scan:string("[115,107|wrong]."),
+    {ok, Improper} = erl_parse:parse_term(Tokens),
     Error = {error, <<"api_key MUST be a non-empty string of visible ASCII characters">>},
     [
         ?assertEqual(Error, anthropic_client:new(#{api_key => ApiKey}), ApiKey)
      || ApiKey <- [
             "",
             [wrong],
-            [$s, $k | wrong],
+            Improper,
             1,
             sk_ant,
             <<"sk-ant-binary">>,
@@ -129,6 +154,7 @@ api_key_not_string(_) ->
 
 %% An invalid api_key in Opts is an error even when the OS environment has a
 %% valid key: there is no fallback.
+-doc "An invalid api_key in Opts is an error even when the OS environment has a valid key: there is no fallback.".
 api_key_invalid_no_os_env_fallback(_) ->
     ?assertEqual(
         {error, <<"api_key MUST be a non-empty string of visible ASCII characters">>},
@@ -136,6 +162,7 @@ api_key_invalid_no_os_env_fallback(_) ->
     ).
 
 %% ANTHROPIC_API_KEY that is set but not visible ASCII is rejected.
+-doc "ANTHROPIC_API_KEY that is set but not visible ASCII is rejected.".
 api_key_invalid_os_env(_) ->
     ?assertEqual(
         {error, <<"ANTHROPIC_API_KEY MUST be a string of visible ASCII characters">>},
@@ -143,6 +170,7 @@ api_key_invalid_os_env(_) ->
     ).
 
 %% Options of the wrong shape: new/1 returns {error, _} naming the option.
+-doc "Options of the wrong shape: new/1 returns {error, _} naming the option.".
 opts_invalid(_) ->
     [
         ?assertEqual({error, Reason}, anthropic_client:new(Opts#{api_key => "sk-ant-opts"}), Opts)
@@ -161,9 +189,15 @@ opts_invalid(_) ->
 %% ===================
 
 %% The ANTHROPIC_API_KEY value a test case runs with, undefined to leave it unset.
-os_env_api_key(api_key_from_os_env) -> "sk-ant-os-env";
-os_env_api_key(api_key_opts_over_os_env) -> "sk-ant-os-env";
-os_env_api_key(api_key_empty_os_env) -> "";
-os_env_api_key(api_key_invalid_no_os_env_fallback) -> "sk-ant-os-env";
-os_env_api_key(api_key_invalid_os_env) -> "sk-ant key";
-os_env_api_key(_) -> undefined.
+os_env_api_key(api_key_from_os_env) ->
+    "sk-ant-os-env";
+os_env_api_key(api_key_opts_over_os_env) ->
+    "sk-ant-os-env";
+os_env_api_key(api_key_empty_os_env) ->
+    "";
+os_env_api_key(api_key_invalid_no_os_env_fallback) ->
+    "sk-ant-os-env";
+os_env_api_key(api_key_invalid_os_env) ->
+    "sk-ant key";
+os_env_api_key(_) ->
+    undefined.

@@ -1,7 +1,5 @@
 %% Copyright (c) 2026 Scalicon Inc.
 %% SPDX-License-Identifier: MIT
-%%
-%% Licensed under the MIT License. See LICENSE in the project root.
 
 -module(anthropic_message_accumulator).
 
@@ -87,8 +85,12 @@ accumulate(#{<<"type">> := Type}, undefined) ->
     {error, {unexpected_event, Type}};
 accumulate(#{<<"type">> := <<"content_block_start">>, <<"content_block">> := Block}, Snapshot) ->
     {ok, update_content(Snapshot, content(Snapshot) ++ [Block])};
-accumulate(#{<<"type">> := <<"content_block_delta">>, <<"index">> := Index, <<"delta">> := Delta}, Snapshot) ->
-    with_block(Index, Snapshot, fun(Block) -> {ok, apply_delta(Delta, Block)} end);
+accumulate(
+    #{<<"type">> := <<"content_block_delta">>, <<"index">> := Index, <<"delta">> := Delta}, Snapshot
+) ->
+    with_block(Index, Snapshot, fun(Block) ->
+        {ok, apply_delta(Delta, Block)}
+    end);
 accumulate(#{<<"type">> := <<"content_block_stop">>, <<"index">> := Index}, Snapshot) ->
     with_block(Index, Snapshot, fun close_block/1);
 accumulate(#{<<"type">> := <<"message_delta">>} = Event, Snapshot) ->
@@ -126,7 +128,10 @@ event can carry what the message holds at that point.
 """.
 -spec build_events(Event :: anthropic_stream:event(), Snapshot :: message()) ->
     [anthropic_stream:event() | derived_event()].
-build_events(#{<<"type">> := <<"content_block_delta">>, <<"index">> := Index, <<"delta">> := Delta} = Event, Snapshot) ->
+build_events(
+    #{<<"type">> := <<"content_block_delta">>, <<"index">> := Index, <<"delta">> := Delta} = Event,
+    Snapshot
+) ->
     {ok, Block} = block_at(Index, Snapshot),
     [Event | delta_events(Delta, Index, Block)];
 build_events(#{<<"type">> := <<"content_block_stop">>, <<"index">> := Index}, Snapshot) ->
@@ -191,32 +196,57 @@ the snapshot the event carries. A delta of an unknown type, or one sent to a
 block of another type, gives no event, as `apply_delta/2` did not apply it.
 """.
 -spec delta_events(Delta :: map(), Index :: non_neg_integer(), Block :: map()) -> [derived_event()].
-delta_events(#{<<"type">> := <<"text_delta">>, <<"text">> := Text}, Index, #{<<"type">> := <<"text">>} = Block) ->
+delta_events(
+    #{<<"type">> := <<"text_delta">>, <<"text">> := Text},
+    Index,
+    #{<<"type">> := <<"text">>} = Block
+) ->
     [#{type => text, index => Index, text => Text, snapshot => maps:get(<<"text">>, Block, <<>>)}];
-delta_events(#{<<"type">> := <<"thinking_delta">>, <<"thinking">> := Thinking}, Index, #{<<"type">> := <<"thinking">>} = Block) ->
-    [#{
-        type => thinking,
-        index => Index,
-        thinking => Thinking,
-        snapshot => maps:get(<<"thinking">>, Block, <<>>)
-    }];
-delta_events(#{<<"type">> := <<"input_json_delta">>, <<"partial_json">> := Json}, Index, #{<<"type">> := Type} = Block)
-    when Type =:= <<"tool_use">>; Type =:= <<"server_tool_use">> ->
-    [#{
-        type => input_json,
-        index => Index,
-        partial_json => Json,
-        snapshot => maps:get(partial_json, Block, <<>>)
-    }];
-delta_events(#{<<"type">> := <<"signature_delta">>, <<"signature">> := Signature}, Index, #{<<"type">> := <<"thinking">>}) ->
+delta_events(
+    #{<<"type">> := <<"thinking_delta">>, <<"thinking">> := Thinking},
+    Index,
+    #{<<"type">> := <<"thinking">>} = Block
+) ->
+    [
+        #{
+            type => thinking,
+            index => Index,
+            thinking => Thinking,
+            snapshot => maps:get(<<"thinking">>, Block, <<>>)
+        }
+    ];
+delta_events(
+    #{<<"type">> := <<"input_json_delta">>, <<"partial_json">> := Json},
+    Index,
+    #{<<"type">> := Type} = Block
+) when
+    Type =:= <<"tool_use">>; Type =:= <<"server_tool_use">>
+->
+    [
+        #{
+            type => input_json,
+            index => Index,
+            partial_json => Json,
+            snapshot => maps:get(partial_json, Block, <<>>)
+        }
+    ];
+delta_events(#{<<"type">> := <<"signature_delta">>, <<"signature">> := Signature}, Index, #{
+    <<"type">> := <<"thinking">>
+}) ->
     [#{type => signature, index => Index, signature => Signature}];
-delta_events(#{<<"type">> := <<"citations_delta">>, <<"citation">> := Citation}, Index, #{<<"type">> := <<"text">>} = Block) ->
-    [#{
-        type => citation,
-        index => Index,
-        citation => Citation,
-        snapshot => nullable_list(maps:get(<<"citations">>, Block, []))
-    }];
+delta_events(
+    #{<<"type">> := <<"citations_delta">>, <<"citation">> := Citation},
+    Index,
+    #{<<"type">> := <<"text">>} = Block
+) ->
+    [
+        #{
+            type => citation,
+            index => Index,
+            citation => Citation,
+            snapshot => nullable_list(maps:get(<<"citations">>, Block, []))
+        }
+    ];
 delta_events(_, _, _) ->
     [].
 
@@ -234,16 +264,31 @@ into the `input` of the block. The key is an atom, so it can never collide
 with a field of the API, whose keys are binaries.
 """.
 -spec apply_delta(Delta :: map(), Block :: map()) -> map().
-apply_delta(#{<<"type">> := <<"text_delta">>, <<"text">> := Text}, #{<<"type">> := <<"text">>} = Block) ->
+apply_delta(
+    #{<<"type">> := <<"text_delta">>, <<"text">> := Text}, #{<<"type">> := <<"text">>} = Block
+) ->
     Block#{<<"text">> => <<(maps:get(<<"text">>, Block, <<>>))/binary, Text/binary>>};
-apply_delta(#{<<"type">> := <<"thinking_delta">>, <<"thinking">> := Thinking}, #{<<"type">> := <<"thinking">>} = Block) ->
+apply_delta(
+    #{<<"type">> := <<"thinking_delta">>, <<"thinking">> := Thinking},
+    #{<<"type">> := <<"thinking">>} = Block
+) ->
     Block#{<<"thinking">> => <<(maps:get(<<"thinking">>, Block, <<>>))/binary, Thinking/binary>>};
-apply_delta(#{<<"type">> := <<"input_json_delta">>, <<"partial_json">> := Json}, #{<<"type">> := Type} = Block)
-    when Type =:= <<"tool_use">>; Type =:= <<"server_tool_use">> ->
+apply_delta(
+    #{<<"type">> := <<"input_json_delta">>, <<"partial_json">> := Json},
+    #{<<"type">> := Type} = Block
+) when
+    Type =:= <<"tool_use">>; Type =:= <<"server_tool_use">>
+->
     Block#{partial_json => <<(maps:get(partial_json, Block, <<>>))/binary, Json/binary>>};
-apply_delta(#{<<"type">> := <<"signature_delta">>, <<"signature">> := Signature}, #{<<"type">> := <<"thinking">>} = Block) ->
+apply_delta(
+    #{<<"type">> := <<"signature_delta">>, <<"signature">> := Signature},
+    #{<<"type">> := <<"thinking">>} = Block
+) ->
     Block#{<<"signature">> => Signature};
-apply_delta(#{<<"type">> := <<"citations_delta">>, <<"citation">> := Citation}, #{<<"type">> := <<"text">>} = Block) ->
+apply_delta(
+    #{<<"type">> := <<"citations_delta">>, <<"citation">> := Citation},
+    #{<<"type">> := <<"text">>} = Block
+) ->
     Citations = maps:get(<<"citations">>, Block, null),
     Block#{<<"citations">> => nullable_list(Citations) ++ [Citation]};
 apply_delta(_, Block) ->
@@ -251,8 +296,10 @@ apply_delta(_, Block) ->
 
 -doc "`null`, which the API sends for an empty list, read as the empty list.".
 -spec nullable_list(json:decode_value()) -> list().
-nullable_list(null) -> [];
-nullable_list(List) when is_list(List) -> List.
+nullable_list(null) ->
+    [];
+nullable_list(List) when is_list(List) ->
+    List.
 
 -doc """
 Completes a content block on `content_block_stop`.
@@ -303,4 +350,9 @@ apply_usage(Usage, Snapshot) ->
 -doc "Drops the keys the API sent as `null`, which mean \"does not apply\".".
 -spec drop_nulls(Map :: map()) -> map().
 drop_nulls(Map) ->
-    maps:filter(fun(_, Value) -> Value =/= null end, Map).
+    maps:filter(
+        fun(_, Value) ->
+            Value =/= null
+        end,
+        Map
+    ).

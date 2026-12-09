@@ -1,7 +1,5 @@
 %% Copyright (c) 2026 Scalicon Inc.
 %% SPDX-License-Identifier: MIT
-%%
-%% Licensed under the MIT License. See LICENSE in the project root.
 
 -module(anthropic_sse).
 
@@ -75,7 +73,8 @@ which is then kept in the buffer. A line ends with `\\r\\n`, `\\n` or `\\r`; a
 `\\r` that ends `Rest` is kept in the buffer too, as the `\\n` of it may come
 with the next chunk. `Acc` holds the events decoded so far, most recent first.
 """.
--spec decode_lines(Rest :: binary(), State :: decoder(), Acc :: [event()]) -> {[event()], decoder()}.
+-spec decode_lines(Rest :: binary(), State :: decoder(), Acc :: [event()]) ->
+    {[event()], decoder()}.
 decode_lines(Rest, State, Acc) ->
     case binary:split(Rest, [<<"\r\n">>, <<"\n">>, <<"\r">>]) of
         [Line, Tail] when Tail =/= <<>>; binary_part(Rest, byte_size(Rest), -1) =/= <<"\r">> ->
