@@ -47,7 +47,15 @@ See the [Erlang API reference](API.md) for specs and return values. Response obj
 | `client.messages.batches.list` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L196) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L637) | `anthropic_client_messages_batches:list/1`, `anthropic_client_messages_batches:list/2` | Single page map | Pass pagination parameters explicitly. Python paginator iteration has no equivalent. |
 | `client.messages.batches.delete` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L269) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L710) | `anthropic_client_messages_batches:delete/2` | Normal map | Returns the decoded response. |
 | `client.messages.batches.cancel` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L330) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L771) | `anthropic_client_messages_batches:cancel/2` | Normal map | Returns the decoded response. |
-| `client.messages.batches.results` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L397) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L838) | `anthropic_client_messages_batches:results/2` | Buffered JSONL results | Retrieves the batch first. Returns the full list rather than a lazy JSONL decoder. |
+| `client.messages.batches.results` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L397) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L838) | `anthropic_client_messages_batches:results/2` | Buffered JSONL list | Retrieves the batch first and interpolates its ID in the returned URL before checking the origin and downloading. |
+
+Stable Batches retrieve, delete, cancel and results use
+`anthropic_path:path_template/2`, corresponding to the pinned
+[`path_template` utility](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/_utils/_path.py#L78).
+The Erlang helper takes nonempty UTF-8 binary values, supports path and query
+substitution and returns tagged validation errors. Python also coerces values
+and supports fragments. The four public Erlang callers report template failures
+as `{error, {invalid_option, path}}`.
 
 ## Stream operations
 

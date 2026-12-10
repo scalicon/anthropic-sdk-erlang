@@ -245,11 +245,36 @@ supervision(_) ->
     ],
     {ok, #{restart := temporary, shutdown := 5000, type := worker}} =
         supervisor:get_childspec(anthropic_sup, Id),
+    Monitor = monitor(process, Pid),
     ok = anthropic_client:close(Client),
-    {error, not_found} = supervisor:get_childspec(anthropic_sup, Id),
+    Deadline = erlang:monotonic_time(millisecond) + 5000,
+    receive
+        {'DOWN', Monitor, process, Pid, {shutdown, {client_closed, Id}}} -> ok;
+        {'DOWN', Monitor, process, Pid, Reason} -> error({unexpected_coordinator_exit, Reason})
+    after 5000 -> error(coordinator_did_not_stop)
+    end,
+    {error, not_found} = wait_for_child_removal(Id, Deadline),
     receive
         fetched -> error(credential_fetch_during_init)
     after 0 -> ok
+    end.
+
+-doc "Wait for the supervisor to consume the terminated temporary child's exit signal.".
+-spec wait_for_child_removal(reference(), integer()) ->
+    {error, not_found} | {error, {child_still_present, supervisor:child_spec()}}.
+wait_for_child_removal(Id, Deadline) ->
+    case supervisor:get_childspec(anthropic_sup, Id) of
+        {error, not_found} = Removed ->
+            Removed;
+        {ok, Spec} ->
+            case Deadline - erlang:monotonic_time(millisecond) of
+                Remaining when Remaining > 0 ->
+                    receive
+                    after min(5, Remaining) -> wait_for_child_removal(Id, Deadline)
+                    end;
+                _ ->
+                    {error, {child_still_present, Spec}}
+            end
     end.
 
 -doc "Return the same cleanup error from all views when owned transport cannot confirm close.".

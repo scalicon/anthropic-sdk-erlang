@@ -20,6 +20,8 @@ argument and returns the JSON body decoded into a map with binary keys.
 
 -export_type([batch_request/0, create_params/0, list_params/0]).
 
+-define(BATCH_PATH, "/v1/messages/batches/{message_batch_id}").
+
 -doc """
 One request of a batch. `custom_id` is 1 to 64 characters of letters, digits,
 `-` and `_`, unique within the batch; it identifies the request in the results.
@@ -65,7 +67,7 @@ The request is idempotent and can be used to poll for completion.
     MessageBatchId :: binary()
 ) -> {ok, #{binary() => json:decode_value()}} | {error, term()}.
 retrieve(Client, MessageBatchId) when is_binary(MessageBatchId), MessageBatchId =/= <<>> ->
-    request(get, Client, path(MessageBatchId), none);
+    request_batch(get, Client, <<?BATCH_PATH>>, MessageBatchId, none);
 retrieve(_, MessageBatchId) ->
     empty_id_error(MessageBatchId).
 
@@ -106,7 +108,7 @@ Returns `{ok, #{<<"id">> => Id, <<"type">> => <<"message_batch_deleted">>}}`.
     MessageBatchId :: binary()
 ) -> {ok, #{binary() => json:decode_value()}} | {error, term()}.
 delete(Client, MessageBatchId) when is_binary(MessageBatchId), MessageBatchId =/= <<>> ->
-    request(delete, Client, path(MessageBatchId), none);
+    request_batch(delete, Client, <<?BATCH_PATH>>, MessageBatchId, none);
 delete(_, MessageBatchId) ->
     empty_id_error(MessageBatchId).
 
@@ -122,15 +124,16 @@ requests.
     MessageBatchId :: binary()
 ) -> {ok, #{binary() => json:decode_value()}} | {error, term()}.
 cancel(Client, MessageBatchId) when is_binary(MessageBatchId), MessageBatchId =/= <<>> ->
-    request(post, Client, path(MessageBatchId) ++ "/cancel", #{});
+    request_batch(post, Client, <<?BATCH_PATH, "/cancel">>, MessageBatchId, #{});
 cancel(_, MessageBatchId) ->
     empty_id_error(MessageBatchId).
 
 -doc """
 Returns the results of an ended batch.
 
-The batch is retrieved first. Its `results_url` must be relative to the client
-base URL or share its origin. The `.jsonl` file is decoded into a list with one map per request:
+The batch is retrieved first. Its `results_url` may interpolate the batch ID
+and must be relative to the client base URL or share its origin.
+The `.jsonl` file is decoded into a list with one map per request:
 `#{<<"custom_id">> => Id, <<"result">> => Result}`, where `Result` has
 `<<"type">>` `<<"succeeded">>` (with `<<"message">>`), `<<"errored">>` (with
 `<<"error">>`), `<<"canceled">>` or `<<"expired">>`. Results are not in the
@@ -146,26 +149,31 @@ not JSON.
 ) -> {ok, [#{binary() => json:decode_value()}]} | {error, term()}.
 results(Client, MessageBatchId) when is_binary(MessageBatchId), MessageBatchId =/= <<>> ->
     case retrieve(Client, MessageBatchId) of
-        {ok, Batch} -> retrieve_results(Client, Batch);
+        {ok, Batch} -> retrieve_results(Client, MessageBatchId, Batch);
         {error, _} = Error -> Error
     end;
 results(_, MessageBatchId) ->
     empty_id_error(MessageBatchId).
 
--doc "Extract the results URL only after successful retrieval of the batch.".
--spec retrieve_results(anthropic_client:client(), #{binary() => json:decode_value()}) ->
+-doc "Expand the returned URL before resolving its origin and downloading the results.".
+-spec retrieve_results(anthropic_client:client(), binary(), #{binary() => json:decode_value()}) ->
     {ok, [json:decode_value()]} | {error, term()}.
-retrieve_results(Client, Batch) ->
+retrieve_results(Client, MessageBatchId, Batch) ->
     case results_url(Batch) of
-        {ok, Url} -> download_results(anthropic_client:without_profile_header(Client), Url);
-        {error, _} = Error -> Error
+        {ok, Template} ->
+            case batch_target(Template, MessageBatchId) of
+                {ok, Url} -> download_results(anthropic_client:without_profile_header(Client), Url);
+                {error, _} = Error -> Error
+            end;
+        {error, _} = Error ->
+            Error
     end.
 
 -doc "Download and decode JSONL only when the results URL passes the origin check.".
--spec download_results(anthropic_client:client(), string()) ->
+-spec download_results(anthropic_client:client(), binary()) ->
     {ok, [json:decode_value()]} | {error, term()}.
 download_results(Client, Url) ->
-    case anthropic_http:dispatch_raw(Client, list_to_binary(Url)) of
+    case anthropic_http:dispatch_raw(Client, Url) of
         {ok, Body} -> decode_jsonl(Body);
         {error, _} = Error -> Error
     end.
@@ -173,6 +181,25 @@ download_results(Client, Url) ->
 %% ===================
 %% Internal functions
 %% ===================
+
+-doc "Expand the batch target before dispatching a request without profile headers.".
+-spec request_batch(
+    get | post | delete, anthropic_client:client(), binary(), binary(), map() | none
+) ->
+    {ok, map()} | {error, term()}.
+request_batch(Method, Client, Template, MessageBatchId, Body) ->
+    case batch_target(Template, MessageBatchId) of
+        {ok, Target} -> request(Method, Client, binary_to_list(Target), Body);
+        {error, _} = Error -> Error
+    end.
+
+-doc "Translate path helper failures to the existing public request path error.".
+-spec batch_target(binary(), binary()) -> {ok, binary()} | {error, {invalid_option, path}}.
+batch_target(Template, MessageBatchId) ->
+    case anthropic_path:path_template(Template, #{message_batch_id => MessageBatchId}) of
+        {ok, _} = Target -> Target;
+        {error, _} -> {error, {invalid_option, path}}
+    end.
 
 -doc """
 Sends a request built from the client settings; `Body` is `none` for `get` and `delete`.
@@ -211,16 +238,11 @@ send(Method, Client, Endpoint, Body) ->
         headers => [#{name => <<"accept">>, value => <<"application/json">>}]
     }).
 
--doc "The path of a batch, with the id escaped as one path segment.".
--spec path(MessageBatchId :: binary()) -> [byte(), ...].
-path(MessageBatchId) ->
-    "/v1/messages/batches/" ++ binary_to_list(uri_string:quote(MessageBatchId)).
-
 -doc "`results_url` of a batch, or `{error, Reason}` while it is `null`.".
 -spec results_url(Batch :: #{binary() => json:decode_value()}) ->
-    {ok, string()} | {error, binary()}.
+    {ok, binary()} | {error, binary()}.
 results_url(#{<<"results_url">> := Url}) when is_binary(Url) ->
-    {ok, binary_to_list(Url)};
+    {ok, Url};
 results_url(#{<<"processing_status">> := Status}) when is_binary(Status) ->
     {error, <<"No results_url for the given batch; has it finished processing? ", Status/binary>>};
 results_url(_) ->

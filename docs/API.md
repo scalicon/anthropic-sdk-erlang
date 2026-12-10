@@ -1335,9 +1335,22 @@ results request uses same-origin validation before sending credentials.
 | `list/1`, `list/2` | `GET` `base_url` + `/v1/messages/batches`, with the query of [`list/2`](#anthropic_client_messages_batcheslist2) |
 | `cancel/2` | `POST` `base_url` + `/v1/messages/batches/{message_batch_id}/cancel`, body `{}` |
 | `delete/2` | `DELETE` `base_url` + `/v1/messages/batches/{message_batch_id}` |
-| `results/2` | `GET` `base_url` + `/v1/messages/batches/{message_batch_id}`, then `GET` `base_url` + the path of `results_url` |
+| `results/2` | Retrieve the batch, then `GET` its expanded, same-origin `results_url` |
 
-`message_batch_id` is escaped as one path segment.
+`message_batch_id` is a nonempty UTF-8 binary. The SDK percent-encodes
+slash and literal percent so the ID occupies one URI segment. Dot segments,
+escaped dot segments and semicolon-prefixed segments return
+`{error, {invalid_option, path}}` before sending the affected request.
+Empty IDs keep the existing ID validation error.
+
+`anthropic_path:path_template/2` takes a binary template and atom-keyed
+bindings with nonempty UTF-8 binary values. Path and query placeholders use
+different RFC 3986 encoding rules. In the query, values encode ampersand and
+equals so each binding stays within one value. The helper returns
+`{ok, Target}` or `{error, invalid_template | invalid_bindings |
+invalid_segment | {missing_binding, Name}}`, where `Name` is a binary.
+The helper rejects URI fragments, user info, network-path references and
+placeholders in the authority. The transport still checks the target origin.
 
 ### Common return values
 
@@ -1545,8 +1558,8 @@ A batch that was deleted gives a 404 `not_found_error` afterwards. See also
 Returns the results of a batch that has ended. The Python SDK equivalent is
 `client.messages.batches.results`.
 
-The SDK retrieves the batch first, then downloads the JSONL at
-`results_url`. A relative URL resolves under the Client base path. An
+The SDK retrieves the batch first, expands any `{message_batch_id}` in
+`results_url`, then downloads the JSONL. A relative URL resolves under the Client base path. An
 absolute URL must match the Client scheme, host and effective port.
 Cross-origin URLs are rejected before the second GET. Redirects are not
 followed. The response is held in memory and each JSONL record becomes a map.

@@ -6,7 +6,7 @@
 -moduledoc """
 Common Test suite for `anthropic_client_messages_batches`.
 
-The requests go to a local `anthropic_https_server` that answers with a canned
+The requests go to a local `anthropic_https_fixture` that answers with a canned
 HTTP response, as in `anthropic_client_messages_SUITE`. `results/2` makes two
 requests (the batch, then its `results_url`), so the `results_*` cases give the
 server one response per request, in order.
@@ -41,6 +41,10 @@ Cases:
     results_ended/1,
     results_in_progress/1,
     results_cross_origin/1,
+    path_segments/1,
+    invalid_path/1,
+    results_template/1,
+    invalid_results_template/1,
     retrieve/1,
     retrieve_not_found/1
 ]).
@@ -58,7 +62,11 @@ all() ->
         results_cross_origin,
         retrieve_not_found,
         missing_requests,
-        empty_id
+        empty_id,
+        path_segments,
+        invalid_path,
+        results_template,
+        invalid_results_template
     ].
 
 init_per_suite(Config) ->
@@ -68,6 +76,18 @@ init_per_suite(Config) ->
 end_per_suite(_) ->
     ok.
 
+init_per_testcase(Case, Config) when Case =:= path_segments; Case =:= invalid_path ->
+    start(response(retrieve), Config);
+init_per_testcase(results_template, Config) ->
+    start(
+        [
+            json_response(#{results_url => <<"files/{message_batch_id}?id={message_batch_id}">>}),
+            {200, [{content_type, "application/binary"}], <<"{\"custom_id\":\"fixture\"}\n">>}
+        ],
+        Config
+    );
+init_per_testcase(invalid_results_template, Config) ->
+    start(json_response(#{results_url => <<"files/../{message_batch_id}">>}), Config);
 init_per_testcase(Case, Config) ->
     start(response(Case), Config).
 
@@ -214,6 +234,62 @@ empty_id(Config) ->
         end,
         [retrieve, delete, cancel, results]
     ).
+
+-doc "Observe one encoded ID segment in GET, DELETE and POST on the public API.".
+-spec path_segments(list()) -> ok.
+path_segments(Config) ->
+    Client = client(Config),
+    ID = <<"é/%:@?&="/utf8>>,
+    {ok, _} = anthropic_client_messages_batches:retrieve(Client, ID),
+    {ok, _} = anthropic_client_messages_batches:delete(Client, ID),
+    {ok, _} = anthropic_client_messages_batches:cancel(Client, ID),
+    Target = "/v1/messages/batches/%C3%A9%2F%25:@%3F&=",
+    Cancel = Target ++ "/cancel",
+    [
+        #{uri := Target, method := "GET"},
+        #{uri := Target, method := "DELETE"},
+        #{uri := Cancel, method := "POST"}
+    ] =
+        anthropic_https_fixture:requests(proplists:get_value(server, Config)),
+    ok.
+
+-doc "Reject unsafe IDs at all four public entrypoints before any wire request.".
+-spec invalid_path(list()) -> ok.
+invalid_path(Config) ->
+    Client = client(Config),
+    lists:foreach(
+        fun(ID) ->
+            lists:foreach(
+                fun(Fun) ->
+                    {error, {invalid_option, path}} =
+                        anthropic_client_messages_batches:Fun(Client, ID)
+                end,
+                [retrieve, delete, cancel, results]
+            )
+        end,
+        [<<".">>, <<"..;param">>, <<";empty">>, <<255>>]
+    ),
+    [] = anthropic_https_fixture:requests(proplists:get_value(server, Config)),
+    ok.
+
+-doc "Interpolate a returned path and query template while preserving the client base path.".
+-spec results_template(list()) -> ok.
+results_template(Config) ->
+    #{base_url := Base} = anthropic_client:config(client(Config)),
+    {ok, View} = anthropic_client:copy(client(Config), #{base_url => Base ++ "/prefix"}),
+    {ok, [#{<<"custom_id">> := <<"fixture">>}]} =
+        anthropic_client_messages_batches:results(View, <<"x/y&z">>),
+    [#{uri := "/prefix/v1/messages/batches/x%2Fy&z"}, #{uri := "/prefix/files/x%2Fy&z?id=x/y%26z"}] =
+        anthropic_https_fixture:requests(proplists:get_value(server, Config)),
+    ok.
+
+-doc "Reject a returned template with an unsafe segment after lookup and before the results GET.".
+-spec invalid_results_template(list()) -> ok.
+invalid_results_template(Config) ->
+    {error, {invalid_option, path}} =
+        anthropic_client_messages_batches:results(client(Config), batch_a_id()),
+    [#{method := "GET"}] = anthropic_https_fixture:requests(proplists:get_value(server, Config)),
+    ok.
 
 %% ===================
 %% Helpers
