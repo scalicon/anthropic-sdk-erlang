@@ -16,21 +16,23 @@ left over is kept in the state until the rest arrives.
 {[#{event => <<"ping">>, data => <<"{}">>}], ...}
 ```
 
-Only the `event` and `data` fields are kept; `id`, `retry`, comment lines and
-unknown fields are ignored, as in the Python and Go SDKs.
+Retains event metadata and original lines for raw consumers.
 
 See the [SSE specification](https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation).
 """.
 
--export([new/0, decode/2]).
+-export([new/0, decode/2, finish/1]).
 
--export_type([decoder/0, event/0]).
+-export_type([decoder/0, event/0, frame/0]).
 
 -doc "Decoder state. Create it with `new/0` and thread it through `decode/2`.".
 -opaque decoder() :: #{
     buffer := binary(),
     event := binary() | undefined,
-    data := [binary()]
+    data := [binary()],
+    id := binary() | undefined,
+    retry := integer() | undefined,
+    raw := [binary()]
 }.
 
 -doc """
@@ -41,8 +43,14 @@ not send one. `data` is every `data` field of the event joined with `\\n`.
 """.
 -type event() :: #{
     event := binary() | undefined,
-    data := binary()
+    data := binary(),
+    id := binary() | undefined,
+    retry := integer() | undefined,
+    raw := [binary()]
 }.
+
+-doc "A completed event or a terminal UTF-8 decoding failure, in wire order.".
+-type frame() :: event() | invalid_utf8.
 
 -doc "Returns the state of a decoder that has not seen any input yet.".
 %% `new/0` can only ever return the one empty decoder, which `underspecs` reads
@@ -50,18 +58,41 @@ not send one. `data` is every `data` field of the event joined with `\\n`.
 -dialyzer({nowarn_function, new/0}).
 -spec new() -> decoder().
 new() ->
-    #{buffer => <<>>, event => undefined, data => []}.
+    #{
+        buffer => <<>>,
+        event => undefined,
+        data => [],
+        id => undefined,
+        retry => undefined,
+        raw => []
+    }.
 
 -doc """
 Decodes the next chunk of the body.
 
-Returns `{Events, NewState}`, where `Events` are the events completed by this
-chunk, in the order they arrived, and `NewState` carries the incomplete tail
-over to the next call.
+Returns `{Frames, NewState}` with the events completed in this chunk in wire
+order. A malformed UTF-8 line ends the sequence with `invalid_utf8`.
+Otherwise, the new state carries the incomplete tail into the next call.
 """.
--spec decode(Chunk :: binary(), State :: decoder()) -> {[event()], decoder()}.
+-spec decode(Chunk :: binary(), State :: decoder()) -> {[frame()], decoder()}.
 decode(Chunk, #{buffer := Buffer} = State) ->
     decode_lines(<<Buffer/binary, Chunk/binary>>, State#{buffer := <<>>}, []).
+
+-doc "Complete a trailing CR delimiter at EOF and check the tail without dispatching an unterminated event.".
+-spec finish(decoder()) -> {[frame()], decoder()}.
+finish(#{buffer := Buffer} = State) ->
+    case byte_size(Buffer) > 0 andalso binary:last(Buffer) =:= 13 of
+        true -> decode(<<10>>, State);
+        false -> {utf8_tail(Buffer), State}
+    end.
+
+-doc "Validate the final unterminated line without dispatching it.".
+-spec utf8_tail(binary()) -> [invalid_utf8].
+utf8_tail(Bytes) ->
+    case unicode:characters_to_binary(Bytes) of
+        Bytes -> [];
+        _ -> [invalid_utf8]
+    end.
 
 %% ===================
 %% Internal functions
@@ -73,46 +104,66 @@ which is then kept in the buffer. A line ends with `\\r\\n`, `\\n` or `\\r`; a
 `\\r` that ends `Rest` is kept in the buffer too, as the `\\n` of it may come
 with the next chunk. `Acc` holds the events decoded so far, most recent first.
 """.
--spec decode_lines(Rest :: binary(), State :: decoder(), Acc :: [event()]) ->
-    {[event()], decoder()}.
+-spec decode_lines(Rest :: binary(), State :: decoder(), Acc :: [frame()]) ->
+    {[frame()], decoder()}.
 decode_lines(Rest, State, Acc) ->
     case binary:split(Rest, [<<"\r\n">>, <<"\n">>, <<"\r">>]) of
         [Line, Tail] when Tail =/= <<>>; binary_part(Rest, byte_size(Rest), -1) =/= <<"\r">> ->
-            case decode_line(Line, State) of
-                {event, Event, NewState} -> decode_lines(Tail, NewState, [Event | Acc]);
-                {continue, NewState} -> decode_lines(Tail, NewState, Acc)
+            case utf8_tail(Line) of
+                [] -> decode_valid_line(Line, Tail, State, Acc);
+                [invalid_utf8] -> {lists:reverse([invalid_utf8 | Acc]), State}
             end;
         _ ->
             {lists:reverse(Acc), State#{buffer := Rest}}
     end.
 
+-doc "Fold a validated line and continue until the next delimiter or terminal error.".
+-spec decode_valid_line(binary(), binary(), decoder(), [frame()]) -> {[frame()], decoder()}.
+decode_valid_line(Line, Tail, State, Acc) ->
+    case decode_line(Line, State) of
+        {event, Event, Next} -> decode_lines(Tail, Next, [Event | Acc]);
+        {continue, Next} -> decode_lines(Tail, Next, Acc)
+    end.
+
 -doc """
 Folds one line into the state.
 
-An empty line dispatches the event that the preceding lines built, unless
-nothing was collected. A line starting with `:` is a comment. Any other line
-is a `Field:Value` pair, with one optional space after the colon; only the
-`event` and `data` fields are kept.
+An empty line dispatches collected fields. The last event ID survives
+dispatch; retry and raw lines belong to the current event.
 """.
--spec decode_line(Line :: binary(), State :: decoder()) ->
-    {event, event(), decoder()} | {continue, decoder()}.
-decode_line(<<>>, #{event := undefined, data := []} = State) ->
-    {continue, State};
-decode_line(<<>>, #{event := Event, data := Data} = State) ->
-    Dispatched = #{event => Event, data => join_data(Data)},
-    {event, Dispatched, State#{event := undefined, data := []}};
-decode_line(<<":", _/binary>>, State) ->
-    {continue, State};
-decode_line(Line, State) ->
+-spec decode_line(binary(), decoder()) -> {event, event(), decoder()} | {continue, decoder()}.
+decode_line(<<>>, #{event := undefined, data := [], id := Id, retry := undefined} = State) when
+    Id =:= undefined; Id =:= <<>>
+->
+    {continue, State#{raw := []}};
+decode_line(<<>>, #{event := Event, data := Data, id := Id, retry := Retry, raw := Raw} = State) ->
+    Dispatched = #{
+        event => Event, data => join_data(Data), id => Id, retry => Retry, raw => lists:reverse(Raw)
+    },
+    {event, Dispatched, State#{event := undefined, data := [], retry := undefined, raw := []}};
+decode_line(Line, #{raw := Raw} = State) ->
     {Field, Value} = split_field(Line),
-    {continue, add_field(Field, Value, State)}.
+    {continue, add_field(Field, Value, State#{raw := [Line | Raw]})}.
 
--doc "Adds a field to the event being built; an unknown field is ignored.".
--spec add_field(Field :: binary(), Value :: binary(), State :: decoder()) -> decoder().
+-doc "Record recognized fields while preserving all original wire lines separately.".
+-spec add_field(binary(), binary(), decoder()) -> decoder().
+add_field(<<"event">>, <<>>, State) ->
+    State#{event := undefined};
 add_field(<<"event">>, Value, State) ->
     State#{event := Value};
 add_field(<<"data">>, Value, #{data := Data} = State) ->
     State#{data := [Value | Data]};
+add_field(<<"id">>, Value, State) ->
+    case binary:match(Value, <<0>>) of
+        nomatch -> State#{id := Value};
+        _ -> State
+    end;
+add_field(<<"retry">>, Value, State) ->
+    try binary_to_integer(string:trim(Value)) of
+        Retry -> State#{retry := Retry}
+    catch
+        error:badarg -> State
+    end;
 add_field(_, _, State) ->
     State.
 

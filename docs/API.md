@@ -8,44 +8,47 @@ See the [Python to Erlang API mapping](PYTHON-ERLANG-API-MAPPING.md) for the cor
 -spec new(Opts :: anthropic_client:opts()) -> {ok, anthropic_client:client()} | {error, binary()}.
 ```
 
-Creates a client configuration for the Anthropic API. The client is a map with
-atom keys that holds the credentials, the API URL, the API version and the
-timeout and retry settings.
+Creates an opaque Client handle for a new supervised context. Start the
+`anthropic` application first. The constructor validates settings and
+credentials locally. It opens the first connection on request.
 
-`Opts` is merged over the defaults, so every key you pass wins. Keys that are
-not listed below are kept in the result unchanged.
+Pass either `api_key` or `auth_token`. An omitted or `undefined` credential
+does not count as explicit. When both are absent, the first nonempty value in
+`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` wins, in that order. An invalid
+explicit value fails during client construction and prevents fallback. The
+pinned Python client builds an empty Bearer value for an explicit empty
+string, while Erlang rejects it during construction.
 
-```erlang
-1> anthropic_client:new(#{api_key => "sk-ant-..."}).
-{ok, #{api_key => "sk-ant-...",
-       base_url => "https://api.anthropic.com",
-       version => "2023-06-01",
-       connect_timeout => 5000,
-       recv_timeout => 60000,
-       max_retries => 2,
-       anthropic_user_profile_id => "",
-       anthropic_workspace_id => "",
-       cacertfile => undefined}}
-```
+Both credential sources send Bearer authentication by default. To migrate a
+deployment that still expects the previous header, pass
+`auth_mode => legacy_x_api_key` with an API key. To retain the previous wire
+version, pass `version => "2023-06-01"`.
+
+`ANTHROPIC_CUSTOM_HEADERS` accepts newline-separated `name: value` entries.
+Names are case-insensitive and the last entry for a name wins. Explicit
+`default_headers` override environment entries. A layer can remove a header
+with `omit`. Credential, host and HTTP framing headers are protected. Invalid
+field names and values fail at construction; folded values and non-ASCII
+field values are unsupported. Lines without a colon are ignored.
 
 ### Options
 
 | Key | Type                            | Default | Description |
 |-----|---------------------------------|---------|-------------|
 | `api_key` | `string()`, non-empty, visible ASCII | `ANTHROPIC_API_KEY` environment variable | API key. See [API key resolution](#api-key-resolution). |
-| `base_url` | `string()`                      | `"https://api.anthropic.com"` | Base URL of the API. |
-| `version` | `string()`                      | `"2023-06-01"` | Value of the `anthropic-version` header. |
+| `auth_token` | `string()`, non-empty, visible ASCII | `ANTHROPIC_AUTH_TOKEN` fallback | Static Bearer token. |
+| `base_url` | `string()` | `ANTHROPIC_BASE_URL` or `"https://api.anthropic.com"` | Explicit URL, then environment, then selected credential origin, then the service default. Use HTTPS for real credentials. |
+| `version` | `string()`                      | `"2026-10-21"` | Value of the `anthropic-version` header. |
 | `connect_timeout` | `non_neg_integer()`, milliseconds | `5000` | Time allowed to establish a connection. `infinity` is not accepted. |
 | `recv_timeout` | `non_neg_integer()`, milliseconds | `60000` | Time allowed to receive a response. `infinity` is not accepted. |
-| `max_retries` | `non_neg_integer()`             | `2` | Attempts after the first request for transient errors; `0` sends the request once. See [Retries](#retries). |
+| `max_retries` | `non_neg_integer()` | `2` | Extra SDK attempts. With `0`, there is at most one wire send. See [Retries](#retries). |
 | `anthropic_user_profile_id` | `string()`                      | `""` | User profile ID to attribute the requests to. Use it when acting on behalf of a party other than your organization. `anthropic_client_messages:create/2` and `anthropic_client_messages_batches:create/2` send it as the `anthropic-user-profile-id` header. An empty string sends no header. |
 | `anthropic_workspace_id` | `string()`                      | `""` | Workspace ID to select the Workspace for the requests, for example `"wrkspc_..."`. Every request sends it as the `anthropic-workspace-id` header. An empty string sends no header. |
 | `cacertfile` | `file:filename()` | `undefined` | Path to a PEM file with the CA certificates the API server is verified against. See [Server certificate verification](#server-certificate-verification). |
 
-`anthropic_client:new/1` checks the shape of `api_key`, `connect_timeout`,
-`recv_timeout` and `max_retries`, so a wrong value is reported before
-any request is sent. The key itself is not checked against the API. The other
-options are used as given.
+See [Client lifetime and extensions](#client-lifetime-and-extensions) for
+timeouts, protocol selection, credential providers, profiles, transport,
+middleware and tracing. The server checks credential validity on the request.
 
 A visible ASCII string holds only the characters `$!`..`$~`: no spaces, control
 characters such as `\r\n`, or non-ASCII characters. Binaries are rejected, pass
@@ -55,30 +58,19 @@ characters such as `\r\n`, or non-ASCII characters. Binaries are rejected, pass
 
 The first match wins:
 
-1. `api_key` in `Opts`. It must be a non-empty visible ASCII string, otherwise
-   `{error, _}` is returned and the environment is not consulted.
-2. The `ANTHROPIC_API_KEY` environment variable. An empty value counts as not
-   set; any other value must pass the same check as `api_key`.
+1. A selected explicit credentials provider or one explicit `api_key` or
+   `auth_token`. Invalid or conflicting explicit sources fail construction.
+2. `ANTHROPIC_API_KEY`, then `ANTHROPIC_AUTH_TOKEN`. Empty environment
+   values are treated as absent. A nonempty value must pass validation.
 
 ### Server certificate verification
 
 `cacertfile` sets the trusted store for `https` requests. It is `undefined` by
-default, and then no `ssl` option is passed to `httpc`, which leaves its
-defaults in place: the server certificate is verified against the trust store
-of the operating system, and the hostname is checked. This is the default of
-`httpc` on OTP 27 and later, the releases the SDK supports.
+default. Gun verifies the TLS peer using the system trust store, and checks
+the hostname. The SDK supports OTP 27 and later.
 
-With `cacertfile` set, every request is made with:
-
-```erlang
-{ssl, [{verify, verify_peer},
-       {cacertfile, CaCertFile},
-       {customize_hostname_check,
-        [{match_fun, public_key:pkix_verify_hostname_match_fun(https)}]}]}
-```
-
-Use it for a private CA or a corporate TLS proxy. Only the certificates in that file are trusted, the store
-of the operating system is then not consulted.
+Use `cacertfile` for a private CA or a corporate CA. It replaces the system
+trust store for that Client. TLS peer and hostname checks remain enabled.
 
 No client certificate is ever sent: the SDK sets neither `certfile` nor `cert`,
 so it does not support mTLS.
@@ -91,7 +83,6 @@ A certificate obtained from a CA may need to be converted to PEM first.
 
 ```erlang
 {ok, Client} = anthropic_client:new(#{
-    api_key => "sk-ant-...",
     cacertfile => "/etc/ssl/certs/corporate-ca.pem"
 }).
 ```
@@ -100,47 +91,36 @@ A certificate obtained from a CA may need to be converted to PEM first.
 
 | Result | When |
 |--------|------|
-| `{ok, Client}` | A valid key was found and the options have the right shape. `Client` is a map with atom keys. |
+| `{ok, Client}` | The credentials and options passed validation. `Client` is an opaque handle. |
 | `{error, <<"api_key MUST be a non-empty string of visible ASCII characters">>}` | `api_key` is in `Opts` but is not a non-empty visible ASCII string, for example `""`, `<<"sk-ant-...">>`, `1` or `[sk_ant]`. |
-| `{error, <<"api_key is not set in Opts or in the ANTHROPIC_API_KEY environment variable">>}` | `Opts` has no `api_key` and the `ANTHROPIC_API_KEY` environment variable is not set or is empty. |
+| `{error, <<"api_key is not set in Opts or in the ANTHROPIC_API_KEY environment variable">>}` | No explicit credential source or nonempty environment key/token is available. |
 | `{error, <<"ANTHROPIC_API_KEY MUST be a string of visible ASCII characters">>}` | `Opts` has no `api_key` and `ANTHROPIC_API_KEY` holds other characters, for example a space. |
 | `{error, <<"connect_timeout MUST be a non-negative integer">>}` | `connect_timeout` is, for example, `-1`, `infinity` or `"5000"`. |
 | `{error, <<"recv_timeout MUST be a non-negative integer">>}` | `recv_timeout` is, for example, `-1`, `infinity` or `1.5`. |
 | `{error, <<"max_retries MUST be a non-negative integer">>}` | `max_retries` is, for example, `-1` or `two`. |
 
-The API key is checked first, then the options in the order above; only the
-first error is returned.
-
 `anthropic_client:new/1` does not raise for a missing or invalid key or option.
-It returns `{error, Reason}`, where `Reason` is a binary.
+It returns `{error, Reason}`, where `Reason` is a binary. This table shows
+representative validation failures. Additional errors cover conflicting sources,
+invalid headers or version, and an application that has not been started.
 
 ### Examples
 
-Read the key from the environment:
+Use the [quick start](../README.md#quick-start) for a request with guaranteed
+Client cleanup. With credentials supplied through the environment, these options
+override the receive timeout and retry limit:
 
 ```erlang
-true = os:putenv("ANTHROPIC_API_KEY", "sk-ant-..."),
-{ok, Client} = anthropic_client:new(#{}).
+Options = #{recv_timeout => 600000, max_retries => 5}.
 ```
 
-Override defaults:
+Select a workspace and a user profile at construction:
 
 ```erlang
-{ok, Client} = anthropic_client:new(#{
-    api_key => "sk-ant-...",
-    recv_timeout => 600000,
-    max_retries => 5
-}).
-```
-
-Select a workspace and a user profile for every request made with the client:
-
-```erlang
-{ok, Client} = anthropic_client:new(#{
-    api_key => "sk-ant-...",
+Options = #{
     anthropic_workspace_id => "wrkspc_...",
     anthropic_user_profile_id => "<user profile id>"
-}).
+}.
 ```
 
 ## `anthropic_client_messages:create/2`
@@ -158,7 +138,7 @@ single question and for a stateless multi-turn conversation.
 The Python SDK equivalent is `client.messages.create`, see its
 [usage example](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#usage).
 
-`Client` is the map returned by `anthropic_client:new/1`. The client supplies the API key,
+`Client` is the handle returned by `anthropic_client:new/1`. The client supplies credentials,
 the URL, the API version and the timeouts. `Params` holds only the request body.
 
 ```erlang
@@ -236,15 +216,15 @@ messages => [
 | URL | `base_url` of the client + `/v1/messages` |
 | `content-type` | `application/json` |
 | `accept` | `text/event-stream`, only with `stream => true` |
-| `x-api-key` | `api_key` of the client |
+| `authorization` | Bearer followed by the selected API key or auth token. Set `auth_mode => legacy_x_api_key` for the legacy key header. |
 | `anthropic-version` | `version` of the client |
 | `anthropic-user-profile-id` | `anthropic_user_profile_id` of the client, only when it is not `""` |
 | `anthropic-workspace-id` | `anthropic_workspace_id` of the client, only when it is not `""` |
 | body | `Params` encoded as JSON |
 
-`connect_timeout` and `recv_timeout` of the client are the connect timeout and
-the response timeout of the request. `cacertfile` of the client, when it is not
-`undefined`, adds the `ssl` option that verifies the server, see
+`connect_timeout` and `recv_timeout` control the connection and response
+budgets. For an HTTPS origin, `cacertfile` replaces the system trust store,
+see
 [Server certificate verification](#server-certificate-verification).
 
 ### Return values
@@ -255,7 +235,7 @@ the response timeout of the request. `cacertfile` of the client, when it is not
 | `{ok, Stream}` | Only with `stream => true`: the answer has started. Read it with `anthropic_stream:next/1`, see [Streaming](#streaming). |
 | `{error, {invalid_response, Body}}` | The API answered with a 2xx status but the body is empty, is not JSON or is not a JSON object, for example the HTML page of a proxy. `Body` is the raw binary. |
 | `{error, {http_error, Error}}` | The API answered with any other status. See [HTTP errors](#http-errors). |
-| `{error, Reason}` | The request did not get an answer, for example a refused connection or a timeout. `Reason` is the error from `httpc`. |
+| `{error, Reason}` | The request did not get an answer, for example a refused connection or a timeout. `Reason` is the transport error. |
 | `{error, <<"Missed required fields for message API. Please provide model, max_tokens, messages.">>}` | `Params` has no `model`, `max_tokens` or `messages` key. No request is sent. |
 
 `anthropic_client_messages:create/2` returns these results and does not raise for them.
@@ -298,29 +278,27 @@ The text of the answer is in the first text block:
 
 Redirects are never followed, for streamed requests too. A `301`, `302`, `303`,
 `307` or `308` answer is returned as `{error, {http_error, #{status => 307, ...}}}`
-and nothing is sent to its `Location`, so the `x-api-key` header and the request
+and nothing is sent to its `Location`, so the credential header and the request
 body cannot reach another host, or be sent over plain `http://`. If your
 `base_url` sits behind a redirect, set it to the final URL.
 
-This does not depend on the OTP release (27 or later). The SDK sets
-`{autoredirect, false}` itself, so it does not rely on the fixes for the
-[`httpc` advisory](https://github.com/erlang/otp/security/advisories/GHSA-m75x-4vwg-ggjh)
-(OTP 29.1.2, 28.5.0.8 and 27.3.4.19), which is about `Authorization` and
-`Proxy-Authorization`, not `x-api-key`. The `redirect` cases of the test
-suites use local servers and a dummy key to check that nothing reaches the
-`Location` server.
+Loopback fixtures check that the redirect destination receives no request.
 
 ### Retries
 
 `create/2` and `stream/2` retry a request up to `max_retries` more times, with
 the rules of the [Python SDK](https://github.com/anthropics/anthropic-sdk-python)
-(`_base_client.py` at commit `22feda09`):
+(`_base_client.py` at commit `c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5`):
 
   * retried: a failed or timed out connection, and an answer with status
     `408`, `409`, `429` or `5xx`. The header `x-should-retry: true` or `false`
     overrides the status;
-  * not retried: any other status, for example `401`, and an answer that
-    is not what was asked for (`invalid_response`, `invalid_content_type`);
+  * a wire `401` from the first attempt using provider credentials invalidates
+    the rejected cached token. The SDK can fetch a fresh token and send one
+    retry within the same `max_retries` and total deadline. Static credentials
+    do not trigger a refresh;
+  * unexpected response content (`invalid_response`, `invalid_content_type`)
+    does not trigger retry;
   * the wait is `retry-after-ms`, or `retry-after` in seconds or as an HTTP
     date, when the answer has a positive one; otherwise `0.5 * 2^Retry`
     seconds, at most 8, lowered by up to 25% at random.
@@ -329,10 +307,130 @@ Streams are retried only while they are being opened. Once `{ok, Stream}` has
 been returned, an error of the stream is handed to the caller and the request
 is never sent again.
 
-The underlying `httpc` can replay HTTP 503 responses with a positive
-`Retry-After` before the SDK sees the response. Accepted durations and replay
-behavior depend on the inets version. In particular, `max_retries => 0`
-disables SDK retries while leaving the transport behavior in effect.
+Gun's built-in retry setting is zero. For a valid request with
+`max_retries => 0`, the SDK sends at most one HTTP request. Validation,
+deadline expiry and middleware short-circuiting can stop it before sending.
+
+### Buffered generic requests
+
+`anthropic_client:request/2` accepts a map with `method` and a binary
+`path`. `get/2`, `delete/2`, `post/2`, `put/2` and `patch/2` set the
+method and take the same options. Use `body => #{json => Value}` for JSON or
+`body => #{bytes => Bytes}` for raw request bytes. `copy_request/2` returns
+an independent descriptor with the supplied fields replaced.
+
+Query entries are maps with a binary `name` and a binary `value` or `omit`.
+The URL query is the lowest layer, followed by client `default_query` and
+the request query. Each layer replaces all preceding values for the keys it
+mentions. Unmentioned values retain their order. Repeated new entries retain
+their order, and `omit` removes values for its key up to that point. Headers
+use the same replacement rule with case-insensitive names.
+
+The default `mode => parsed` returns `{ok, Value}`. With
+`mode => with_metadata`, success is
+`{ok, #{value => Value, metadata => #{status => Code, headers => Headers}}}`;
+`request_id` is present when observed. Repeated response header entries are
+retained.
+
+Buffered requests accept a typed `timeout` map with `connect_ms`,
+`receive_ms`, and `total_ms`, all integer milliseconds. An omitted setting
+inherits its lower layer. Use `total_ms => undefined` to clear an inherited
+deadline, or `total_ms => 0` to fail before sending. A total deadline covers
+SDK attempts and backoff. The existing streaming consumption timeout remains
+a separate read contract.
+
+### Client lifetime and extensions
+
+Start the application with `application:ensure_all_started(anthropic)`.
+`anthropic_client:new/1` starts an independent supervised context and returns
+an opaque handle. The constructor opens no network connection. `copy/2` and
+`with_options/2` derive immutable views of that same context. Use `new/1`
+for an independent lifetime or a different transport adapter. The creator
+may exit while another process continues using a view. Each operation has
+its own owner.
+
+`is_closed/1` reports whether the shared context has stopped admitting work.
+`close/1` on any view closes the context, cancels admitted work and waits
+for cleanup. It returns `{error, cleanup_timeout}` if cleanup cannot be
+confirmed. Within the request's own callback, `ok` acknowledges the close;
+the coordinator continues cleanup after the callback returns or is cancelled.
+Borrowed components stay open. Stream handles have their own close operation.
+
+The Gun pool reads `transport_limits` at construction. The
+defaults are eight active requests, eight physical connections, up to eight
+idle connections capped by `max_connections`, `keepalive_expiry_ms => null`,
+`pool_wait => false`, and `max_waiters => 0`. A finite keep-alive expiry is in
+milliseconds. Enabling `pool_wait` requires an explicit `max_waiters`. These
+limits apply per Client context. On pool saturation a request receives
+`{error, pool_busy}` unless space is available in its configured wait queue.
+HTTP/1.1 is the default. Use `protocols => [http2]` for strict TLS HTTP/2
+or `[http2,http]` for TLS negotiation with HTTP/1.1 fallback. The two
+orders of dual mode normalize to the same policy. h2c is out of scope.
+
+`credentials` accepts a `fetch` callback that receives `base_url` and an
+optional monotonic `deadline_ms`. Return `{ok, #{token => Binary,
+expires_at_ms => UnixMilliseconds}}` or `{error, ReasonAtom}`. An unexpired
+token can be reused inside the shared context for the same provider and
+network origin. A wire 401 drops the rejected token from that scope. The
+first attempt can retry with a fresh fetch if the retry budget permits.
+Callbacks use the same inputs for both fetches, while the pinned Python
+provider receives `force_refresh=True` for the replacement. Concurrent cache
+misses for the same provider and origin share one fetch. Each waiting request
+has its own deadline. Cancelling the leader stops its fetch without publishing
+a token, and a surviving caller can start a replacement. Set `ownership => owned`
+and supply `close` when the Client should release the provider. `config`
+adds optional `base_url` and headers to a provider. `profile` names an entry
+in the caller-supplied `profiles` map. A copied view inherits this validated
+registry and can select another profile. Profile and config discovery are explicit.
+When a view replaces credentials, it discards the old profile's default
+origin and headers. An explicitly selected origin stays in effect unless
+the view overrides it.
+
+The optional `webhook_key` string overrides `ANTHROPIC_WEBHOOK_SIGNING_KEY`.
+Omission or `undefined` uses the environment default. A non-string value
+returns `{error, <<"Invalid webhook signing key">>}` during construction.
+This setting is independent of request authentication.
+
+The generic request API can carry an explicit `x-stainless-helper` header.
+Set it on a Client view to scope it to a workflow, or omit it on an
+individual request. Automatic tags belong to the resource or helper that
+creates the tagged value, such as Messages parse or Files upload.
+
+Messages creation emits a structured OTP warning for model IDs marked
+deprecated by the pinned reference. The warning includes the model ID and
+its end-of-life date. It does not change the request or response.
+
+A buffered `transport` adapter provides `start`, `cancel` and
+`await_cleanup` callbacks. The starter receives the normalized attempt,
+including a unique `ref` and receiver `owner`. It returns a handle and
+delivers `{anthropic_transport, Ref, Result}` to that receiver. On a started
+attempt cancellation passes the handle; during startup it passes the attempt
+reference. The adapter must support both and confirm release through
+`await_cleanup`. A failed confirmation is reported as
+`{error, {callback_failed, transport_cleanup}}`. This adapter does not expose
+SSE or a lazy response body.
+
+The `middleware` option is an outermost-first list of two-argument callbacks
+for buffered requests and SSE opening. The request view includes a zero-based
+`retries_taken` count. A successful wire SSE opening passes an owned reader
+in `body => {stream, Stream}`. A short-circuit can supply finite SSE bytes
+with `content-type: text/event-stream`.
+Each attempt receives a fresh continuation. Calling it twice returns a
+middleware callback error on the second call. Rewritten requests are validated
+before credentials or transport. The continuation applies rewritten timeout
+phases and can shorten the operation's total deadline within the SDK retry
+limit. A short-circuit produces an attempt trace with `wire => false`.
+`tracing` defaults to `disabled` and
+emits operation and attempt events without authentication values, body or URL.
+For parsed SSE pulls the same optional hook emits `stream_start` on the
+first pull, `stream_item` for each delivered event, and one `stream_stop`
+with outcome `read`, `failed` or `closed`. An explicit close before
+the first pull emits only the terminal event. Raw pulls do not emit start
+or item events. Stream hooks use a separate bounded callback after handoff.
+
+When `mode => with_metadata` a status error includes a `class` atom for the
+generic status family. The service-specific error subtype remains in the
+decoded response body. Legacy parsed error tuples retain their original shape.
 
 ### HTTP errors
 
@@ -483,18 +581,15 @@ run_text() ->
   [Reading in another process](#reading-in-another-process).
 - **Read on demand.** The next part of the answer is read from the connection
   only when you call `next/1`. A slow reader does not fill its mailbox.
-- **Timeouts.** `recv_timeout` of the client is how long `create/2` and
-  `stream/2` wait for the answer to start, and how long `next/1` waits for the
-  next part. It is not a limit for the whole answer, so a long answer is never
-  cut off while parts keep arriving. See [Timeouts](#timeouts).
+- **Timeouts.** The receive timeout bounds opening the answer and waiting for
+  each part. An optional total request deadline also covers opening, retries
+  and backoff through handoff. After handoff each read has its own timeout.
+  See [Timeouts](#timeouts).
 - **Read to the end, or close.** Read a stream until `next/1` returns `eos`
-  or an error. If you stop before that, call `close/1`: the request is
-  cancelled, the rest of the answer is never received, and nothing of it is
-  left in your mailbox. See [Stopping early](#stopping-early). The one
-  exception is an answer that did not start within `recv_timeout`: `httpc`
-  may still deliver a message of that request later. It is harmless, as
-  `next/1` reads only the messages of its own stream, but a `receive` of
-  yours that matches any message should expect it.
+  or an error. If you stop before that, call `close/1` to cancel the request
+  and confirm cleanup. Handle `{error, cleanup_timeout}` if cleanup cannot be
+  confirmed. Close the Client separately when all its work is done.
+  See [Stopping early](#stopping-early).
 - **Read once.** A stream is a value, not an object that changes as it is
   read. Each `next/1` gives the stream to continue with, and a stream that
   `text_stream/3`, `get_final_message/1` or `get_final_text/1` has read to the
@@ -900,7 +995,7 @@ as for any request.
 | `{error, timeout}` | The answer did not start within `recv_timeout`. |
 | `{error, {not_a_stream, Body}}` | The server answered with a success status other than `200` and sent the whole body at once. The Anthropic API does not do this; it can happen with a proxy in between. |
 | `{error, {invalid_content_type, ContentType}}` | The server answered `200` but its `Content-Type` is not `text/event-stream` (parameters such as `charset` are ignored), for example the HTML page of a proxy. An answer with no `Content-Type` is accepted as a stream. |
-| `{error, Reason}` | The request did not get an answer, for example a refused connection. `Reason` is the error from `httpc`. |
+| `{error, Reason}` | The request did not get an answer, for example a refused connection. `Reason` is the transport error. |
 | `{error, <<"Missed required fields for message API. Please provide model, max_tokens, messages.">>}` | `Params` has no `model`, `max_tokens` or `messages` key. No request is sent. |
 
 ### Reading a stream
@@ -914,7 +1009,7 @@ as for any request.
 | `{error, {api_error, Body}}` | The API reported an error in the middle of the answer, for example an overloaded server. `Body` is the decoded error, such as `#{<<"type">> => <<"error">>, <<"error">> => #{<<"type">> => <<"overloaded_error">>, <<"message">> => <<"Overloaded">>}}`. The events that arrived before it are returned first. |
 | `{error, {invalid_event, Data}}` | An event is not valid JSON. `Data` is the event as received. |
 | `{error, timeout}` | No part of the answer arrived within `recv_timeout`. |
-| `{error, Reason}` | The connection failed. `Reason` is the error from `httpc`. |
+| `{error, Reason}` | The connection failed. `Reason` is the transport error. |
 
 `anthropic_message_stream:next/1` also builds the message, which fails when
 the events of the answer do not fit together:
@@ -992,17 +1087,29 @@ io:format("message ~ts started~n", [maps:get(<<"id">>, Message)]).
 A complete loop over all events is in
 [Step by step](#step-by-step-print-an-answer-while-it-is-written).
 
+## `anthropic_stream:next_raw/1`
+
+Pulls one SSE event from the existing stream, returning
+`{ok, Event, NextStream}`, `eos` or `{error, Reason}`. The event map contains
+`event`, binary `data`, the last `id`, integer `retry` (or `undefined`) and
+original `raw` lines without delimiters. Use this for pings, comments
+attached to events, or data that should be inspected before JSON decoding.
+Invalid UTF-8 terminates either pull mode with `{error, invalid_utf8}` after
+release. If release cannot be confirmed, the pull returns the cleanup error.
+Both pull functions consume the same stream. Use the handle returned by
+the most recent pull and close it if stopping early.
+
 ## `anthropic_stream:close/1`
 
 ```erlang
--spec close(Stream :: anthropic_stream:stream()) -> ok.
+-spec close(Stream :: anthropic_stream:stream()) -> ok | {error, cleanup_timeout | invalid_stream_owner}.
 ```
 
 Stops a stream opened with `create/2` and `stream => true` before the answer
 is complete. The request is cancelled and the rest of the answer is not read.
-The messages `httpc` has already sent are dropped from the mailbox; a message
-sent after the cancellation may still arrive. Closing a stream that has
-already ended does no harm. Always returns `ok`.
+The driver discards late messages for this stream. Closing a stream that
+has already ended does no harm. An unconfirmed cancellation returns
+`{error, cleanup_timeout}`.
 
 ```erlang
 {ok, Stream} = anthropic_client_messages:create(Client, Params#{stream => true}),
@@ -1158,15 +1265,17 @@ Partial = anthropic_message_stream:current_message_snapshot(Stream2).
 ## `anthropic_message_stream:close/1`
 
 ```erlang
--spec close(Stream :: anthropic_message_stream:stream()) -> ok.
+-spec close(Stream :: anthropic_message_stream:stream()) ->
+    ok | {error, cleanup_timeout | invalid_stream_owner}.
 ```
 
 Stops a stream opened with `stream/2` before the answer is complete, the same
 as [`anthropic_stream:close/1`](#anthropic_streamclose1). The message built so
 far stays available from
 [`current_message_snapshot/1`](#anthropic_message_streamcurrent_message_snapshot1).
-The Python SDK equivalent is `stream.close()`. Always returns `ok`. See
-[Stopping early](#stopping-early) for an example.
+The Python SDK equivalent is `stream.close()`. A successful close returns
+`ok`. Handle `{error, cleanup_timeout}` if cleanup cannot be confirmed and
+`{error, invalid_stream_owner}` if a different process attempts the close.
 
 ## Message batches
 
@@ -1215,8 +1324,9 @@ The flow is create, poll, collect:
 
 ### Requests
 
-Every function sends the headers, timeouts and `ssl` option described in
-[Request](#request) of `anthropic_client_messages:create/2`:
+Batch operations inherit the Client credentials, timeouts and TLS settings.
+Only Batch creation sends the configured `anthropic-user-profile-id`. A
+results request uses same-origin validation before sending credentials.
 
 | Function | Method and URL |
 |----------|----------------|
@@ -1234,7 +1344,7 @@ Every function sends the headers, timeouts and `ssl` option described in
 | Result | When |
 |--------|------|
 | `{error, {http_error, Error}}` | The API answered with a status that is not 2xx. See [HTTP errors](#http-errors). |
-| `{error, Reason}` | The request did not get an answer, for example a refused connection or a timeout. `Reason` is the error from `httpc`. |
+| `{error, Reason}` | The request did not get an answer, for example a refused connection or a timeout. `Reason` is the transport error. |
 | `{error, <<"Expected a non-empty binary value for message_batch_id but received ...">>}` | `MessageBatchId` is not a non-empty binary. No request is sent. |
 
 The functions return these results and do not raise for them.
@@ -1435,10 +1545,11 @@ A batch that was deleted gives a 404 `not_found_error` afterwards. See also
 Returns the results of a batch that has ended. The Python SDK equivalent is
 `client.messages.batches.results`.
 
-As in the Python SDK, the batch is retrieved first, and the `.jsonl` file at
-its `results_url` is downloaded. The path of `results_url` is requested from
-`base_url` of the client. Each line of the file is decoded into one map. The
-whole file is read into memory.
+The SDK retrieves the batch first, then downloads the JSONL at
+`results_url`. A relative URL resolves under the Client base path. An
+absolute URL must match the Client scheme, host and effective port.
+Cross-origin URLs are rejected before the second GET. Redirects are not
+followed. The response is held in memory and each JSONL record becomes a map.
 
 Results are not in the order of the requests; match them by `custom_id`.
 

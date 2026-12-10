@@ -102,7 +102,7 @@ next(#{raw := Raw, snapshot := Snapshot, stopped := Stopped} = Stream) ->
                         stopped := Stopped orelse is_message_stop(Event)
                     });
                 {error, _} = Error ->
-                    ok = anthropic_stream:close(NewRaw),
+                    _ = anthropic_stream:close(NewRaw),
                     Error
             end;
         eos when Stopped; Snapshot =:= undefined ->
@@ -189,7 +189,7 @@ text_stream(Fun, Acc, Stream) ->
                 NewAcc -> text_stream(Fun, NewAcc, NewStream)
             catch
                 Class:Reason:Stacktrace ->
-                    ok = close(NewStream),
+                    _ = close(NewStream),
                     erlang:raise(Class, Reason, Stacktrace)
             end;
         {ok, _, NewStream} ->
@@ -201,7 +201,7 @@ text_stream(Fun, Acc, Stream) ->
     end.
 
 -doc "Closes the stream before it has ended, see `anthropic_stream:close/1`.".
--spec close(Stream :: stream()) -> ok.
+-spec close(Stream :: stream()) -> ok | {error, cleanup_timeout | invalid_stream_owner}.
 close(#{raw := Raw}) ->
     anthropic_stream:close(Raw).
 

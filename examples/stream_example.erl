@@ -6,76 +6,105 @@
 -moduledoc """
 Prints the answer of Claude while it is written.
 
-`run/0` reads the raw events with `anthropic_client_messages:create/2` and
+`run/0` reads the wire events with `anthropic_client_messages:create/2` and
 `stream => true`; `run_text/0` does the same with
 `anthropic_client_messages:stream/2`, which picks out the text by itself;
 `run_final/0` prints the text too and then returns the complete message from
 the same stream, without a second request.
 
-Run it from the root of the project, with `ANTHROPIC_API_KEY` set:
-
-```erlang
-$ rebar3 shell
-1> c("examples/stream_example").
-2> stream_example:run().
-```
+See examples/README.md for launch commands and environment settings.
 """.
 
 -export([run/0, run_text/0, run_final/0]).
 
+-doc "Print text deltas from raw Messages events, returning ok or the request/read error.".
+-spec run() -> ok | {error, term()}.
 run() ->
-    %% 1. Create a client. The API key is read from ANTHROPIC_API_KEY.
-    {ok, Client} = anthropic_client:new(#{}),
+    with_client(fun(Client) ->
+        case anthropic_client_messages:create(Client, (params())#{stream => true}) of
+            {ok, Stream} ->
+                try
+                    print(Stream)
+                after
+                    ok = anthropic_stream:close(Stream)
+                end;
+            {error, _} = Error ->
+                Error
+        end
+    end).
 
-    %% 2. Send the request with `stream => true`.
-    {ok, Stream} = anthropic_client_messages:create(Client, #{
-        model => <<"claude-haiku-4-5-20251001">>,
-        max_tokens => 1024,
-        messages => [#{role => <<"user">>, content => <<"Write a haiku about Erlang.">>}],
-        stream => true
-    }),
+-doc "Print text with the message stream helper, returning ok or the request/read error.".
+-spec run_text() -> ok | {error, term()}.
+run_text() ->
+    with_message_stream(fun(Stream) ->
+        Print = fun(Text, ok) -> io:format("~ts", [Text]) end,
+        case anthropic_message_stream:text_stream(Print, ok, Stream) of
+            {ok, ok} -> io:format("~n");
+            {error, _} = Error -> Error
+        end
+    end).
 
-    %% 3. Read the events until the answer is complete. `close/1` cancels the
-    %% request if `print/1` stops early or raises, and does no harm after `eos`.
-    try
-        print(Stream)
-    after
-        anthropic_stream:close(Stream)
+-doc "Print text while retaining and returning the final message, or return the request/read error.".
+-spec run_final() -> #{binary() => term()} | {error, term()}.
+run_final() ->
+    with_message_stream(fun(Stream) ->
+        case print_and_keep(Stream) of
+            {ok, Message} ->
+                io:format("stop reason: ~ts~n", [maps:get(<<"stop_reason">>, Message)]),
+                Message;
+            {error, _} = Error ->
+                Error
+        end
+    end).
+
+-doc "Start the application, open a Client, and close its context even when the example raises.".
+-spec with_client(fun((anthropic_client:client()) -> Result)) -> Result | {error, term()}.
+with_client(Run) ->
+    case application:ensure_all_started(anthropic) of
+        {ok, _} ->
+            case anthropic_client:new(#{max_retries => 0}) of
+                {ok, Client} ->
+                    try
+                        Run(Client)
+                    after
+                        ok = anthropic_client:close(Client)
+                    end;
+                {error, _} = Error ->
+                    Error
+            end;
+        {error, _} = Error ->
+            Error
     end.
 
-run_text() ->
-    {ok, Client} = anthropic_client:new(#{}),
-    {ok, Stream} = anthropic_client_messages:stream(Client, #{
-        model => <<"claude-haiku-4-5-20251001">>,
-        max_tokens => 1024,
-        messages => [#{role => <<"user">>, content => <<"Write a haiku about Erlang.">>}]
-    }),
-    Print = fun(Text, ok) ->
-        io:format("~ts", [Text]),
-        ok
-    end,
-    {ok, ok} = anthropic_message_stream:text_stream(Print, ok, Stream),
-    io:format("~n").
+-doc "Open and close a message stream in its owning process and propagate opening errors.".
+-spec with_message_stream(fun((anthropic_message_stream:stream()) -> Result)) ->
+    Result | {error, term()}.
+with_message_stream(Run) ->
+    with_client(fun(Client) ->
+        case anthropic_client_messages:stream(Client, params()) of
+            {ok, Stream} ->
+                try
+                    Run(Stream)
+                after
+                    ok = anthropic_message_stream:close(Stream)
+                end;
+            {error, _} = Error ->
+                Error
+        end
+    end).
 
-run_final() ->
-    {ok, Client} = anthropic_client:new(#{}),
-    {ok, Stream} = anthropic_client_messages:stream(Client, #{
+-doc "Use the same short prompt and output budget for all three examples.".
+-spec params() -> anthropic_client_messages:message_params().
+params() ->
+    #{
         model => <<"claude-haiku-4-5-20251001">>,
-        max_tokens => 1024,
-        messages => [#{role => <<"user">>, content => <<"Write a haiku about Erlang.">>}]
-    }),
-    %% `text_stream/3` would read the stream to its end and keep only the
-    %% text, so read the events and take the message at the end.
-    %% Close the request if reading raises; harmless once the stream has ended.
-    {ok, Message} =
-        try
-            print_and_keep(Stream)
-        after
-            anthropic_message_stream:close(Stream)
-        end,
-    io:format("stop reason: ~ts~n", [maps:get(<<"stop_reason">>, Message)]),
-    Message.
+        max_tokens => 32,
+        messages => [#{role => <<"user">>, content => <<"What is 2+2?">>}]
+    }.
 
+-doc "Consume text events and return the completed message snapshot.".
+-spec print_and_keep(anthropic_message_stream:stream()) ->
+    {ok, #{binary() => term()}} | {error, term()}.
 print_and_keep(Stream) ->
     case anthropic_message_stream:next(Stream) of
         {ok, #{type := text, text := Text}, Next} ->
@@ -91,6 +120,8 @@ print_and_keep(Stream) ->
             {error, Reason}
     end.
 
+-doc "Print text deltas and propagate premature stream errors.".
+-spec print(anthropic_stream:stream()) -> ok | {error, term()}.
 print(Stream) ->
     case anthropic_stream:next(Stream) of
         %% A piece of the text of the answer.

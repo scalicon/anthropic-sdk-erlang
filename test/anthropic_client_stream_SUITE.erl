@@ -110,6 +110,15 @@ Network cases, with the parts of the answer delivered as the server is told:
     no_text_content/1,
     only_message_start/1,
     raw_events/1,
+    raw_wire_metadata/1,
+    malformed_utf8/1,
+    observer_read/1,
+    observer_failed/1,
+    observer_closed/1,
+    sse_middleware/1,
+    sse_short_circuit/1,
+    message_close_owner/1,
+    parsed_metadata_only/1,
     redirect/1,
     slow_stream/1,
     split_parts/1,
@@ -138,6 +147,15 @@ all() ->
         cancel_then_new_stream,
         get_final_message,
         raw_events,
+        raw_wire_metadata,
+        malformed_utf8,
+        observer_read,
+        observer_failed,
+        observer_closed,
+        sse_middleware,
+        sse_short_circuit,
+        message_close_owner,
+        parsed_metadata_only,
         close_early,
         stream_message,
         derived_events,
@@ -192,7 +210,7 @@ recv_timeout(_) ->
     5000.
 
 end_per_testcase(_, Config) ->
-    anthropic_stream_server:stop(proplists:get_value(server, Config)).
+    anthropic_https_fixture:stop(proplists:get_value(server, Config)).
 
 %% ===================
 %% Cases
@@ -319,7 +337,7 @@ text_stream_fun_raises(Config) ->
             {trace, _, call, Call} -> Self ! {traced, Call}
         end
     end),
-    erlang:trace_pattern({anthropic_http, cancel_request, 1}, true, [local]),
+    erlang:trace_pattern({anthropic_http, close_stream, 1}, true, [local]),
     erlang:trace(self(), true, [call, {tracer, Tracer}]),
     Stop = fun
         (<<"Hello">>, _) -> throw(stop);
@@ -332,7 +350,7 @@ text_stream_fun_raises(Config) ->
     end,
     erlang:trace(self(), false, [call]),
     receive
-        {traced, {anthropic_http, cancel_request, [_]}} -> ok
+        {traced, {anthropic_http, close_stream, [_]}} -> ok
     after 1000 ->
         ct:fail(not_closed)
     end,
@@ -401,7 +419,7 @@ hostname_mismatch(Config) ->
         end,
         [params(), stream_params()]
     ),
-    [] = anthropic_https_server:requests(proplists:get_value(server, Config)).
+    [] = anthropic_https_fixture:requests(proplists:get_value(server, Config)).
 
 -doc "a stream closed early and a late message of another request do not reach the stream opened next.".
 cancel_then_new_stream(Config) ->
@@ -409,8 +427,7 @@ cancel_then_new_stream(Config) ->
     {ok, #{<<"type">> := <<"message_start">>}, Stream1} = anthropic_stream:next(Stream),
     ok = anthropic_stream:close(Stream1),
     {messages, []} = process_info(self(), messages),
-    %% A message of a request this process knows nothing about, as one that
-    %% `httpc` delivers late would be, is left alone.
+    %% A message of a request this process knows nothing about, such as a late transport delivery, is left alone.
     Late =
         {http, {make_ref(), stream, event(<<"message_stop">>, #{<<"type">> => <<"message_stop">>})}},
     self() ! Late,
@@ -492,21 +509,25 @@ content_type_parameters(Config) ->
 redirect(Config) ->
     Target = proplists:get_value(server, Config),
     CertsDir = filename:join(filename:dirname(code:which(?MODULE)), "anthropic_https_SUITE_data"),
-    Location = (maps:get(base_url, client(Config))) ++ "/v1/messages",
+    Location = (maps:get(base_url, anthropic_client:config(client(Config)))) ++ "/v1/messages",
     lists:foreach(
         fun(Code) ->
             {ok, Redirector, Port} =
-                anthropic_https_server:start(CertsDir, {Code, [{"location", Location}], <<>>}),
-            Client = (client(Config))#{base_url := "https://127.0.0.1:" ++ integer_to_list(Port)},
+                anthropic_https_fixture:start_response(
+                    CertsDir, {Code, [{"location", Location}], <<>>}
+                ),
+            {ok, Client} = anthropic_client:with_options(client(Config), #{
+                base_url => "https://127.0.0.1:" ++ integer_to_list(Port)
+            }),
             {error, {http_error, #{status := Code}}} =
                 anthropic_client_messages:create(Client, stream_params()),
             {error, {http_error, #{status := Code}}} =
                 anthropic_client_messages:stream(Client, params()),
-            ok = anthropic_https_server:stop(Redirector)
+            ok = anthropic_https_fixture:stop(Redirector)
         end,
         [301, 302, 303, 307, 308]
     ),
-    [] = anthropic_https_server:requests(Target).
+    [] = anthropic_https_fixture:requests(Target).
 
 -doc "`{error, _}` is returned and the server gets no request.".
 missing_fields(Config) ->
@@ -519,7 +540,7 @@ missing_fields(Config) ->
         end,
         [model, max_tokens, messages]
     ),
-    [] = anthropic_https_server:requests(proplists:get_value(server, Config)).
+    [] = anthropic_https_fixture:requests(proplists:get_value(server, Config)).
 
 -doc "the decoder keeps a half-received event until the rest of it arrives.".
 sse_split_chunks(_) ->
@@ -615,11 +636,12 @@ stream_params() ->
 %% is `text/event-stream` and the JSON body is `stream_params()`.
 assert_stream_request(Config) ->
     [#{method := "POST", uri := "/v1/messages", headers := Headers, body := Body}] =
-        anthropic_https_server:requests(proplists:get_value(server, Config)),
+        anthropic_https_fixture:requests(proplists:get_value(server, Config)),
     "application/json" = proplists:get_value("content-type", Headers),
     "text/event-stream" = proplists:get_value("accept", Headers),
-    "sk-ant-test" = proplists:get_value("x-api-key", Headers),
-    "2023-06-01" = proplists:get_value("anthropic-version", Headers),
+    "Bearer sk-ant-test" = proplists:get_value("authorization", Headers),
+    undefined = proplists:get_value("x-api-key", Headers),
+    "2026-10-21" = proplists:get_value("anthropic-version", Headers),
     %% Decoded, so the order of the keys does not matter. Bound first, so a
     %% mismatch shows both sides in the badmatch.
     Expected = json:decode(iolist_to_binary(json:encode(stream_params()))),
@@ -663,12 +685,12 @@ text_and_message(Stream, Texts) ->
 %% Waits for the server to see the connection closed by the client.
 peer_closed() ->
     receive
-        {anthropic_stream_server, peer_closed} -> ok
+        {anthropic_https_fixture, peer_closed} -> ok
     after 3000 ->
         ct:fail(connection_not_closed)
     end.
 
-%% The TLS alert a request failed with, whichever way `httpc` reports it.
+%% The TLS alert a request failed with, as retained by the Gun error boundary.
 tls_alert({error, {failed_connect, Details}}) ->
     [Alert] = [Alert || {inet, _, {tls_alert, {Alert, _}}} <- Details],
     Alert.
@@ -687,8 +709,38 @@ skip_to_text(Stream) ->
 %% Each case gets the answer it needs. The streamed ones come from
 %% `anthropic_stream_server`, the others, which the API does not stream, from
 %% `anthropic_https_server`.
+start_server(sse_middleware, CertsDir) ->
+    anthropic_https_fixture:start_stream(CertsDir, [
+        <<"event: fixture\ndata: {}\n\n">>, await_close
+    ]);
+start_server(observer_read, CertsDir) ->
+    anthropic_https_fixture:start_stream(CertsDir, [
+        <<"event: ping\ndata: {}\n\nevent: fixture\ndata: {}\n\n">>
+    ]);
+start_server(observer_failed, CertsDir) ->
+    anthropic_https_fixture:start_stream(CertsDir, [
+        <<"event: fixture\ndata: malformed\n\n">>, await_close
+    ]);
+start_server(observer_closed, CertsDir) ->
+    anthropic_https_fixture:start_stream(CertsDir, [headers, await_close]);
+start_server(malformed_utf8, CertsDir) ->
+    anthropic_https_fixture:start_stream(CertsDir, [
+        <<"event: fixture\ndata: ", 195>>,
+        <<169, "\n\n: invalid", 255, "\n\n">>,
+        await_close
+    ]);
+start_server(parsed_metadata_only, CertsDir) ->
+    anthropic_https_fixture:start_stream(CertsDir, [
+        <<"id: first\nretry: 25\n\n">>,
+        event(<<"message_stop">>, #{<<"type">> => <<"message_stop">>})
+    ]);
+start_server(raw_wire_metadata, CertsDir) ->
+    anthropic_https_fixture:start_stream(CertsDir, [
+        <<": fixture\r\nid: first\r\nretry: 25\r\nevent: ping\r">>,
+        <<"\n\r\nevent: fixture\rdata: not-json\runknown: retained\r\r">>
+    ]);
 start_server(api_error_event, CertsDir) ->
-    anthropic_stream_server:start(CertsDir, [
+    anthropic_https_fixture:start_stream(CertsDir, [
         event(<<"message_start">>, message_start()),
         event(<<"error">>, #{
             <<"type">> => <<"error">>,
@@ -698,7 +750,7 @@ start_server(api_error_event, CertsDir) ->
         })
     ]);
 start_server(no_text_content, CertsDir) ->
-    anthropic_stream_server:start(CertsDir, [
+    anthropic_https_fixture:start_stream(CertsDir, [
         event(<<"message_start">>, message_start()),
         event(<<"content_block_start">>, #{
             <<"type">> => <<"content_block_start">>,
@@ -711,17 +763,17 @@ start_server(no_text_content, CertsDir) ->
         event(<<"message_stop">>, #{<<"type">> => <<"message_stop">>})
     ]);
 start_server(only_message_start, CertsDir) ->
-    anthropic_stream_server:start(CertsDir, [event(<<"message_start">>, message_start())]);
+    anthropic_https_fixture:start_stream(CertsDir, [event(<<"message_start">>, message_start())]);
 start_server(cut_after_text_delta, CertsDir) ->
-    anthropic_stream_server:start(CertsDir, lists:sublist(message_events(), 3));
+    anthropic_https_fixture:start_stream(CertsDir, lists:sublist(message_events(), 3));
 start_server(cut_before_tool_input_complete, CertsDir) ->
-    anthropic_stream_server:start(CertsDir, tool_events());
+    anthropic_https_fixture:start_stream(CertsDir, tool_events());
 start_server(message_stop_with_open_tool_input, CertsDir) ->
-    anthropic_stream_server:start(
+    anthropic_https_fixture:start_stream(
         CertsDir, tool_events() ++ [event(<<"message_stop">>, #{<<"type">> => <<"message_stop">>})]
     );
 start_server(http_error, CertsDir) ->
-    anthropic_https_server:start(
+    anthropic_https_fixture:start_response(
         CertsDir,
         json_response(401, #{
             <<"type">> => <<"error">>,
@@ -731,52 +783,54 @@ start_server(http_error, CertsDir) ->
         })
     );
 start_server(wrong_content_type, CertsDir) ->
-    anthropic_https_server:start(
+    anthropic_https_fixture:start_response(
         CertsDir, {200, [{content_type, "text/html"}], <<"<html>proxy error</html>">>}
     );
 start_server(content_type_parameters, CertsDir) ->
-    anthropic_https_server:start(CertsDir, {
+    anthropic_https_fixture:start_response(CertsDir, {
         200,
         [{content_type, "Text/Event-Stream; charset=utf-8"}],
         iolist_to_binary(message_events())
     });
 start_server(Case, CertsDir) when Case =:= redirect; Case =:= missing_fields ->
-    anthropic_https_server:start(CertsDir, json_response(200, #{}));
+    anthropic_https_fixture:start_response(CertsDir, json_response(200, #{}));
 start_server(text_stream_fun_raises, CertsDir) ->
-    anthropic_stream_server:start(CertsDir, message_events() ++ [await_close]);
+    anthropic_https_fixture:start_stream(CertsDir, message_events() ++ [await_close]);
 start_server(timeout_before_start, CertsDir) ->
-    anthropic_stream_server:start(CertsDir, [{delay, 500}, await_close]);
+    anthropic_https_fixture:start_stream(CertsDir, [{delay, 500}, await_close]);
 start_server(idle_timeout, CertsDir) ->
     [Start, BlockStart | _] = message_events(),
-    anthropic_stream_server:start(CertsDir, [headers, {delay, 100}, Start, BlockStart, await_close]);
+    anthropic_https_fixture:start_stream(CertsDir, [
+        headers, {delay, 100}, Start, BlockStart, await_close
+    ]);
 start_server(slow_stream, CertsDir) ->
-    anthropic_stream_server:start(CertsDir, [
+    anthropic_https_fixture:start_stream(CertsDir, [
         Step
      || Event <- message_events(), Step <- [{delay, 100}, Event]
     ]);
 start_server(split_parts, CertsDir) ->
-    anthropic_stream_server:start(CertsDir, split_events());
+    anthropic_https_fixture:start_stream(CertsDir, split_events());
 start_server(malformed_event, CertsDir) ->
-    anthropic_stream_server:start(CertsDir, [
+    anthropic_https_fixture:start_stream(CertsDir, [
         event(<<"message_start">>, message_start()),
         <<"event: content_block_start\ndata: {not json\n\n">>
     ]);
 start_server(closed_before_start, CertsDir) ->
-    anthropic_stream_server:start(CertsDir, [close]);
+    anthropic_https_fixture:start_stream(CertsDir, [close]);
 start_server(connection_interrupted, CertsDir) ->
     %% The pauses let the client read `message_start` before the close.
-    anthropic_stream_server:start(CertsDir, [
+    anthropic_https_fixture:start_stream(CertsDir, [
         headers, {delay, 100}, event(<<"message_start">>, message_start()), {delay, 300}, close
     ]);
 start_server(untrusted_ca, CertsDir) ->
-    anthropic_stream_server:start(CertsDir, "untrusted-cert.pem", message_events());
+    anthropic_https_fixture:start_stream(CertsDir, "untrusted-cert.pem", message_events());
 start_server(hostname_mismatch, CertsDir) ->
-    anthropic_stream_server:start(CertsDir, "mismatch-cert.pem", message_events());
+    anthropic_https_fixture:start_stream(CertsDir, "mismatch-cert.pem", message_events());
 start_server(cancel_then_new_stream, CertsDir) ->
     [Start | Rest] = message_events(),
-    anthropic_stream_server:start(CertsDir, [Start, {delay, 100} | Rest]);
+    anthropic_https_fixture:start_stream(CertsDir, [Start, {delay, 100} | Rest]);
 start_server(_, CertsDir) ->
-    anthropic_stream_server:start(CertsDir, message_events()).
+    anthropic_https_fixture:start_stream(CertsDir, message_events()).
 
 %% A text answer sent in parts that cut an SSE line, the blank line that ends
 %% an event and a UTF-8 character, with a pause between them.
@@ -892,3 +946,202 @@ event(Name, Data) ->
 
 json_response(Code, Body) ->
     {Code, [{content_type, "application/json"}], json:encode(Body)}.
+
+-doc "Raw pull keeps ping, non-JSON data, id/retry and original lines across mixed delimiters.".
+-spec raw_wire_metadata(list()) -> ok.
+raw_wire_metadata(Config) ->
+    {ok, Stream} = anthropic_client_messages:create(client(Config), stream_params()),
+    {ok,
+        #{
+            event := <<"ping">>,
+            id := <<"first">>,
+            retry := 25,
+            data := <<>>,
+            raw := [<<": fixture">>, <<"id: first">>, <<"retry: 25">>, <<"event: ping">>]
+        },
+        Next} =
+        anthropic_stream:next_raw(Stream),
+    {ok,
+        #{
+            event := <<"fixture">>,
+            id := <<"first">>,
+            retry := undefined,
+            data := <<"not-json">>,
+            raw := [<<"event: fixture">>, <<"data: not-json">>, <<"unknown: retained">>]
+        },
+        Last} =
+        anthropic_stream:next_raw(Next),
+    eos = anthropic_stream:next_raw(Last),
+    ok = anthropic_stream:close(Last).
+
+-doc "A split UTF-8 character is valid, but malformed bytes in a comment terminate the stream and release the peer.".
+-spec malformed_utf8(list()) -> ok.
+malformed_utf8(Config) ->
+    {ok, Stream} = anthropic_client_messages:create(client(Config), stream_params()),
+    {ok, #{data := <<195, 169>>}, Next} = anthropic_stream:next_raw(Stream),
+    {error, invalid_utf8} = anthropic_stream:next_raw(Next),
+    peer_closed().
+
+-doc "Observe begin, decoded items and read in order, with no extra terminal event on close.".
+-spec observer_read(list()) -> ok.
+observer_read(Config) ->
+    Stream = observed_stream(Config),
+    {ok, #{<<"type">> := <<"fixture">>}, Next} = anthropic_stream:next(Stream),
+    eos = anthropic_stream:next(Next),
+    ok = anthropic_stream:close(Next),
+    expect_observer([
+        #{event => stream_start}, #{event => stream_item}, #{event => stream_stop, outcome => read}
+    ]).
+
+-doc "Observe a parsed failure only after the lease was released.".
+-spec observer_failed(list()) -> ok.
+observer_failed(Config) ->
+    Stream = observed_stream(Config),
+    {error, {invalid_event, <<"malformed">>}} = anthropic_stream:next(Stream),
+    peer_closed(),
+    expect_observer([#{event => stream_start}, #{event => stream_stop, outcome => failed}]).
+
+-doc "Closing without reading emits one closed outcome and no start or item.".
+-spec observer_closed(list()) -> ok.
+observer_closed(Config) ->
+    Stream = observed_stream(Config),
+    ok = anthropic_stream:close(Stream),
+    peer_closed(),
+    expect_observer([#{event => stream_stop, outcome => closed}]).
+
+-doc "Open a real TLS fixture stream with a hook that records only trace metadata.".
+-spec observed_stream(list()) -> anthropic_stream:stream().
+observed_stream(Config) ->
+    Test = self(),
+    Hook = fun
+        (#{event := Kind} = Event) when
+            Kind =:= stream_start; Kind =:= stream_item; Kind =:= stream_stop
+        ->
+            Test ! {observe, Event},
+            ok;
+        (_) ->
+            ok
+    end,
+    {ok, Client} = anthropic_client:copy(client(Config), #{tracing => Hook}),
+    {ok, Stream} = anthropic_client_messages:create(Client, stream_params()),
+    Stream.
+
+-doc "Check event order, identity and absence of a duplicate terminal notification.".
+-spec expect_observer([
+    #{event := stream_start | stream_item | stream_stop, outcome => read | failed | closed}, ...
+]) -> ok.
+expect_observer(Expected) ->
+    Events = [
+        receive
+            {observe, Event} -> Event
+        after 1000 -> error(missing_trace)
+        end
+     || _ <- Expected
+    ],
+    [#{request_id := Ref} | _] = Events,
+    true = lists:all(fun(#{request_id := Id, method := post}) -> Id =:= Ref end, Events),
+    Expected = [maps:without([request_id, method], Event) || Event <- Events],
+    receive
+        {observe, Extra} -> error({extra_trace, Extra})
+    after 0 -> ok
+    end.
+
+-doc "Run SSE middleware with a one-shot continuation and apply URL/default/rewrite query layers.".
+-spec sse_middleware(list()) -> ok.
+sse_middleware(Config) ->
+    Test = self(),
+    Hook = fun(#{retries_taken := 0} = Request, Next) ->
+        Changed = Request#{
+            path := <<"/v1/messages?existing=yes">>,
+            query => [
+                #{name => <<"repeat">>, value => <<"one">>},
+                #{name => <<"repeat">>, value => <<"two">>},
+                #{name => <<"remove">>, value => omit}
+            ]
+        },
+        {ok, #{status := 200, body := {stream, _}}} = Response = Next(Changed),
+        {error, {callback_failed, middleware}} = Next(Changed),
+        Test ! sse_opened,
+        Response
+    end,
+    #{base_url := Base} = anthropic_client:config(client(Config)),
+    {ok, Client} = anthropic_client:copy(client(Config), #{
+        base_url => Base ++ "/prefix",
+        middleware => [Hook],
+        default_query => [
+            #{name => <<"default">>, value => <<"yes">>},
+            #{name => <<"remove">>, value => <<"no">>}
+        ]
+    }),
+    {ok, Stream} = anthropic_client_messages:create(Client, stream_params()),
+    receive
+        sse_opened -> ok
+    after 0 -> error(sse_middleware_not_called)
+    end,
+    {ok, #{<<"type">> := <<"fixture">>}, Next} = anthropic_stream:next(Stream),
+    ok = anthropic_stream:close(Next),
+    [#{uri := "/prefix/v1/messages?existing=yes&default=yes&repeat=one&repeat=two"}] =
+        anthropic_https_fixture:requests(proplists:get_value(server, Config)),
+    ok.
+
+-doc "Use an explicit middleware SSE response without wire I/O, and reject protected rewrites.".
+-spec sse_short_circuit(list()) -> ok.
+sse_short_circuit(Config) ->
+    Test = self(),
+    Synthetic = fun(_, _) ->
+        {ok, #{
+            status => 200,
+            headers => [#{name => <<"content-type">>, value => <<"text/event-stream">>}],
+            body => <<"event: fixture\ndata: {}\n\n">>
+        }}
+    end,
+    Trace = fun(Event) ->
+        Test ! {sse_trace, Event},
+        ok
+    end,
+    {ok, View} = anthropic_client:copy(client(Config), #{
+        middleware => [Synthetic], tracing => Trace
+    }),
+    {ok, Stream} = anthropic_client_messages:create(View, stream_params()),
+    {ok, #{<<"type">> := <<"fixture">>}, Next} = anthropic_stream:next(Stream),
+    eos = anthropic_stream:next(Next),
+    ok = anthropic_stream:close(Next),
+    receive
+        {sse_trace, #{event := attempt_stop, wire := false}} -> ok
+    after 1000 -> error(short_circuit_marked_as_wire)
+    end,
+    Invalid = fun(R, Continue) ->
+        Continue(R#{headers => [#{name => <<"Authorization">>, value => <<"bad">>}]})
+    end,
+    {ok, Rejected} = anthropic_client:copy(client(Config), #{middleware => [Invalid]}),
+    {error, {invalid_option, headers}} = anthropic_client_messages:create(
+        Rejected, stream_params()
+    ),
+    Closing = fun(R, Continue) ->
+        ok = anthropic_client:close(client(Config)),
+        Continue(R)
+    end,
+    {ok, ClosingView} = anthropic_client:copy(client(Config), #{middleware => [Closing]}),
+    {error, cancelled} = anthropic_client_messages:create(ClosingView, stream_params()),
+    [] = anthropic_https_fixture:requests(proplists:get_value(server, Config)),
+    ok.
+
+-doc "The public accumulated stream close returns an ownership error to a foreign process.".
+-spec message_close_owner(list()) -> ok.
+message_close_owner(Config) ->
+    {ok, Stream} = anthropic_client_messages:stream(client(Config), params()),
+    Test = self(),
+    spawn(fun() -> Test ! {foreign_close, anthropic_message_stream:close(Stream)} end),
+    receive
+        {foreign_close, {error, invalid_stream_owner}} -> ok
+    after 1000 -> error(no_ownership_error)
+    end,
+    ok = anthropic_message_stream:close(Stream).
+
+-doc "Parsed mode skips frames that contain only SSE metadata.".
+-spec parsed_metadata_only(list()) -> ok.
+parsed_metadata_only(Config) ->
+    {ok, Stream} = anthropic_client_messages:create(client(Config), stream_params()),
+    {ok, #{<<"type">> := <<"message_stop">>}, Last} = anthropic_stream:next(Stream),
+    eos = anthropic_stream:next(Last),
+    ok.

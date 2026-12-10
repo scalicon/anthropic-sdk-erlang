@@ -51,10 +51,7 @@ Returns `{ok, Batch}` with `processing_status` `<<"in_progress">>`, or
     Params :: term()
 ) -> {ok, #{binary() => json:decode_value()}} | {error, term()}.
 create(Client, #{requests := [_ | _]} = Params) ->
-    {Request, Opts} = anthropic_http:build_request(
-        Client, "/v1/messages/batches", Params, [{"accept", "application/json"}]
-    ),
-    anthropic_http:request(post, Request, Opts);
+    send(post, Client, "/v1/messages/batches", Params);
 create(_, _) ->
     {error,
         <<"Missed required field for message batches API. Please provide non-empty requests.">>}.
@@ -132,8 +129,8 @@ cancel(_, MessageBatchId) ->
 -doc """
 Returns the results of an ended batch.
 
-As in the Python SDK, the batch is retrieved first and its `results_url` is
-downloaded as is. The `.jsonl` file is decoded into a list with one map per request:
+The batch is retrieved first. Its `results_url` must be relative to the client
+base URL or share its origin. The `.jsonl` file is decoded into a list with one map per request:
 `#{<<"custom_id">> => Id, <<"result">> => Result}`, where `Result` has
 `<<"type">>` `<<"succeeded">>` (with `<<"message">>`), `<<"errored">>` (with
 `<<"error">>`), `<<"canceled">>` or `<<"expired">>`. Results are not in the
@@ -148,19 +145,30 @@ not JSON.
     MessageBatchId :: binary()
 ) -> {ok, [#{binary() => json:decode_value()}]} | {error, term()}.
 results(Client, MessageBatchId) when is_binary(MessageBatchId), MessageBatchId =/= <<>> ->
-    maybe
-        {ok, Batch} ?= retrieve(Client, MessageBatchId),
-        {ok, ResultsUrl} ?= results_url(Batch),
-        {Request, Opts} = anthropic_http:build_request(
-            Client#{anthropic_user_profile_id => ""}, ResultsUrl, none, [
-                {"accept", "application/binary"}
-            ]
-        ),
-        {ok, Body} ?= anthropic_http:request_raw(get, Request, Opts),
-        decode_jsonl(Body)
+    case retrieve(Client, MessageBatchId) of
+        {ok, Batch} -> retrieve_results(Client, Batch);
+        {error, _} = Error -> Error
     end;
 results(_, MessageBatchId) ->
     empty_id_error(MessageBatchId).
+
+-doc "Extract the results URL only after successful retrieval of the batch.".
+-spec retrieve_results(anthropic_client:client(), #{binary() => json:decode_value()}) ->
+    {ok, [json:decode_value()]} | {error, term()}.
+retrieve_results(Client, Batch) ->
+    case results_url(Batch) of
+        {ok, Url} -> download_results(anthropic_client:without_profile_header(Client), Url);
+        {error, _} = Error -> Error
+    end.
+
+-doc "Download and decode JSONL only when the results URL passes the origin check.".
+-spec download_results(anthropic_client:client(), string()) ->
+    {ok, [json:decode_value()]} | {error, term()}.
+download_results(Client, Url) ->
+    case anthropic_http:dispatch_raw(Client, list_to_binary(Url)) of
+        {ok, Body} -> decode_jsonl(Body);
+        {error, _} = Error -> Error
+    end.
 
 %% ===================
 %% Internal functions
@@ -179,10 +187,29 @@ only, so it is left out here.
     Body :: map() | none
 ) -> {ok, map()} | {error, term()}.
 request(Method, Client, Endpoint, Body) ->
-    {Request, Opts} = anthropic_http:build_request(
-        Client#{anthropic_user_profile_id => ""}, Endpoint, Body, [{"accept", "application/json"}]
-    ),
-    anthropic_http:request(Method, Request, Opts).
+    send(Method, anthropic_client:without_profile_header(Client), Endpoint, Body).
+
+-doc "Validate the target before sending a buffered batch request.".
+-spec send(
+    get | post | delete,
+    anthropic_client:client(),
+    string(),
+    #{atom() | binary() => json:encode_value()} | none
+) ->
+    {ok, #{binary() => json:decode_value()}} | {error, term()}.
+send(Method, Client, Endpoint, Body) ->
+    Payload =
+        case Body of
+            none -> none;
+            _ -> #{json => Body}
+        end,
+    anthropic_client:request(Client, #{
+        method => Method,
+        path => list_to_binary(Endpoint),
+        body => Payload,
+        max_retries => 0,
+        headers => [#{name => <<"accept">>, value => <<"application/json">>}]
+    }).
 
 -doc "The path of a batch, with the id escaped as one path segment.".
 -spec path(MessageBatchId :: binary()) -> [byte(), ...].
@@ -199,12 +226,13 @@ results_url(#{<<"processing_status">> := Status}) when is_binary(Status) ->
 results_url(_) ->
     {error, <<"No results_url for the given batch; has it finished processing?">>}.
 
--doc "Decodes JSON Lines: one JSON value per non-empty line.".
+-doc "Decodes one JSON value per non-empty LF, CRLF, or CR line, including a final unterminated line.".
 -spec decode_jsonl(Body :: binary()) ->
     {ok, [json:decode_value()]} | {error, {invalid_jsonl, term()}}.
 decode_jsonl(Body) ->
     try
-        {ok, [json:decode(Line) || Line <- binary:split(Body, <<"\n">>, [global, trim_all])]}
+        Lines = binary:split(Body, [<<"\r\n">>, <<"\n">>, <<"\r">>], [global, trim_all]),
+        {ok, [json:decode(Line) || Line <- Lines]}
     catch
         error:Reason -> {error, {invalid_jsonl, Reason}}
     end.

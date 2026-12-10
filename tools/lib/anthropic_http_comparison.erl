@@ -166,7 +166,10 @@ wait_compile(Port, Deadline) ->
 capture(PinString, BeamDir) ->
     Pin = list_to_binary(PinString),
     pin(Pin),
-    true = code:add_patha(filename:absname(BeamDir)),
+    SDKPath = filename:absname(BeamDir),
+    BuildLib = filename:dirname(filename:dirname(SDKPath)),
+    ok = code:add_paths(filelib:wildcard(filename:join([BuildLib, "*", "ebin"]))),
+    true = code:add_patha(SDKPath),
     {ok, _} = application:ensure_all_started(anthropic),
     {Value, Exchange} = with_peer(fun(URL) ->
         sdk_call(URL)

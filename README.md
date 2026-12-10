@@ -2,7 +2,8 @@
 
 See the [Python to Erlang API mapping](docs/PYTHON-ERLANG-API-MAPPING.md) for the corresponding pinned Python definitions.
 
-A pure Erlang/OTP SDK for the Anthropic API, featuring streaming, tool use, and zero external runtime dependencies.
+An Erlang/OTP SDK for the Anthropic API with buffered Messages, streaming, and
+Message Batches. HTTP transport uses Gun and Cowlib.
 
 Requires Erlang/OTP 27 or later.
 
@@ -16,26 +17,39 @@ Add the SDK to the `deps` of your `rebar.config`:
 ]}.
 ```
 
-Start the `anthropic` application (it starts `inets` and `ssl`), then send a request:
+Set `ANTHROPIC_API_KEY` through your environment or secret manager. Start
+`rebar3 shell` from your project and run:
 
 ```erlang
 {ok, _} = application:ensure_all_started(anthropic),
-{ok, Client} = anthropic_client:new(#{api_key => "sk-ant-..."}),
-{ok, Message} = anthropic_client_messages:create(Client, #{
-    model => <<"claude-haiku-4-5-20251001">>,
-    max_tokens => 1024,
-    messages => [#{role => <<"user">>, content => <<"What is 2+2?">>}]
-}),
-io:format("~p~n", [maps:get(<<"content">>, Message)]).
+case anthropic_client:new(#{}) of
+    {ok, Client} ->
+        try
+            case anthropic_client_messages:create(Client, #{
+                model => <<"claude-haiku-4-5-20251001">>,
+                max_tokens => 32,
+                messages => [#{role => <<"user">>, content => <<"What is 2+2?">>}]
+            }) of
+                {ok, Message} -> io:format("~p~n", [maps:get(<<"content">>, Message)]);
+                {error, Reason} -> io:format("Request failed: ~p~n", [Reason])
+            end
+        after
+            ok = anthropic_client:close(Client)
+        end;
+    {error, Reason} ->
+        io:format("Client setup failed: ~p~n", [Reason])
+end.
 ```
 
-Without `api_key`, the key is read from the `ANTHROPIC_API_KEY` environment variable.
+The Client owns a supervised context. Close it when finished, including when a
+request or stream fails. Closing a stream releases that request. Closing any
+Client view closes the shared context. See [Client options and lifecycle](docs/API.md#anthropic_clientnew1).
 
 ## What is implemented
 
 - `anthropic_client_messages:create/2`: the Messages API, with `stream => true` for raw server-sent events.
 - `anthropic_client_messages:stream/2`: a message stream with text, tool-input and final-message helpers.
-- Retries of transient errors (`max_retries`).
+- Generic HTTP methods with explicit metadata mode, and bounded SDK retries.
 - Redirects are never followed; TLS verification can use your own CA file.
 
 Not implemented: beta features and the other APIs of the Python SDK. This SDK is not a full

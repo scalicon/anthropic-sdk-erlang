@@ -7,9 +7,8 @@ applications. Its client configuration follows the official
 
 ## Requirements
 
-Erlang/OTP 27 or later. OTP 26 and earlier are not supported. The SDK has no
-runtime dependencies besides `kernel`, `stdlib`, `inets` and `ssl`; start the
-`anthropic` application before sending requests:
+Erlang/OTP 27 or later. OTP 26 and earlier are not supported. The SDK uses Gun and Cowlib for HTTP. Start the `anthropic` application
+before creating a Client:
 
 ```erlang
 {ok, _} = application:ensure_all_started(anthropic).
@@ -20,23 +19,10 @@ runtime dependencies besides `kernel`, `stdlib`, `inets` and `ssl`; start the
 `anthropic_client_messages:create/2` is the equivalent of `client.messages.create`
 in the [Python SDK](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#usage).
 
-```erlang
-%% The key is read from the ANTHROPIC_API_KEY environment variable
-%% when `api_key` is not given.
-{ok, Client} = anthropic_client:new(#{api_key => "sk-ant-..."}),
-
-{ok, Message} = anthropic_client_messages:create(Client, #{
-    model => <<"claude-haiku-4-5-20251001">>,
-    max_tokens => 1024,
-    messages => [#{role => <<"user">>, content => <<"What is 2+2?">>}]
-}),
-
-io:format("~p~n", [maps:get(<<"content">>, Message)]).
-%% [#{<<"type">> => <<"text">>, <<"text">> => <<"2 + 2 = 4">>}]
-```
-
-Both functions return `{error, Reason}` instead of raising. See the
-[API reference](API.md) for the options, the parameters and the errors.
+Follow the [quick start](../README.md#quick-start) to create and close a Client,
+send a buffered Messages request and handle its result. See the
+[API reference](API.md) for authentication precedence, typed options and
+error shapes.
 
 ## Message batches
 
@@ -78,14 +64,13 @@ Once the batch has been processed, which `retrieve/2` shows with
 ## TLS
 
 Requests to `https://api.anthropic.com` are verified with the trust store of
-the operating system, which `httpc` uses by default. Nothing needs to be
+the operating system. Nothing needs to be
 configured.
 
 A private CA or a corporate TLS proxy needs `cacertfile`:
 
 ```erlang
 {ok, Client} = anthropic_client:new(#{
-    api_key => "sk-ant-...",
     cacertfile => "/etc/ssl/certs/corporate-ca.pem"
 }).
 ```
@@ -109,13 +94,18 @@ so you can show the first words long before the message is finished.
 
 %% Print each piece of text as it arrives.
 Print = fun(Text, ok) -> io:format("~ts", [Text]), ok end,
-{ok, ok} = anthropic_message_stream:text_stream(Print, ok, Stream).
+try
+    anthropic_message_stream:text_stream(Print, ok, Stream)
+after
+    ok = anthropic_message_stream:close(Stream)
+end.
 ```
 
 To get the raw events of the API instead, pass `stream => true` to
 `anthropic_client_messages:create/2`, the equivalent of
 `client.messages.create(stream=True)`, and read them with
-`anthropic_stream:next/1`. A complete program is in
+`anthropic_stream:next/1`. Close the Client separately after its last stream
+or request. A complete program is in
 [`examples/stream_example.erl`](../examples/stream_example.erl).
 
 See [Streaming](API.md#streaming) for a step-by-step guide, the events, tool

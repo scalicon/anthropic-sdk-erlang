@@ -1,8 +1,8 @@
 # Reference tooling
 
-Use OTP 27 or newer. Run the scripts from the project root. They use the same four entry points and flag modes as OpenAI tooling. The native tests require neither Python nor a reference checkout.
+Use OTP 27 or newer and run the scripts from the project root. The native tests require neither Python nor a reference checkout.
 
-The modules follow the OpenAI tooling responsibilities. `anthropic_python_surface` reads Python declarations and factory expressions, `anthropic_inventory` builds and writes the catalog, `anthropic_reference` handles manifests, diffs and mappings, and `anthropic_http_comparison` owns the fixture, client captures and trace comparison. The inventory and reference suites share the inventory test entry point.
+`anthropic_python_surface` reads Python declarations and factory expressions, `anthropic_inventory` builds and writes the catalog, `anthropic_reference` handles manifests, diffs and mappings, and `anthropic_http_comparison` owns the fixture, client captures and trace comparison. The inventory and reference suites share the inventory test entry point.
 
 ## Inventory and reference modes
 

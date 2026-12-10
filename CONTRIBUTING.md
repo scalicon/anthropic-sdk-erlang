@@ -15,13 +15,11 @@ $ cd anthropic-sdk-erlang
 $ rebar3 compile
 ```
 
-The SDK has no external runtime dependencies: it uses only `kernel`, `stdlib`,
-`inets` and `ssl`.
+Gun and Cowlib are runtime dependencies. Cowboy and Ranch are used by tests.
 
 To try the SDK in a shell:
 
 ```sh
-$ export ANTHROPIC_API_KEY="sk-ant-..."
 $ rebar3 shell
 ```
 
@@ -31,33 +29,17 @@ The SDK is written by hand; there is no code generator. Keep in mind:
 
 - Every source file starts with the copyright and `SPDX-License-Identifier: MIT` header.
 - Every module has a `-moduledoc` and every exported function a `-doc` and a `-spec`.
-- Public functions return `{ok, Result}` or `{error, Reason}` instead of raising.
+- Document each function's actual result shape, including stream termination
+  (`eos`) and close results.
 - Names and behaviour follow the [Python SDK](https://github.com/anthropics/anthropic-sdk-python)
   where it makes sense, so link the related Python API in the docs.
 - User-facing changes are documented in [`docs/API.md`](docs/API.md).
 
 ## Adding and running examples
 
-Files in the [`examples/`](examples) directory are complete programs that can be
-freely edited or added to.
-
-```erlang
-%% add an example to examples/<your_example>.erl
--module(<your_example>).
--export([run/0]).
-
-run() ->
-    {ok, Client} = anthropic_client:new(#{}),
-    ...
-```
-
-Run it from the root of the project, with `ANTHROPIC_API_KEY` set:
-
-```sh
-$ rebar3 shell
-1> c("examples/<your_example>").
-2> <your_example>:run().
-```
+See the [example commands and environment](examples/README.md). Use local
+fixtures and fake credentials for development. An example that opens a Client
+or stream should close it when the operation fails as well as when it succeeds.
 
 ## Using the repository from source
 
@@ -79,10 +61,9 @@ $ ln -s /path/to/anthropic-sdk-erlang _checkouts/anthropic
 ## Running tests
 
 The tests are [Common Test](https://www.erlang.org/doc/apps/common_test/introduction.html)
-suites in [`test/`](test). They run against local HTTPS servers
-(`anthropic_https_server` and `anthropic_stream_server`) with the self-signed
-certificates in `test/anthropic_https_SUITE_data`, so no API key or network
-access is needed.
+suites in [`test/`](test). They use the loopback Cowboy fixture
+`anthropic_https_fixture` and certificates in `test/anthropic_https_SUITE_data`.
+They need no real API key or external network access once dependencies are available.
 
 ```sh
 $ rebar3 ct
@@ -108,7 +89,10 @@ This repository uses [xref](https://www.erlang.org/doc/apps/tools/xref.html) and
 with:
 
 ```sh
-$ rebar3 check
+$ rebar3 fmt --check
+$ rebar3 as test do check, ct
+$ escript tools/test_inventory.escript
+$ escript tools/test_http_comparison.escript
 ```
 
-Please make sure `rebar3 ct` and `rebar3 check` pass before opening a pull request.
+The workflow runs these checks on OTP 27, 28 and 29.

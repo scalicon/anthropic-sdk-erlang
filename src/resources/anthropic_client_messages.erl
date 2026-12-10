@@ -46,8 +46,8 @@ Params of `message/2`. Fields `model`, `max_tokens` and `messages` are required.
 -doc """
 Creates a message: sends `POST /v1/messages` and returns the decoded response.
 
-`Client` is a map from `anthropic_client:new/1`; it must contain the keys `api_key`,
-`base_url`, `version`, `recv_timeout` and `connect_timeout`.
+`Client` is an opaque handle returned by `anthropic_client:new/1` or a Client
+view created by `anthropic_client:copy/2`.
 
 `Params` is the request body: `model`, `max_tokens` and `messages` are required
 by the API, everything else (`system`, `tools`, `thinking`, ...) is optional.
@@ -70,7 +70,7 @@ A non-2xx answer gives `{error, {http_error, #{status, request_id, headers, body
 streamed or not. A 2xx answer that is not what was asked for gives
 `{error, {invalid_response, Body}}` when the body is not a JSON object, or
 `{error, {invalid_content_type, ContentType}}` when a streamed answer is not
-a `text/event-stream`; a failed connection gives `{error, Reason}` from `httpc`;
+a `text/event-stream`; a failed connection gives `{error, Reason}` from the transport;
 missing required parameters give `{error, Reason}`. A streamed answer can also
 fail with `{error, timeout}` when it does not start within `recv_timeout`.
 """.
@@ -78,21 +78,32 @@ fail with `{error, timeout}` when it does not start within `recv_timeout`.
     Client :: anthropic_client:client(),
     Params :: message_params()
 ) -> {ok, #{binary() => json:decode_value()} | anthropic_stream:stream()} | {error, term()}.
-create(Client, #{model := _, max_tokens := _, messages := _, stream := true} = Params) ->
-    {Request, Opts} = anthropic_http:build_request(
-        Client, "/v1/messages", Params, [{"accept", "text/event-stream"}]
-    ),
-    anthropic_retry:run(Client, fun() ->
-        anthropic_stream:open(Request, Opts)
-    end);
-create(Client, #{model := _, max_tokens := _, messages := _} = Params) ->
-    {Request, Opts} = anthropic_http:build_request(Client, "/v1/messages", Params, []),
-    anthropic_retry:run(Client, fun() ->
-        anthropic_http:request(post, Request, Opts)
-    end);
+create(Client, #{model := Model, max_tokens := _, messages := _, stream := true} = Params) ->
+    warn_deprecated_model(Model),
+    anthropic_http:open_stream(Client, "/v1/messages", Params);
+create(Client, #{model := Model, max_tokens := _, messages := _} = Params) ->
+    warn_deprecated_model(Model),
+    anthropic_client:post(Client, #{path => <<"/v1/messages">>, body => #{json => Params}});
 create(_, _) ->
     {error,
         <<"Missed required fields for message API. Please provide model, max_tokens, messages.">>}.
+
+-doc "Warn for the model IDs in the pinned SDK's deprecation table while leaving request dispatch unchanged.".
+-spec warn_deprecated_model(binary()) -> ok.
+warn_deprecated_model(Model) ->
+    Dates = #{
+        <<"claude-mythos-preview">> => <<"2026-06-30">>,
+        <<"claude-opus-4-5">> => <<"2027-01-22">>,
+        <<"claude-opus-4-5-20251101">> => <<"2027-01-22">>
+    },
+    case maps:find(Model, Dates) of
+        {ok, Date} ->
+            logger:warning(#{
+                event => anthropic_model_deprecated, model => Model, end_of_life => Date
+            });
+        error ->
+            ok
+    end.
 
 -doc """
 Streams a message that is accumulated while it is read.

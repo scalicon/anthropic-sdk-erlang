@@ -17,260 +17,185 @@ loop in the Go SDK:
 eos = anthropic_stream:next(StreamN).
 ```
 
-`httpc` delivers the body of an asynchronous request to the calling process
-one chunk at a time, and only the next one when `next/1` asks for it, so an
-answer is read from the connection no faster than the caller consumes it.
-`next/1` decodes each chunk with `anthropic_sse` and the `data` of each event
-from JSON. `ping` events are dropped and an `error` event gives
-`{error, {api_error, Body}}`, as in both SDKs. Every other event is handed
-out, including one of a type this version does not know, which the Python SDK
-drops.
-
-The messages of `httpc` go to the process that opened the stream, so `next/1`
-and `close/1` must be called from that process too.
+The opening process owns the stream. Call next/1 and close/1 from that
+process. Each Gun lease is retained until end of body, close, or owner exit.
 """.
 
--export([open/2, next/1, close/1]).
-
+-export([from_wire/3, from_bytes/2, next/1, next_raw/1, close/1]).
 -export_type([stream/0, event/0]).
 
--doc """
-An error of the stream itself, as opposed to one of the request, which is
-reported by `anthropic_http`.
-""".
--type error() ::
-    timeout
-    | {api_error, json:decode_value() | binary()}
-    | {invalid_event, binary()}
-    | {invalid_content_type, string()}.
-
--doc "A raw stream event, decoded from the `data` field of an SSE event.".
+-type error() :: {api_error, json:decode_value() | binary()} | {invalid_event, binary()}.
 -type event() :: #{binary() => json:decode_value()}.
-
--doc """
-An open stream. Create it with `open/2` and thread it through `next/1`.
-
-`handler` is the `httpc` process to ask for the next chunk. `pending` holds
-what the last chunk decoded to and `next/1` has not handed out yet: events,
-and at most one error, which comes last.
-""".
+-type observer_options() :: #{hook := anthropic_http:tracing(), ref := reference()}.
+-type enabled_observer() :: #{
+    hook := fun((anthropic_http:trace_event()) -> ok),
+    ref := reference(),
+    phase := atomics:atomics_ref()
+}.
+-type observer() :: disabled | enabled_observer().
 -opaque stream() :: #{
-    request_id := reference(),
-    handler := pid(),
+    handle := anthropic_http:stream_handle() | undefined,
     timeout := timeout(),
     sse := anthropic_sse:decoder(),
-    pending := [event() | {error, error()}]
+    pending := [anthropic_sse:frame()],
+    ended := boolean(),
+    owner := pid(),
+    observer := observer()
 }.
 
--doc """
-Sends `Request` and waits for the answer to start.
-
-Internal to `anthropic_client_messages:create/2`, which users open a stream
-with by passing `stream => true`.
-
-`Request` is the `httpc` request tuple `{Url, Headers, ContentType, Body}`.
-
-`HttpOpts` are the `httpc` HTTP options. `timeout` is taken out of them and
-used as the time allowed between two chunks of the body, so that a stream is
-not cut off for taking long overall; the other options are passed to `httpc`
-as they are.
-
-A refused request fails here, before any event is read. Returns
-`{ok, Stream}`, or:
-
-  * `{error, {http_error, #{status, request_id, headers, body}}}` for a non-2xx answer,
-    which the API sends in full rather than as a stream;
-  * `{error, {not_a_stream, Body}}` for a 2xx answer other than `200`, which
-    `httpc` does not stream;
-  * `{error, {invalid_content_type, ContentType}}` for a `200` answer whose
-    `Content-Type` is not `text/event-stream`, parameters such as `charset`
-    aside, for example the HTML page of a proxy. An answer with no
-    `Content-Type` at all is accepted as a stream;
-  * `{error, timeout}` when the answer does not start in time;
-  * `{error, Reason}` from `httpc` when the request itself failed.
-""".
--spec open(
-    Request :: {
-        Url :: string(),
-        Headers :: [{string(), string()}],
-        ContentType :: string(),
-        Body :: iodata()
-    },
-    HttpOpts :: [{atom(), term()}]
-) -> {ok, stream()} | {error, term()}.
-open(Request, HttpOpts) ->
-    {Timeout, Rest} = take_timeout(HttpOpts),
-    case anthropic_http:stream_request(post, Request, Rest) of
-        {ok, RequestId} -> await_start(RequestId, Timeout);
-        {error, _} = Error -> Error
-    end.
-
--doc """
-Returns the next event of the stream.
-
-Returns `{ok, Event, Stream}`, where `Stream` is to be passed to the next call,
-`eos` once the stream has ended, or:
-
-  * `{error, {api_error, Body}}` for an `error` event in the stream;
-  * `{error, {invalid_event, Data}}` when the `data` of an event is not JSON;
-  * `{error, timeout}` when the next chunk does not arrive in time;
-  * `{error, Reason}` from `httpc` when the connection failed.
-
-After `eos` or an error the stream is over and the request is closed; do not
-call `next/1` on it again.
-""".
--spec next(Stream :: stream()) -> {ok, event(), stream()} | eos | {error, term()}.
-next(#{pending := [{error, _} = Error | _]} = Stream) ->
-    cancel(Stream, Error);
-next(#{pending := [Event | Rest]} = Stream) ->
-    {ok, Event, Stream#{pending := Rest}};
-next(#{request_id := RequestId, handler := Handler, timeout := Timeout, sse := Sse} = Stream) ->
-    ok = anthropic_http:stream_next(Handler),
-    receive
-        {http, {RequestId, stream, Chunk}} ->
-            {SseEvents, NewSse} = anthropic_sse:decode(Chunk, Sse),
-            next(Stream#{sse := NewSse, pending := decode_events(SseEvents)});
-        {http, {RequestId, stream_end, _}} ->
-            eos;
-        {http, {RequestId, {error, Reason}}} ->
-            {error, Reason}
-    after Timeout ->
-        cancel(Stream, {error, timeout})
-    end.
-
--doc """
-Closes the stream before it has ended.
-
-The request is cancelled, so the rest of the answer is never received, and
-what `httpc` already sent for it is dropped from the mailbox. Closing a stream
-that has already ended does no harm.
-""".
--spec close(Stream :: stream()) -> ok.
-close(Stream) ->
-    cancel(Stream, ok).
-
-%% ===================
-%% Internal functions
-%% ===================
-
--doc """
-Splits the `timeout` option off the `httpc` HTTP options.
-
-`httpc` applies its own `timeout` to the request as a whole, which would end a
-long but healthy stream, so `next/1` applies it to each chunk.
-""".
--spec take_timeout(HttpOpts :: [{atom(), term()}]) -> {timeout(), [{atom(), term()}]}.
-take_timeout(HttpOpts) ->
-    {proplists:get_value(timeout, HttpOpts, infinity), proplists:delete(timeout, HttpOpts)}.
-
--doc """
-Waits for the first message `httpc` sends for the request.
-
-A streamed answer starts with `stream_start`, which names the `httpc` process
-that holds the body; `next/1` asks it for one chunk at a time. An answer that
-is not streamed, which is what the API sends for an error, arrives as a single
-message holding the whole response instead.
-""".
--spec await_start(RequestId :: reference(), Timeout :: timeout()) ->
-    {ok, stream()} | {error, term()}.
-await_start(RequestId, Timeout) ->
-    receive
-        {http, {RequestId, stream_start, Headers, Handler}} ->
-            case proplists:get_value("content-type", Headers) of
-                undefined ->
-                    start(RequestId, Handler, Timeout);
-                ContentType ->
-                    case media_type(ContentType) of
-                        "text/event-stream" ->
-                            start(RequestId, Handler, Timeout);
-                        _ ->
-                            {ok, Stream} = start(RequestId, Handler, Timeout),
-                            cancel(Stream, {error, {invalid_content_type, ContentType}})
-                    end
-            end;
-        {http, {RequestId, {error, Reason}}} ->
-            {error, Reason};
-        {http, {RequestId, Response}} ->
-            case anthropic_http:process_response({ok, Response}) of
-                {ok, Body} -> {error, {not_a_stream, Body}};
-                {error, {invalid_response, Body}} -> {error, {not_a_stream, Body}};
-                {error, _} = Error -> Error
-            end
-    after Timeout ->
-        ok = anthropic_http:cancel_request(RequestId),
-        flush(RequestId),
-        {error, timeout}
-    end.
-
--doc "Builds the stream of a request whose answer has started.".
--spec start(RequestId :: reference(), Handler :: pid(), Timeout :: timeout()) -> {ok, stream()}.
-start(RequestId, Handler, Timeout) ->
-    {ok, #{
-        request_id => RequestId,
-        handler => Handler,
+-doc "Create the SSE decoder for an already-validated response and its read timeout.".
+-spec from_wire(anthropic_http:stream_handle() | undefined, timeout(), observer_options()) ->
+    stream().
+from_wire(Handle, Timeout, Options) ->
+    #{
+        handle => Handle,
         timeout => Timeout,
-        sse => anthropic_sse:new(),
-        pending => []
-    }}.
+        pending => [],
+        ended => false,
+        owner => self(),
+        observer => observer(Options),
+        sse => anthropic_sse:new()
+    }.
+
+-doc "Create an owned reader for the finite SSE body supplied by a middleware short-circuit.".
+-spec from_bytes(binary(), observer_options()) -> stream().
+from_bytes(Bytes, Options) ->
+    {Frames, Decoder} = anthropic_sse:decode(Bytes, anthropic_sse:new()),
+    {Tail, End} = anthropic_sse:finish(Decoder),
+    (from_wire(undefined, 0, Options))#{pending := Frames ++ Tail, sse := End, ended := true}.
+
+-doc "Allocate shared terminal state only when tracing is enabled.".
+-spec observer(observer_options()) -> observer().
+observer(#{hook := disabled}) -> disabled;
+observer(Options) -> Options#{phase => atomics:new(1, [])}.
 
 -doc """
-Returns the media type of a `Content-Type` header value, lowercased and
-without parameters, so `Text/Event-Stream; charset=utf-8` gives
-`"text/event-stream"`.
+Read the next decoded SSE event without changing the caller's event shape.
+Ping events are dropped. An API or decoding failure ends the stream.
 """.
--spec media_type(ContentType :: string()) -> string().
-media_type(ContentType) ->
-    [MediaType | _] = string:split(ContentType, ";"),
-    string:lowercase(string:trim(MediaType)).
+-spec next(stream()) -> {ok, event(), stream()} | eos | {error, term()}.
+next(#{owner := Owner} = Stream) when Owner =:= self() ->
+    observe_start(Stream),
+    next_parsed(Stream);
+next(_) ->
+    {error, invalid_stream_owner}.
 
--doc """
-Cancels the request and drops the messages `httpc` sent for it.
-
-`httpc:cancel_request/1` is asynchronous and does not take back what is in
-the mailbox, so the messages of the request are flushed only once no more can
-come: the `httpc` process that holds the body sends them all, and either it
-stops on the cancellation, or it has sent `stream_end` or an error already.
-`timeout` of the stream bounds the wait.
-""".
--spec cancel(Stream :: stream(), Result :: ok | {error, error()}) -> ok | {error, error()}.
-cancel(#{request_id := RequestId, handler := Handler, timeout := Timeout}, Result) ->
-    ok = anthropic_http:cancel_request(RequestId),
-    Monitor = monitor(process, Handler),
-    receive
-        {'DOWN', Monitor, process, _, _} -> ok;
-        {http, {RequestId, stream_end, _}} -> true = demonitor(Monitor, [flush]);
-        {http, {RequestId, {error, _}}} -> true = demonitor(Monitor, [flush])
-    after Timeout ->
-        true = demonitor(Monitor, [flush])
-    end,
-    flush(RequestId),
-    Result.
-
--doc "Drops every message `httpc` has already sent for `RequestId`.".
--spec flush(RequestId :: reference()) -> ok.
-flush(RequestId) ->
-    receive
-        {http, Message} when element(1, Message) =:= RequestId -> flush(RequestId)
-    after 0 ->
-        ok
+-doc "Skip filtered events and observe decoded items or the resulting terminal outcome.".
+-spec next_parsed(stream()) -> {ok, event(), stream()} | eos | {error, term()}.
+next_parsed(Stream) ->
+    case next_raw(Stream) of
+        {ok, Raw, Next} ->
+            case decode_event(Raw) of
+                ignore ->
+                    next_parsed(Next);
+                {ok, Event} ->
+                    observe_item(Next),
+                    {ok, Event, Next};
+                {error, _} = Error ->
+                    _ = release(Next),
+                    observe_stop(Next, failed),
+                    Error
+            end;
+        eos ->
+            observe_stop(Stream, read),
+            eos;
+        {error, _} = Error ->
+            observe_stop(Stream, failed),
+            Error
     end.
 
--doc """
-Decodes the events of one chunk.
+-doc "Pull an SSE event with its wire lines, including ping and non-JSON data.".
+-spec next_raw(stream()) -> {ok, anthropic_sse:event(), stream()} | eos | {error, term()}.
+next_raw(#{owner := Owner} = Stream) when Owner =:= self() -> pull_raw(Stream);
+next_raw(_) -> {error, invalid_stream_owner}.
 
-Decoding stops at the first `error` event or event whose data is not JSON,
-which comes last, so the events before it are handed out first, as the
-Python SDK yields them before it raises.
-""".
--spec decode_events(Events :: [anthropic_sse:event()]) -> [event() | {error, error()}].
-decode_events([]) ->
-    [];
-decode_events([Event | Rest]) ->
-    case decode_event(Event) of
-        ignore -> decode_events(Rest);
-        {ok, Decoded} -> [Decoded | decode_events(Rest)];
-        {error, _} = Error -> [Error]
+-doc "Consume buffered frames in wire order and obtain another chunk when the buffer is empty.".
+-spec pull_raw(stream()) -> {ok, anthropic_sse:event(), stream()} | eos | {error, term()}.
+pull_raw(#{pending := [invalid_utf8 | _]} = Stream) ->
+    case release(Stream) of
+        ok -> {error, invalid_utf8};
+        {error, _} = Error -> Error
+    end;
+pull_raw(#{pending := [Event | Rest]} = Stream) ->
+    {ok, Event, Stream#{pending := Rest}};
+pull_raw(#{ended := true}) ->
+    eos;
+pull_raw(#{handle := Handle, timeout := Timeout, sse := Decoder} = Stream) when
+    Handle =/= undefined
+->
+    case anthropic_http:read_stream(Handle, Timeout) of
+        {chunk, Bytes} ->
+            {Events, Updated} = anthropic_sse:decode(Bytes, Decoder),
+            pull_raw(Stream#{pending := Events, sse := Updated});
+        {final, Bytes} ->
+            {Events, Updated} = anthropic_sse:decode(Bytes, Decoder),
+            {Tail, End} = anthropic_sse:finish(Updated),
+            pull_raw(Stream#{pending := Events ++ Tail, sse := End, ended := true});
+        {error, _} = Error ->
+            Error
     end.
+
+-doc "Cancel the underlying stream or return a cleanup error when its release is unconfirmed.".
+-spec close(stream()) -> ok | {error, cleanup_timeout | invalid_stream_owner}.
+close(#{owner := Owner} = Stream) when Owner =:= self() ->
+    case release(Stream) of
+        ok ->
+            observe_stop(Stream, closed),
+            ok;
+        {error, _} = Error ->
+            observe_stop(Stream, failed),
+            Error
+    end;
+close(_) ->
+    {error, invalid_stream_owner}.
+
+-doc "Release the lease without choosing an observer outcome for the caller.".
+-spec release(stream()) -> ok | {error, cleanup_timeout | invalid_stream_owner}.
+release(#{ended := true}) -> ok;
+release(#{handle := Handle}) when Handle =/= undefined -> anthropic_http:close_stream(Handle).
+
+-doc "Observe the first parsed pull exactly once across immutable stream views.".
+-spec observe_start(stream()) -> ok.
+observe_start(#{observer := disabled}) ->
+    ok;
+observe_start(#{observer := #{phase := Phase} = Observer}) ->
+    case atomics:compare_exchange(Phase, 1, 0, 1) of
+        ok -> emit(Observer, #{event => stream_start});
+        _ -> ok
+    end.
+
+-doc "Observe a parsed item without exposing its payload.".
+-spec observe_item(stream()) -> ok.
+observe_item(#{observer := disabled}) ->
+    ok;
+observe_item(#{observer := #{phase := Phase} = Observer}) ->
+    case atomics:get(Phase, 1) of
+        1 -> emit(Observer, #{event => stream_item});
+        _ -> ok
+    end.
+
+-doc "Record the first terminal outcome and ignore repeated close or EOF calls.".
+-spec observe_stop(stream(), read | failed | closed) -> ok.
+observe_stop(#{observer := disabled}, _) ->
+    ok;
+observe_stop(#{observer := #{phase := Phase} = Observer}, Outcome) ->
+    case atomics:exchange(Phase, 1, 2) of
+        2 -> ok;
+        _ -> emit(Observer, #{event => stream_stop, outcome => Outcome})
+    end.
+
+-type observation() :: #{
+    event := stream_start | stream_item | stream_stop, outcome => read | failed | closed
+}.
+
+-doc "Run tracing in an isolated, bounded callback without reusing the elapsed request deadline.".
+-spec emit(enabled_observer(), observation()) -> ok.
+emit(#{hook := Hook, ref := Ref}, Event) ->
+    Deadline = erlang:monotonic_time(millisecond) + 100,
+    _ = anthropic_callback:run(Ref, Deadline, fun() ->
+        Hook(Event#{request_id => Ref, method => post})
+    end),
+    ok.
 
 -doc """
 Decodes the `data` of an SSE event into a raw stream event.
@@ -279,16 +204,27 @@ A `ping` is dropped and an `error` ends the stream. Anything else is decoded
 from JSON; an event that carries no `type` of its own is given the name of the
 SSE event as its type, as the Python SDK does.
 """.
--spec decode_event(anthropic_sse:event()) -> {ok, event()} | ignore | {error, term()}.
+-spec decode_event(anthropic_sse:event()) -> {ok, event()} | ignore | {error, error()}.
 decode_event(#{event := <<"ping">>}) ->
     ignore;
 decode_event(#{event := <<"error">>, data := Data}) ->
     {error, {api_error, decode_data(Data)}};
+decode_event(#{event := undefined, data := <<>>, raw := Lines}) ->
+    case lists:any(fun is_data_line/1, Lines) of
+        true -> {error, {invalid_event, <<>>}};
+        false -> ignore
+    end;
 decode_event(#{event := Name, data := Data}) ->
     case decode_data(Data) of
         Decoded when is_map(Decoded) -> {ok, with_type(Name, Decoded)};
         _ -> {error, {invalid_event, Data}}
     end.
+
+-doc "Recognize an explicitly empty data field without treating metadata-only frames as data.".
+-spec is_data_line(binary()) -> boolean().
+is_data_line(<<"data">>) -> true;
+is_data_line(<<"data:", _/binary>>) -> true;
+is_data_line(_) -> false.
 
 -doc "Sets `type` to the name of the SSE event when the data carries none.".
 -spec with_type(Name :: binary() | undefined, Decoded :: event()) -> event().

@@ -6,8 +6,7 @@
 -moduledoc """
 Common Test suite for `anthropic_client_messages:create/2`.
 
-The requests go to a local `anthropic_https_server` (an [`httpd`]
-(https://www.erlang.org/doc/apps/inets/httpd.html)) that answers with a
+The requests go to a local `anthropic_https_server` (an Cowboy) that answers with a
 canned HTTP response, so the tests check how the SDK handles each kind of answer.
 The server is TLS, with the certificate of `anthropic_https_SUITE`, and the
 client is given it as its `cacertfile`, so every case also goes through the
@@ -31,7 +30,7 @@ Cases:
   `redirect` - a 301, 302, 303, 307 or 308 to another origin is not followed:
     it gives `{http_error, ...}` and the server it points to gets no request.
   `missing_fields` - `{error, _}` is returned and the server gets no request.
-  `server_unreachable` - `{error, _}` from `httpc` when nothing listens.
+  `server_unreachable` - `{error, _}` from the transport when nothing listens.
 """.
 
 -export([
@@ -40,6 +39,7 @@ Cases:
     empty_200/1,
     end_per_suite/1,
     end_per_testcase/2,
+    generic_dispatch/1,
     html_200/1,
     http_200/1,
     http_400/1,
@@ -58,6 +58,7 @@ Cases:
 all() ->
     [
         http_200,
+        generic_dispatch,
         optional_headers,
         http_400,
         http_401,
@@ -81,7 +82,7 @@ end_per_suite(_) ->
 
 init_per_testcase(Case, Config) ->
     CertsDir = filename:join(filename:dirname(code:which(?MODULE)), "anthropic_https_SUITE_data"),
-    {ok, Server, Port} = anthropic_https_server:start(CertsDir, response(Case)),
+    {ok, Server, Port} = anthropic_https_fixture:start_response(CertsDir, response(Case)),
     {ok, Client} = anthropic_client:new(#{
         api_key => "sk-ant-test",
         base_url => "https://127.0.0.1:" ++ integer_to_list(Port),
@@ -92,7 +93,7 @@ init_per_testcase(Case, Config) ->
 end_per_testcase(server_unreachable, _) ->
     ok;
 end_per_testcase(_, Config) ->
-    anthropic_https_server:stop(proplists:get_value(server, Config)).
+    anthropic_https_fixture:stop(proplists:get_value(server, Config)).
 
 %% ===================
 %% Cases
@@ -112,19 +113,58 @@ http_200(Config) ->
     undefined = proplists:get_value("anthropic-user-profile-id", Headers).
 
 %% Workspace and user profile ids are sent when set, and left out when empty.
+-doc "Copy a request, retain repeated query values and return observed response metadata.".
+generic_dispatch(Config) ->
+    Client = client(Config),
+    Request = #{
+        method => post,
+        path => <<"/v1/messages?q=old&keep=1">>,
+        body => #{json => params()},
+        mode => with_metadata
+    },
+    {ok, Copy} = anthropic_client:copy_request(Request, #{
+        query => [#{name => <<"q">>, value => <<"one">>}, #{name => <<"q">>, value => <<"two">>}]
+    }),
+    false = maps:is_key(query, Request),
+    {error, timeout} = anthropic_client:request(Client, Copy#{timeout => #{total_ms => 0}}),
+    {error, {invalid_option, headers}} = anthropic_client:request(Client, Copy#{
+        headers => [#{name => <<"Authorization">>, value => <<"Bearer override">>}]
+    }),
+    {error, {invalid_option, path}} = anthropic_client:request(Client, Copy#{
+        path => <<"http://127.0.0.1:1/v1/messages">>
+    }),
+    {ok, #{
+        value := #{<<"type">> := <<"message">>}, metadata := #{status := 200, headers := Headers}
+    }} =
+        anthropic_client:request(Client, Copy),
+    [#{value := _}] = [Header || #{name := <<"request-id">>} = Header <- Headers],
+    [<<"a=first">>, <<"b=second">>] = lists:sort(
+        [Value || #{name := <<"set-cookie">>, value := Value} <- Headers]
+    ),
+    Server = proplists:get_value(server, Config),
+    [#{uri := "/v1/messages?keep=1&q=one&q=two", headers := Sent}] =
+        anthropic_https_fixture:requests(Server),
+    "Bearer sk-ant-test" = proplists:get_value("authorization", Sent).
+
 -doc "workspace and user profile ids are sent when set and left out when empty.".
 optional_headers(Config) ->
     Server = proplists:get_value(server, Config),
     Client = client(Config),
+    {ok, WithHeaders} = anthropic_client:with_options(Client, #{
+        anthropic_workspace_id => "wrkspc_1", anthropic_user_profile_id => "uprof_1"
+    }),
+    {ok, WithoutHeaders} = anthropic_client:with_options(Client, #{
+        anthropic_workspace_id => "", anthropic_user_profile_id => ""
+    }),
     {ok, _} = anthropic_client_messages:create(
-        Client#{anthropic_workspace_id => "wrkspc_1", anthropic_user_profile_id => "uprof_1"},
+        WithHeaders,
         params()
     ),
     {ok, _} = anthropic_client_messages:create(
-        Client#{anthropic_workspace_id => "", anthropic_user_profile_id => ""},
+        WithoutHeaders,
         params()
     ),
-    [#{headers := With}, #{headers := Without}] = anthropic_https_server:requests(Server),
+    [#{headers := With}, #{headers := Without}] = anthropic_https_fixture:requests(Server),
     "wrkspc_1" = proplists:get_value("anthropic-workspace-id", With),
     "uprof_1" = proplists:get_value("anthropic-user-profile-id", With),
     undefined = proplists:get_value("anthropic-workspace-id", Without),
@@ -198,20 +238,24 @@ empty_200(Config) ->
 redirect(Config) ->
     Target = proplists:get_value(server, Config),
     CertsDir = filename:join(filename:dirname(code:which(?MODULE)), "anthropic_https_SUITE_data"),
-    Location = (maps:get(base_url, client(Config))) ++ "/v1/messages",
+    Location = (maps:get(base_url, anthropic_client:config(client(Config)))) ++ "/v1/messages",
     lists:foreach(
         fun(Code) ->
             {ok, Redirector, Port} =
-                anthropic_https_server:start(CertsDir, {Code, [{"location", Location}], <<>>}),
-            Client = (client(Config))#{base_url := "https://127.0.0.1:" ++ integer_to_list(Port)},
+                anthropic_https_fixture:start_response(
+                    CertsDir, {Code, [{"location", Location}], <<>>}
+                ),
+            {ok, Client} = anthropic_client:with_options(client(Config), #{
+                base_url => "https://127.0.0.1:" ++ integer_to_list(Port)
+            }),
             {error, {http_error, #{status := Code}}} = anthropic_client_messages:create(
                 Client, params()
             ),
-            ok = anthropic_https_server:stop(Redirector)
+            ok = anthropic_https_fixture:stop(Redirector)
         end,
         [301, 302, 303, 307, 308]
     ),
-    [] = anthropic_https_server:requests(Target).
+    [] = anthropic_https_fixture:requests(Target).
 
 %% Each required param, dropped in turn, fails before any request is sent.
 -doc "`{error, _}` is returned and the server gets no request.".
@@ -225,12 +269,12 @@ missing_fields(Config) ->
         end,
         [model, max_tokens, messages]
     ),
-    [] = anthropic_https_server:requests(proplists:get_value(server, Config)).
+    [] = anthropic_https_fixture:requests(proplists:get_value(server, Config)).
 
-%% With nothing listening, the `httpc` failure comes back as `{error, _}`.
--doc "`{error, _}` from `httpc` when nothing listens.".
+%% With nothing listening, the connection failure comes back as `{error, _}`.
+-doc "`{error, _}` from the transport when nothing listens.".
 server_unreachable(Config) ->
-    ok = anthropic_https_server:stop(proplists:get_value(server, Config)),
+    ok = anthropic_https_fixture:stop(proplists:get_value(server, Config)),
     {error, _} = anthropic_client_messages:create(client(Config), params()).
 
 %% ===================
@@ -244,10 +288,11 @@ client(Config) ->
 %% the client and `Params` as JSON; returns it for further checks.
 assert_request(Config, Params) ->
     [#{method := "POST", uri := "/v1/messages", headers := Headers, body := Body} = Request] =
-        anthropic_https_server:requests(proplists:get_value(server, Config)),
+        anthropic_https_fixture:requests(proplists:get_value(server, Config)),
     "application/json" = proplists:get_value("content-type", Headers),
-    "sk-ant-test" = proplists:get_value("x-api-key", Headers),
-    "2023-06-01" = proplists:get_value("anthropic-version", Headers),
+    "Bearer sk-ant-test" = proplists:get_value("authorization", Headers),
+    undefined = proplists:get_value("x-api-key", Headers),
+    "2026-10-21" = proplists:get_value("anthropic-version", Headers),
     %% Decoded, so the order of the keys does not matter. Bound first, so a
     %% mismatch shows both sides in the badmatch.
     Expected = json:decode(json(Params)),
@@ -263,6 +308,9 @@ params() ->
 
 %% Canned answer {Code, Headers, Body} for each case. Cases that never reach
 %% the server (`missing_fields`, `server_unreachable`) get a harmless empty object.
+response(generic_dispatch) ->
+    {Status, Headers, Body} = response(http_200),
+    {Status, Headers ++ [{"set-cookie", "a=first"}, {"set-cookie", "b=second"}], Body};
 response(http_200) ->
     {200,
         [

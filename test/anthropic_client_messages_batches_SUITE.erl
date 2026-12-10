@@ -40,6 +40,7 @@ Cases:
     results_canceled/1,
     results_ended/1,
     results_in_progress/1,
+    results_cross_origin/1,
     retrieve/1,
     retrieve_not_found/1
 ]).
@@ -54,6 +55,7 @@ all() ->
         results_ended,
         results_canceled,
         results_in_progress,
+        results_cross_origin,
         retrieve_not_found,
         missing_requests,
         empty_id
@@ -70,7 +72,7 @@ init_per_testcase(Case, Config) ->
     start(response(Case), Config).
 
 end_per_testcase(_, Config) ->
-    anthropic_https_server:stop(proplists:get_value(server, Config)).
+    anthropic_https_fixture:stop(proplists:get_value(server, Config)).
 
 %% ===================
 %% Cases
@@ -156,7 +158,7 @@ results_ended(Config) ->
     ]} = anthropic_client_messages_batches:results(client(Config), batch_a_id()).
 
 %% Both requests of batch B were canceled before they ran; the file lists them in another order.
--doc "the results of a canceled batch, not in request order.".
+-doc "Decode canceled batch results delimited by CR, including the final line without a terminator.".
 results_canceled(Config) ->
     {ok, [
         #{<<"custom_id">> := <<"req-2">>, <<"result">> := #{<<"type">> := <<"canceled">>}},
@@ -168,6 +170,13 @@ results_canceled(Config) ->
 results_in_progress(Config) ->
     {error, <<"No results_url for the given batch; has it finished processing? in_progress">>} =
         anthropic_client_messages_batches:results(client(Config), batch_a_id()).
+
+-doc "Reject a cross-origin results URL after the batch lookup, before downloading.".
+results_cross_origin(Config) ->
+    {error, {invalid_option, path}} =
+        anthropic_client_messages_batches:results(client(Config), batch_a_id()),
+    [#{method := "GET"}] =
+        anthropic_https_fixture:requests(proplists:get_value(server, Config)).
 
 %% Retrieving batch A after it was deleted.
 -doc "a 404 gives `{http_error, ...}`.".
@@ -194,7 +203,7 @@ missing_requests(Config) ->
         end,
         [#{}, #{requests => []}]
     ),
-    [] = anthropic_https_server:requests(proplists:get_value(server, Config)).
+    [] = anthropic_https_fixture:requests(proplists:get_value(server, Config)).
 
 -doc "every function that takes an id gives `{error, _}` for `<<>>`.".
 empty_id(Config) ->
@@ -214,7 +223,7 @@ certs_dir() ->
     filename:join(filename:dirname(code:which(?MODULE)), "anthropic_https_SUITE_data").
 
 start(Response, Config) ->
-    {ok, Server, Port} = anthropic_https_server:start(certs_dir(), Response),
+    {ok, Server, Port} = anthropic_https_fixture:start_response(certs_dir(), Response),
     {ok, Client} = anthropic_client:new(#{
         api_key => "sk-ant-test",
         base_url => "https://127.0.0.1:" ++ integer_to_list(Port),
@@ -260,15 +269,21 @@ response(retrieve) ->
     json_response("req_011CaB8yR3nLq4MsU6wXoZjF", batch_a_in_progress());
 response(results_in_progress) ->
     json_response("req_011CaB8yR3nLq4MsU6wXoZjF", batch_a_in_progress());
+response(results_cross_origin) ->
+    json_response("req_fixture", (batch_a_ended())#{
+        <<"results_url">> => <<"http://127.0.0.1:1/results">>
+    });
 response(results_ended) ->
     [
         json_response("req_011CaB8yR3nLq4MsU6wXoZjF", batch_a_ended()),
-        results_response("req_011CaB9zS4pMr5NtV7xYqAkG", batch_a_id(), batch_a_results())
+        results_response(
+            "req_011CaB9zS4pMr5NtV7xYqAkG", batch_a_id(), batch_a_results(), <<"\r\n">>
+        )
     ];
 response(results_canceled) ->
     [
         json_response("req_011CaB8yR3nLq4MsU6wXoZjF", batch_b_ended()),
-        results_response("req_011CaB9zS4pMr5NtV7xYqAkG", batch_b_id(), batch_b_results())
+        results_response("req_011CaB9zS4pMr5NtV7xYqAkG", batch_b_id(), batch_b_results(), <<"\r">>)
     ];
 response(list) ->
     json_response(#{
@@ -309,7 +324,7 @@ json_response(RequestId, Term) ->
         json(Term)}.
 
 %% The results file is sent as an `application/x-jsonl` attachment.
-results_response(RequestId, BatchId, Lines) ->
+results_response(RequestId, BatchId, Lines, Separator) ->
     {200,
         [
             {content_type, "application/x-jsonl"},
@@ -318,7 +333,7 @@ results_response(RequestId, BatchId, Lines) ->
             {"request-id", RequestId}
             | api_headers()
         ],
-        iolist_to_binary([[json(Line), "\n"] || Line <- Lines])}.
+        iolist_to_binary(lists:join(Separator, [json(Line) || Line <- Lines]))}.
 
 json(Term) ->
     iolist_to_binary(json:encode(Term)).

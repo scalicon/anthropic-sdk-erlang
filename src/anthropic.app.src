@@ -4,11 +4,12 @@
 {application, anthropic, [
     {description, "Erlang/OTP SDK for the Anthropic API"},
     {vsn, git},
-    {registered, []},
+    {registered, [anthropic_sup]},
+    {mod, {anthropic_app, []}},
     {applications, [
         kernel,
         stdlib,
-        inets,
+        gun,
         ssl
     ]},
     {env, []},

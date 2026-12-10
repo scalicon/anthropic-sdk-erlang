@@ -22,9 +22,9 @@ Cases:
   `retry_after_formats` - `retry-after-ms`, `retry-after` in seconds and as a
     date are waited for.
   `service_unavailable_retry_after` - a `503` with `Retry-After` and
-    `max_retries => 0` sends one request, unless `httpc` resends it itself.
+    `max_retries => 0` sends one request.
   `service_unavailable_short_retry_after` - a `503` with a short `Retry-After`
-    is resent by `httpc` even with `max_retries => 0`.
+    is returned with one wire send when `max_retries => 0`.
   `stream_open_retried` - a stream is opened after a `429`.
   `stream_error_not_restarted` - an `error` event of a stream being read does
     not send another request.
@@ -186,20 +186,36 @@ service_unavailable_retry_after(_) ->
     1 = count(Server),
     stop(Server).
 
-%% A positive short Retry-After is still replayed by httpc itself.
--doc "a `503` with a short `Retry-After` is resent by `httpc` even with `max_retries => 0`.".
+-doc "Gun does not replay a 503 with a short Retry-After when SDK retries are disabled.".
 service_unavailable_short_retry_after(_) ->
     {Server, Client} = start([{503, [{"retry-after", "1"}], <<"{}">>}, ok()], #{max_retries => 0}),
-    {ok, _} = anthropic_client_messages:create(Client, params()),
-    2 = count(Server),
+    {error, {http_error, #{status := 503, headers := Headers}}} =
+        anthropic_client_messages:create(Client, params()),
+    "1" = proplists:get_value("retry-after", Headers),
+    1 = count(Server),
     stop(Server).
 
 -doc "a stream is opened after a `429`.".
 stream_open_retried(_) ->
-    {Server, Client} = start([failure(429), stream_ok()], #{}),
+    Test = self(),
+    Hook = fun(#{retries_taken := Attempt} = Request, Next) ->
+        Test ! {stream_attempt, Attempt},
+        Result = Next(Request),
+        {error, {callback_failed, middleware}} = Next(Request),
+        Result
+    end,
+    {Server, Client} = start([failure(429), stream_ok()], #{middleware => [Hook]}),
     {ok, Stream} = anthropic_client_messages:create(Client, (params())#{stream => true}),
     {ok, #{<<"type">> := <<"message_start">>}, Stream1} = anthropic_stream:next(Stream),
     eos = anthropic_stream:next(Stream1),
+    receive
+        {stream_attempt, 0} -> ok
+    after 0 -> error(no_initial_stream_hook)
+    end,
+    receive
+        {stream_attempt, 1} -> ok
+    after 0 -> error(no_retry_stream_hook)
+    end,
     2 = count(Server),
     stop(Server).
 
@@ -224,7 +240,7 @@ stream_error_not_restarted(_) ->
 
 start(Responses, ClientOpts) ->
     CertsDir = filename:join(filename:dirname(code:which(?MODULE)), "anthropic_https_SUITE_data"),
-    {ok, Server, Port} = anthropic_https_server:start(CertsDir, Responses),
+    {ok, Server, Port} = anthropic_https_fixture:start_response(CertsDir, Responses),
     {ok, Client} = anthropic_client:new(
         maps:merge(
             #{
@@ -238,19 +254,17 @@ start(Responses, ClientOpts) ->
     {Server, Client}.
 
 stop(Server) ->
-    anthropic_https_server:stop(Server).
+    anthropic_https_fixture:stop(Server).
 
 %% An HTTP date `Seconds` from now.
 date_in(Seconds) ->
     Now = calendar:datetime_to_gregorian_seconds(calendar:universal_time()),
-    httpd_util:rfc1123_date(
-        calendar:universal_time_to_local_time(
-            calendar:gregorian_seconds_to_datetime(Now + Seconds)
-        )
+    binary_to_list(
+        cow_date:rfc1123(calendar:gregorian_seconds_to_datetime(Now + Seconds))
     ).
 
 count(Server) ->
-    length(anthropic_https_server:requests(Server)).
+    length(anthropic_https_fixture:requests(Server)).
 
 failure(Code) ->
     {Code, [{content_type, "application/json"}, {"retry-after-ms", "1"}], <<"{}">>}.
