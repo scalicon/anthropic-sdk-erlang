@@ -136,7 +136,7 @@ and generates the next message in the conversation, so the call works for a
 single question and for a stateless multi-turn conversation.
 
 The Python SDK equivalent is `client.messages.create`, see its
-[usage example](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#usage).
+[pinned definitions](PYTHON-ERLANG-API-MAPPING.md#messages).
 
 `Client` is the handle returned by `anthropic_client:new/1`. The client supplies credentials,
 the URL, the API version and the timeouts. `Params` holds only the request body.
@@ -287,8 +287,7 @@ Loopback fixtures check that the redirect destination receives no request.
 ### Retries
 
 `create/2` and `stream/2` retry a request up to `max_retries` more times, with
-the rules of the [Python SDK](https://github.com/anthropics/anthropic-sdk-python)
-(`_base_client.py` at commit `c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5`):
+rules based on the [pinned Python retry policy](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/_base_client.py#L1014):
 
   * retried: a failed or timed out connection, and an answer with status
     `408`, `409`, `429` or `5xx`. The header `x-should-retry: true` or `false`
@@ -331,6 +330,7 @@ The default `mode => parsed` returns `{ok, Value}`. With
 `{ok, #{value => Value, metadata => #{status => Code, headers => Headers}}}`;
 `request_id` is present when observed. Repeated response header entries are
 retained.
+For raw and lazy results, see [generic representations](#generic-raw-and-body-responses).
 
 Buffered requests accept a typed `timeout` map with `connect_ms`,
 `receive_ms`, and `total_ms`, all integer milliseconds. An omitted setting
@@ -428,6 +428,16 @@ with outcome `read`, `failed` or `closed`. An explicit close before
 the first pull emits only the terminal event. Raw pulls do not emit start
 or item events. Stream hooks use a separate bounded callback after handoff.
 
+The Erlang tracing option accepts `disabled` or a unary event callback.
+Python's `open_telemetry` configuration has different semantics. Its
+resolved propagation defaults to true when configured. Its trace options
+default to enabled, `metadata_only` and a 750000-byte content limit.
+`traces=False` disables spans while retaining the resolved settings.
+Python also supports environment discovery, a tracer provider and a
+conversation ID. Erlang exposes its documented operation and stream events
+through the callback. The callback has no trace-context propagation,
+content capture or resolved OpenTelemetry options.
+
 When `mode => with_metadata` a status error includes a `class` atom for the
 generic status family. The service-specific error subtype remains in the
 decoded response body. Legacy parsed error tuples retain their original shape.
@@ -465,7 +475,7 @@ Your code gets the first words almost at once and can show them to the user
 straight away.
 
 There are two ways to stream a message, the same two as in the
-[Python SDK](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#streaming-responses):
+[Python SDK](PYTHON-ERLANG-API-MAPPING.md#messages):
 
 | Erlang | Python | You get |
 |--------|--------|---------|
@@ -729,7 +739,7 @@ the Python SDK, so each stop arrives only once.
 
 You rarely need to call `next/1` yourself. These functions read the stream for
 you and are named after the
-[streaming helpers](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#streaming-helpers)
+[streaming helpers](PYTHON-ERLANG-API-MAPPING.md#stream-operations)
 of the Python SDK:
 
 | Erlang | Python | Does |
@@ -743,10 +753,10 @@ of the Python SDK:
 
 ### Differences from the Python SDK
 
-The streaming API is compared with the Python SDK
-[v1.12.0](https://github.com/anthropics/anthropic-sdk-python/tree/v1.12.0)
-(commit `22feda09befc5f7740b9c96121e6f3f2034dd7e7`). These differences are
-intended:
+This historical streaming comparison uses the Python SDK
+v1.12.0
+(commit `22feda09befc5f7740b9c96121e6f3f2034dd7e7`). For the current pinned
+definitions, see the [stream operations mapping](PYTHON-ERLANG-API-MAPPING.md#stream-operations).
 
 | Erlang | Python v1.12.0 |
 |--------|----------------|
@@ -1282,7 +1292,7 @@ The Python SDK equivalent is `stream.close()`. A successful close returns
 The `anthropic_client_messages_batches` module sends many Messages requests at
 once for asynchronous processing, at half the token cost. It is the equivalent
 of `client.messages.batches` in the
-[Python SDK](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#message-batches).
+[Python SDK](PYTHON-ERLANG-API-MAPPING.md#message-batches).
 See the
 [batch processing guide](https://platform.claude.com/docs/en/build-with-claude/batch-processing).
 
@@ -1613,3 +1623,409 @@ Example of the results of a batch with one valid request and one without
 | `{error, {invalid_jsonl, Reason}}` | A line of the file is not JSON. |
 
 See also [Common return values](#common-return-values).
+
+## Field presence in requests
+
+Leave a map key absent to inherit an applicable client option or leave a
+JSON field unspecified. An explicit `null` is a JSON value and a typed
+descriptor must permit it. The values `false`, `0` and `<<>>` are present.
+
+In ordered query and header entries, `value => omit` removes the inherited
+entry. Header matching is case-insensitive. Protected authentication and
+protocol headers retain their separate validation rules.
+
+In `anthropic_serialization:serialize/3`, the atom `omit` removes object
+entries before validation, including entries in nested objects. Omission
+of a required field produces a `missing` error in strict mode. The marker
+is rejected as an array element or an entire JSON value. Use absence for
+Python's `NotGiven` concept. For a generic JSON request without a descriptor,
+send JSON values with the unwanted map keys already removed.
+
+### Model projection options
+
+`anthropic_model:construct/3` takes a binary descriptor ID, a JSON-compatible
+value and `#{validation => tolerant | strict}`. The options map is required;
+`#{}` selects the default, `tolerant`. The result is `{ok, Model}` with an
+opaque `anthropic_model:model()`, or `{error, ModelError}`.
+`ModelError` can be `{model_error, #{descriptor := Id, path := Path, reason := Reason}}`
+or a `{schema_error, Details}` for descriptor or graph failures. Paths use
+binary keys and zero-based array indices. Validation can report `missing`,
+`invalid_type`, `null_not_allowed`, alias collisions or discriminator errors.
+
+`anthropic_model:construct/3` has strict and tolerant modes. Strict mode
+validates declared field types and rejects simultaneous canonical and
+wire-alias keys for one field. Tolerant mode preserves suitable JSON
+values even when they do not match a declared type. For example, a JSON
+string containing digits stays a string. `fields_set/1` lists canonical
+descriptor fields supplied in the input. An allowed unknown field may
+appear in the projection without appearing in `fields_set/1`.
+
+Strict validation also enforces numeric ranges, string lengths and declared
+list bounds where the descriptor defines them. A nullable field accepts JSON
+null as a present value. An absent field can have a response default and
+remain outside `fields_set/1`. Serializing an absent request field leaves
+service defaults to the server.
+
+For a base64 image or PDF source, pass the already encoded binary in
+`data`. The projection treats it as a JSON string. File and stream uploads
+use the explicit [multipart source interface](#multipart-requests).
+
+The tool input-schema projections validate declared JSON Schema members
+and preserve additional JSON keywords such as `additionalProperties`.
+Strict projection requires `type` to be `object` for these tool schemas.
+The pinned Python input annotation also admits a general dictionary.
+
+Use the qualified descriptor ID in the mapping for SDK names reused across
+resource namespaces. A query projection validates a JSON-compatible map
+before it is passed to the ordered query serializer.
+
+Some operation descriptors group request arguments that belong to different
+parts of the HTTP request. Constructing the model validates the full input
+map. Use `#{location => body}` or `#{location => query}` to select that part
+when serializing. Resource header and path arguments stay in the model and
+are handled separately by the resource call.
+
+For an operation that takes one argument as the entire request body, such
+as a bundle target, body serialization returns that argument directly.
+Multipart descriptors expose binary-part names and cardinality for schema
+inspection. Send bytes, files or producers as ordered `multipart` parts
+through `anthropic_client:request/2`. JSON projection of a multipart descriptor
+returns `invalid_option`.
+
+The stable and beta Messages create projections distinguish streaming from
+non-streaming input. A streaming projection requires `<<"stream">> => true` on the
+wire, while a non-streaming projection accepts an omitted flag or `false`.
+Batch create projections validate each nested message as non-streaming.
+Top-level location selection keeps resource headers separate and leaves the
+nested batch request body intact.
+
+Some conversation-history blocks fit both a request block and a response
+block. Strict projection reports `ambiguous_union` at the block's index.
+Tolerant projection can preserve the original JSON for replay.
+
+The parsed text descriptors can track a supplied JSON-compatible
+`parsed_output` as a local field. Model dumps and generated wire schemas
+exclude it. These projections do not run a user-defined parser or create
+Python objects.
+
+The beta parse request projection accepts an explicit JSON Schema format
+object as a local option. When constructing a generic HTTP request, place the
+format in `output_config.format` yourself. The descriptor validates presence
+and shape without performing the resource-level format merge.
+
+Use `by_alias`, `include`, `exclude`, `exclude_defaults`, `exclude_unset`
+and `exclude_none` to control model dumps. Nested selectors use canonical
+field names or zero-based list indices. The output always contains native
+JSON-compatible values. Python dump options such as `mode` and `indent`
+are rejected with `invalid_option`. Computed Python fields and arbitrary
+Pydantic validators are outside the native descriptor interface.
+`model_dump_json/2` produces compact UTF-8 JSON. Object key order and
+indentation can differ from Python output.
+
+| Call | Output and defaults |
+|---|---|
+| `anthropic_model:fields_set/1` | List of explicitly supplied canonical root fields; `[]` for a scalar or array root. |
+| `anthropic_model:model_dump/2` | `{ok, JsonValue}`. With `#{}`, emits canonical names and includes defaults. |
+| `anthropic_model:to_map/2` | `{ok, JsonValue}`, which can also be a scalar or array. Defaults to `by_alias => true, exclude_unset => true`. |
+| `anthropic_model:model_dump_json/2`, `anthropic_model:to_json/2` | `{ok, Utf8Binary}`, with the corresponding dump or wire options. |
+| `anthropic_serialization:serialize/3` | Takes an ID, input and `#{location := body | query, validation => strict | tolerant}`. Returns `{ok, JsonValue}` for the selected location; validation defaults to `strict`. Pass query outputs to the ordered query interface explicitly. |
+| `anthropic_serialization:transform_schema/1` | Accepts a binary descriptor ID or a binary-keyed JSON Schema object. Returns `{ok, SchemaObject}` or `{error, {schema_error, Details}}`. It transforms structural children for structured output, including object properties and supported combinators. It rejects invalid schemas and applies graph/tree bounds. It does not parse model instances or send requests. |
+
+Dump and serialization failures return `{error, ModelError}`. Dump flags are
+booleans. The `include` and `exclude` maps accept `true` or another selector as
+the value of each canonical key or index. With `model_dump/2`, boolean
+flags default to `false`. An omitted selector applies no filter.
+
+```erlang
+Id = <<"BetaCompactionConfigParam">>,
+Input = #{<<"type">> => <<"summarize">>, <<"instructions">> => null},
+{ok, Model} = anthropic_model:construct(Id, Input, #{}),
+true = lists:member(<<"instructions">>, anthropic_model:fields_set(Model)),
+{ok, Input} = anthropic_model:model_dump(Model, #{exclude_unset => true}),
+{ok, Input} = anthropic_serialization:serialize(Id, Input, #{location => body}),
+{ok, _Schema} = anthropic_serialization:transform_schema(Id).
+```
+
+The descriptor accepts an omitted instruction or explicit JSON null.
+Strict validation applies the pinned OpenAPI limit of 16,384 Unicode code
+points to a string instruction. The corresponding Python TypedDict declares
+an optional string and does not enforce the length.
+
+## Generic Raw and Body responses
+
+Use the generic Client methods for HTTP representations. For
+`anthropic_client:request/2`, supply a request map with
+`#{method := get | delete | post | put | patch, path := binary()}`. For
+`anthropic_client:get/2`, `delete/2`, `post/2`, `put/2` and `patch/2`, the
+method comes from the function and the map requires `path`. With no `body` key
+the request has no body. Non-GET requests can supply `#{json => Value}`,
+`#{bytes => Binary}` or [multipart parts](#multipart-requests) as the body.
+Optional `query` and `headers` are ordered name/value maps and inherit Client
+defaults. `timeout` overrides supplied Client timeout fields.
+`max_retries` overrides the Client retry count; the SDK default is two.
+`extra_json` overlays binary-keyed fields on a non-GET JSON object (or
+creates one with no body supplied). `idempotency_key` is a compatibility
+option with no wire effect. `follow_redirects` defaults to `false` and rejects
+`true`.
+
+| Request `mode` | Success |
+|---|---|
+| `parsed` (default) | `{ok, Value}`, where `Value` is a decoded JSON object. |
+| `with_metadata` | `{ok, #{value := Value, metadata := Metadata}}`. |
+| `raw` | `{ok, Response}`, an `anthropic_response:response()`. The entity is buffered and the lease released before success. |
+| `lazy` | `{ok, Body}`, an `anthropic_body:body()` owned by the calling process. Handoff follows receipt of response headers. |
+
+Request failures return `{error, Reason}`. Invalid options return
+`{error, {invalid_option, Field}}`; HTTP failures use the
+[HTTP error shape](#http-errors). Entity failures can carry a separate
+failure and cleanup outcome. Raw and lazy accept identity content encoding;
+other encodings are rejected. The buffered injected transport adapter does
+not offer lazy mode or multipart uploads. The Messages SSE helpers and
+resource-level Batches methods keep their own documented modes.
+
+### Raw Response
+
+- `anthropic_response:metadata/1` returns `#{status := Status, headers := Headers}`
+  with optional binary `request_id`, binary `workspace_id` and
+  `protocol => http | http2` when observed. Headers are an ordered list of
+  `#{name := binary(), value := binary()}` maps. Repeated headers remain
+  separate entries.
+- `anthropic_response:body/1` returns the original entity binary.
+- `anthropic_response:parse/2` returns `{ok, Value, UpdatedResponse}` or
+  `{error, {response_error, #{reason := Reason, metadata := Metadata, body := Bytes}}}`.
+  Targets are `bytes` (unchanged binary), `text` (valid UTF-8 binary), `json`
+  (a decoded JSON value), and `#{descriptor := Id, validation => tolerant | strict}`
+  (an opaque model, default `tolerant`). Reasons include `invalid_utf8`,
+  `invalid_json`, `invalid_target` and `{validation, ModelError}`.
+
+Keep `UpdatedResponse` to reuse the single cached target and value. The cache
+key includes the validation mode for model targets. If a value exceeds the
+cache budget, parsing succeeds without caching it. Alternate targets can
+replace the cache. A failed parse leaves the original Response usable for
+another target and does not perform I/O.
+
+With a Client configured for a fixture that serves JSON at `/entity`:
+
+```erlang
+{ok, Raw} = anthropic_client:get(Client, #{path => <<"/entity">>, mode => raw}),
+#{status := 200} = anthropic_response:metadata(Raw),
+{ok, Decoded, UpdatedResponse} = anthropic_response:parse(Raw, json),
+{ok, Decoded, UpdatedResponse} = anthropic_response:parse(UpdatedResponse, json).
+```
+
+The second match assumes the decoded fixture value fits the cache. A
+complete Client lifecycle is in the [representations example](../examples/README.md#raw-lazy-and-paginated-responses).
+
+### Lazy Body
+
+| Call | Result |
+|---|---|
+| `anthropic_body:metadata/1` | Observed metadata, in the same shape as for a raw Response. |
+| `anthropic_body:read/2` | `{ok, Bytes, NextBody}`, `eof`, or `{error, BodyError}`. Pass `default` or a maximum chunk size of 1–65,536 bytes. |
+| `anthropic_body:buffer/1` | `{ok, Response}` or `{error, BodyError}`. Requires an untouched Body and collects it under the buffer and bulk time limits. |
+| `anthropic_body:close/1` | `ok` when release is confirmed, or `{error, BodyError}`. Safe after successful EOF or close. |
+| `anthropic_body:fold_jsonl/3` | `{ok, Acc}` or `{error, {jsonl_error, Details}}`. Pulls records with `fun(Value, Acc) -> {cont, Acc1} | {halt, Acc1}`; halt closes the Body. |
+
+Operate from the owner process and pass only `NextBody` to the next read.
+Older cursors cannot replay bytes. EOF ends consumption; closing early
+discards unread bytes. Owner death cancels the operation. Request
+`timeout.total_ms` governs through handoff. Consumption then uses the Body
+read timeout and, for bulk operations, a separate bulk deadline. There is
+no automatic retry after handoff.
+
+`BodyError` is
+`{body_error, #{reason := Reason, partial := Bytes, bytes_consumed := Count, cleanup := Cleanup}}`
+with optional observed `metadata`. Reasons include `stale_body`, `body_consumed`,
+`body_closed`, `invalid_body_owner`, `body_limit`, `timeout` and
+`cleanup_timeout`. A driver's failure can be reported as `{transport, Reason}`.
+`partial` holds available bytes for the failing operation, such as the
+collected prefix on buffer failure. The cleanup value is `confirmed`,
+`pending` or `unconfirmed`. Check it independently of the reason; a
+failed precondition can leave the Body open. JSONL error details include
+one-based `line`, `reason`, `partial => #{acc, records_delivered, bytes}`
+and `cleanup`.
+
+An untouched Body can be buffered and then parsed without a second request:
+
+```erlang
+{ok, Body} = anthropic_client:get(Client, #{path => <<"/entity">>, mode => lazy}),
+Result =
+    try
+        case anthropic_body:buffer(Body) of
+            {ok, Buffered} -> anthropic_response:parse(Buffered, json);
+            {error, _} = Error -> Error
+        end
+    catch
+        Class:Reason:Stack ->
+            _ = anthropic_body:close(Body),
+            erlang:raise(Class, Reason, Stack)
+    end,
+{Result, anthropic_body:close(Body)}.
+```
+
+To save a download, `anthropic_body:write_to_file/3` takes the Body, a
+destination and `#{overwrite => boolean(), total_ms => Milliseconds}`.
+Both options are optional. It writes to a temporary sibling and publishes
+the completed file after cleanup, refusing an existing destination by
+default. `overwrite => true` opts into atomic replacement. Success returns
+`{ok, #{path := Path, bytes_written := Count}}`.
+`anthropic_body:write_to_sink/2` accepts
+`#{ownership := owned | borrowed, write := Write, cancel := Cancel, close => Close}`
+and returns `{ok, #{bytes_written := Count}}`. `Write(Bytes, Context)` and
+`Cancel(Context)`/ `Close(Context)` return `ok | {error, atom()}`.
+Context contains `max_bytes`, `deadline_ms` (absolute monotonic milliseconds)
+and `cancelled` (zero-argument function). An owned sink requires `close`;
+a borrowed sink remains the caller's responsibility. Both functions can
+return `{error, {sink_error, #{reason := Reason, partial := #{bytes_written := Count}, cleanup := confirmed | unconfirmed}}}`
+with optional `partial_path` for a file.
+
+### Body and upload limits
+
+Use `body_limits` in Client options, or `limits` in a raw, lazy or
+multipart request. Each map is optional and accepts the following
+integer keys. Unknown keys and out-of-range values are rejected. Per
+key, request limits override Client limits and SDK defaults. A per-read
+size changes that pull only. Supplying `limits` with ordinary buffered
+JSON is invalid. These keys leave the Client pool defaults unchanged.
+
+| Key | Inclusive range | Default | Applies to |
+|---|---:|---:|---|
+| `chunk_bytes` | 1,024–65,536 | 65,536 (64 KiB) | Default Body pull size. |
+| `max_buffer_bytes` | 65,536–33,554,432 | 8,388,608 (8 MiB) | Raw Response collection and Body buffering. |
+| `max_cache_bytes` | 0–8,388,608 | 2,097,152 (2 MiB) | One parsed Response value, measured by Erlang external term size; zero disables caching. |
+| `max_jsonl_line_bytes` | 1,024–4,194,304 | 1,048,576 (1 MiB) | Each line accumulated by the lazy JSONL reader. |
+| `max_multipart_bytes` | 1–134,217,728 | 33,554,432 (32 MiB) | Encoded request, including framing, metadata and data, per attempt. |
+| `bulk_total_ms` | 1–4,294,967,295 | 300,000 | Bulk buffering, JSONL and sinks. File sink `total_ms` can override it with the same range. |
+
+The SDK gates pending entity delivery at 256 KiB and 32 entries, separately
+from the size returned by `read/2`. Transient allocations in Gun, TLS and the kernel
+fall outside those SDK bounds. A processed Gun command does not establish
+how much outbound HTTP/2 data the peer has credited or received.
+
+## Generic Page
+
+`anthropic_client:get_api_list/2` fetches the first page and returns
+`{ok, Page}` or `{error, PageError}`. Its second argument is
+`#{request := Request, kind := Kind, items => ItemMode}`.
+`Request` is a generic GET or POST request map with `method` and `path`;
+omit `body` or use a JSON object with POST. Omit `mode` or use `parsed`
+or `with_metadata`. The SDK captures metadata for both. The response
+must have a JSON `data` list. `ItemMode` defaults to `parsed` (native
+JSON), or use `#{descriptor := Id, validation => tolerant | strict}`
+for per-item projections (default `tolerant`).
+
+| `kind` | Continuation | Additional stop conditions |
+|---|---|---|
+| `cursor` | `last_id` → `after_id`; with a nonempty `before_id` in the current target, `first_id` → `before_id`. | `has_more: false` |
+| `token` | `next_page` → `page_token`. | `has_more: false` or empty `data` |
+| `page_cursor` | `next_page` → `page`. | No additional condition. |
+| `bidirectional` | `next_page` → `page`; direction is encoded by the cursor. | No additional condition. |
+| `report` | `next_page` → `page`. | `has_more: false` |
+
+A missing, null or empty cursor has no continuation. Reuse the same Client
+view and request options; continuation replaces its query keys and preserves
+unrelated entries. Built-in policies emit query continuations.
+
+- `anthropic_page:items/1` and `anthropic_page:metadata/1` return the observed
+  items and metadata. `has_next_page/1` returns a boolean; `next_page_info/1`
+  returns `{ok, #{query := OrderedPairs}}` or `none`. Info can be present
+  on a terminal page. These accessors perform no I/O.
+- `anthropic_page:next/1` returns `{ok, NextPage}`, `eos` for terminal
+  (without a request, including after Client close), or `{error, PageError}`.
+  It performs one explicit fetch. Calling it again on the same immutable
+  snapshot makes another request.
+- `anthropic_page:fold_pages/3` takes the initial Page, a map
+  `#{'fun' := Fun, acc := Initial}` and `#{max_pages => N, max_items => M}`.
+  `Fun(Page, Acc)` returns `{cont, Acc1}` or `{halt, Acc1}`.
+  The default budgets are 1,000 pages (including the first) and 100,000 items;
+  either accepts an explicit integer in 1–4,294,967,295. The fold checks
+  budgets and repeated continuations and returns `{ok, Acc}` or
+  `{error, {page_fold_error, #{reason := Reason, pages := N, items := M, acc := Partial}}}`.
+  The reason is a `PageError` or `callback_failed`.
+
+`PageError` is `{page_error, #{reason := Reason}}` with optional observed
+`metadata`. Reasons include `invalid_page`, `invalid_continuation`,
+`client_closed`, `{dispatch, Reason}`, and the fold's `cycle`, `page_limit`
+and `item_limit`. `Batches.list` still returns one decoded map.
+
+For a fixture serving `/page` and then `/page?after_id=next`:
+
+```erlang
+{ok, First} = anthropic_client:get_api_list(Client, #{
+    request => #{method => get, path => <<"/page">>}, kind => cursor
+}),
+Count = fun(Page, Acc) -> {cont, Acc + length(anthropic_page:items(Page))} end,
+anthropic_page:fold_pages(First, #{'fun' => Count, acc => 0}, #{max_pages => 10}).
+```
+
+## Multipart requests
+
+The generic Client sends a nonempty ordered list of `anthropic_multipart:part()`
+values as `body => #{multipart => Parts}` on a non-GET request. Each part
+requires binary `name` and exactly one `source` variant:
+
+| Source | Meaning |
+|---|---|
+| `#{bytes => Binary}` | In-memory binary, replayable. |
+| `#{file => Path}` | Open a file path (binary or filename string). The SDK owns the descriptor, checks its identity and resets it for replay. It does not reopen a replaced pathname. |
+| `#{producer => Producer}` | Use explicit read and lifecycle callbacks. |
+
+Optional part fields are binary basename `filename`, binary
+`content_type` and `headers => [#{name := binary(), value := binary()}]`.
+Omit fields you do not need. The SDK generates the boundary and top-level
+Content-Type. Part metadata rejects unsafe path/control characters and
+reserved framing headers; the encoded head is limited to 8,192 bytes.
+
+`Producer` requires `ownership => owned | borrowed`, `replay => never | rewind`,
+`read => Read`, and `cancel => Cancel`. Optional `size` is a non-negative
+byte count checked against actual output. `rewind => Rewind` is required
+with `replay => rewind`; `close => Close` is required for `owned`.
+`Read(Context)` returns `{ok, Bytes}` (nonempty, at most `max_bytes`),
+`eof`, or `{error, atom()}`. The control callbacks take the same map
+and return `ok | {error, atom()}`.
+
+The callback context carries zero-based `attempt`, `max_bytes` (up to
+65,536, zero for control callbacks), `deadline_ms` (absolute monotonic
+milliseconds) and a zero-argument `cancelled` predicate for the callback
+deadline. Callbacks run under monitored cancellation and can execute in
+different processes. An interrupted attempt calls `cancel`; the SDK closes
+owned producers on release and never closes borrowed ones. An upload
+containing a `never` producer disables retries. A replayable producer
+rewinds before a subsequent attempt; unconfirmed cleanup prevents replay.
+Producer failures return `{error, {producer_error, #{phase := Phase, reason := Reason,
+partial := #{bytes_sent := Count}, cleanup := Cleanup}}}`. An early HTTP
+error can retain its status/body with `upload_cleanup` recorded separately.
+
+For a loopback fixture with a multipart route that returns JSON:
+
+```erlang
+anthropic_client:post(Client, #{
+    path => <<"/upload">>,
+    body => #{multipart => [
+        #{name => <<"label">>, source => #{bytes => <<"fixture">>}},
+        #{name => <<"file">>, filename => <<"sample.bin">>,
+          content_type => <<"application/octet-stream">>,
+          source => #{bytes => <<0, 255>>}}
+    ]}
+}).
+```
+
+This generic upload requires a route supplied by the caller. It does not
+expose a Files resource wrapper.
+
+## Concurrent Client calls
+
+A Client or any of its immutable views may be shared between Erlang
+processes. Each process can call the same synchronous MFA and own its
+own request. Starting parallel calls with `spawn_monitor/1` provides the
+concurrency commonly obtained with the Python async client.
+
+Give each request a `timeout => #{total_ms => Milliseconds}` and use a
+separate overall deadline when joining the workers. Match results by
+reference and handle the monitor's DOWN independently. A lazy Body or
+stream remains with its request owner. Consume and close it in that
+process, then send the resulting value to the caller. Owner termination
+cancels its work. Closing any Client view closes the shared context and
+confirms cleanup or returns a cleanup error.
+
+See the runnable [concurrent requests example](../examples/README.md#concurrent-requests).

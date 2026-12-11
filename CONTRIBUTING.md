@@ -31,8 +31,9 @@ The SDK is written by hand; there is no code generator. Keep in mind:
 - Every module has a `-moduledoc` and every exported function a `-doc` and a `-spec`.
 - Document each function's actual result shape, including stream termination
   (`eos`) and close results.
-- Names and behaviour follow the [Python SDK](https://github.com/anthropics/anthropic-sdk-python)
-  where it makes sense, so link the related Python API in the docs.
+- Link related Python APIs to their definitions at the commit recorded in the
+  [Python to Erlang mapping](docs/PYTHON-ERLANG-API-MAPPING.md). Document generic
+  support and resource wrapper support separately.
 - User-facing changes are documented in [`docs/API.md`](docs/API.md).
 
 ## Adding and running examples

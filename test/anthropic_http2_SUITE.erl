@@ -10,6 +10,10 @@
     protocol_modes/1,
     concurrent_streams/1,
     owner_death_neighbor/1,
+    lazy_owner_death_neighbor/1,
+    bounded_entities/1,
+    early_upload_neighbor/1,
+    early_upload_http1/1,
     settings_queue/1,
     goaway_draining/1
 ]).
@@ -20,12 +24,26 @@
         protocol_modes
         | concurrent_streams
         | owner_death_neighbor
+        | lazy_owner_death_neighbor
+        | bounded_entities
+        | early_upload_neighbor
+        | early_upload_http1
         | settings_queue
         | goaway_draining,
         ...
     ].
 all() ->
-    [protocol_modes, concurrent_streams, owner_death_neighbor, settings_queue, goaway_draining].
+    [
+        protocol_modes,
+        concurrent_streams,
+        owner_death_neighbor,
+        lazy_owner_death_neighbor,
+        bounded_entities,
+        early_upload_neighbor,
+        early_upload_http1,
+        settings_queue,
+        goaway_draining
+    ].
 
 -doc "Strict H2 sends nothing to an HTTP/1.1 TLS endpoint; both dual orders negotiate and reuse HTTP/1.1.".
 -spec protocol_modes(list()) -> ok.
@@ -81,6 +99,78 @@ concurrent_streams(Config) ->
 -doc "Cancel a handed-off SSE stream on owner DOWN without terminating a neighbor.".
 -spec owner_death_neighbor(list()) -> ok.
 owner_death_neighbor(Config) ->
+    owner_death_neighbor(Config, fun(StreamClient) ->
+        {ok, _} = anthropic_client_messages:create(StreamClient, #{
+            model => <<"fixture">>, max_tokens => 1, messages => [], stream => true
+        }),
+        ok
+    end).
+
+-doc "Cancel a handed-off lazy Body on owner DOWN and preserve a neighboring H2 request.".
+-spec lazy_owner_death_neighbor(list()) -> ok.
+lazy_owner_death_neighbor(Config) ->
+    owner_death_neighbor(Config, fun(Client) ->
+        {ok, Body} = anthropic_client:post(Client, #{
+            path => <<"/v1/messages">>, mode => lazy, body => #{json => #{}}
+        }),
+        #{status := 200, protocol := http2} = anthropic_body:metadata(Body),
+        ok
+    end).
+
+-doc "Check raw buffering and lazy pulls on both negotiated TLS protocols.".
+-spec bounded_entities(list()) -> ok.
+bounded_entities(Config) ->
+    {ok, _} = application:ensure_all_started(anthropic),
+    {ok, _} = application:ensure_all_started(cowboy),
+    Bytes = binary:copy(<<173>>, 98304),
+    lists:foreach(
+        fun(Protocol) ->
+            Step = #{response => #{status => 200, headers => #{}, body => Bytes}},
+            Fixture = anthropic_https_fixture:start(#{
+                http1_only => Protocol =:= http,
+                routes => #{<<"/v1/bounded">> => [Step, Step]}
+            }),
+            #{url := Url, cacerts := CAs} = Fixture,
+            Client = fixture_client(Config, CAs, <<Url/binary, "v1">>),
+            try
+                Request = #{path => <<"/bounded">>, limits => #{max_buffer_bytes => 65536}},
+                {error,
+                    {body_error, #{
+                        reason := body_limit,
+                        partial := Prefix,
+                        cleanup := confirmed,
+                        metadata := #{protocol := Protocol}
+                    }}} = anthropic_client:get(Client, Request#{mode => raw}),
+                Prefix = binary:part(Bytes, 0, 65536),
+                {ok, Body} = anthropic_client:get(Client, Request#{mode => lazy}),
+                #{protocol := Protocol} = anthropic_body:metadata(Body),
+                try
+                    98304 = count_body(Body, 0)
+                after
+                    ok = anthropic_body:close(Body)
+                end,
+                ok = anthropic_https_fixture:assert_complete(Fixture)
+            after
+                ok = anthropic_client:close(Client),
+                ok = anthropic_https_fixture:stop(Fixture)
+            end
+        end,
+        [http, http2]
+    ).
+
+-doc "Consume a lazy entity in bounded reads, preserving the continuation after each pull.".
+-spec count_body(anthropic_body:body(), non_neg_integer()) -> non_neg_integer().
+count_body(Body, Total) ->
+    case anthropic_body:read(Body, 8192) of
+        {ok, Bytes, Next} when byte_size(Bytes) =< 8192 ->
+            count_body(Next, Total + byte_size(Bytes));
+        eof ->
+            Total
+    end.
+
+-doc "Observe two requests sharing a connection and await cancellation after the stream owner exits.".
+-spec owner_death_neighbor(list(), fun((anthropic_client:client()) -> ok)) -> ok.
+owner_death_neighbor(Config, Open) ->
     with_fixture(Config, fun(Client) ->
         Parent = self(),
         #{base_url := Base} = anthropic_client:config(Client),
@@ -88,9 +178,7 @@ owner_death_neighbor(Config) ->
             base_url => lists:sublist(Base, length(Base) - 2)
         }),
         {Owner, Monitor} = spawn_monitor(fun() ->
-            {ok, _} = anthropic_client_messages:create(StreamClient, #{
-                model => <<"fixture">>, max_tokens => 1, messages => [], stream => true
-            }),
+            ok = Open(StreamClient),
             Parent ! {stream_ready, self()},
             receive
                 wait -> ok
@@ -118,6 +206,189 @@ owner_death_neighbor(Config) ->
         {error, {invalid_response, <<"released">>}} = result(Neighbor),
         ok
     end).
+
+-doc "Reject an upload while its producer is blocked and preserve a neighboring H2 stream.".
+-spec early_upload_neighbor(list()) -> ok.
+early_upload_neighbor(Config) ->
+    lists:foreach(fun(Mode) -> early_upload_neighbor(Config, Mode) end, [parsed, raw, lazy]),
+    ok.
+
+-doc "Exercise an early raw rejection or a successful lazy FIN while an H2 neighbor remains active.".
+-spec early_upload_neighbor(list(), parsed | raw | lazy) -> ok.
+early_upload_neighbor(Config, Mode) ->
+    with_peer(Config, fun(Client, Peer, _) ->
+        Owner = start_upload(Client, confirmed, Mode),
+        UploadStream = peer_headers(Peer),
+        Worker = upload_waiting(),
+        Neighbor = request(Client, <<"/neighbor">>),
+        NeighborStream = peer_headers(Peer),
+        true = NeighborStream > UploadStream,
+        case Mode of
+            lazy ->
+                Peer ! {reply, UploadStream},
+                receive
+                    {upload_result, Owner, {ok, <<"{}">>}} -> ok
+                after 3000 -> error(no_lazy_response)
+                end,
+                confirm_producer_release(Worker);
+            _ ->
+                Peer ! {reject, UploadStream},
+                expect_rejection(Owner, Worker, confirmed)
+        end,
+        Peer ! {reply, NeighborStream},
+        {ok, #{}} = result(Neighbor),
+        ok
+    end).
+
+-doc "Return the early HTTP/1.1 rejection even though the producer never returns EOF.".
+-spec early_upload_http1(list()) -> ok.
+early_upload_http1(_) ->
+    {ok, _} = application:ensure_all_started(anthropic),
+    {ok, Listener} = gen_tcp:listen(0, [binary, {active, false}, {ip, {127, 0, 0, 1}}]),
+    {ok, {_, Port}} = inet:sockname(Listener),
+    {Peer, Monitor} = spawn_monitor(fun() -> reject_http1(Listener) end),
+    {ok, Client} = anthropic_client:new(#{
+        base_url => "http://127.0.0.1:" ++ integer_to_list(Port),
+        api_key => "fixture",
+        max_retries => 0
+    }),
+    try
+        Owner = start_upload(Client, unconfirmed, parsed),
+        Worker = upload_waiting(),
+        Peer ! reject,
+        expect_rejection(Owner, Worker, unconfirmed)
+    after
+        ok = anthropic_client:close(Client),
+        Peer ! stop,
+        ok = gen_tcp:close(Listener),
+        receive
+            {'DOWN', Monitor, process, Peer, normal} -> ok
+        after 3000 -> error(peer_cleanup_failed)
+        end
+    end.
+
+-doc "Serve a premature rejection on an H1 connection with an unfinished request entity.".
+-spec reject_http1(gen_tcp:socket()) -> ok.
+reject_http1(Listener) ->
+    {ok, Socket} = gen_tcp:accept(Listener, 3000),
+    try
+        ok = read_request_head(Socket, <<>>),
+        receive
+            reject -> ok
+        after 3000 -> error(no_reject_command)
+        end,
+        ok = gen_tcp:send(
+            Socket,
+            <<"HTTP/1.1 413 Payload Too Large\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}">>
+        ),
+        receive
+            stop -> ok
+        after 5000 -> error(no_stop_command)
+        end
+    after
+        ok = gen_tcp:close(Socket)
+    end.
+
+-doc "Read until the fixture sees the end of the outbound request head.".
+-spec read_request_head(gen_tcp:socket(), binary()) -> ok.
+read_request_head(Socket, Acc) ->
+    case binary:match(Acc, <<"\r\n\r\n">>) of
+        nomatch ->
+            {ok, Bytes} = gen_tcp:recv(Socket, 0, 3000),
+            read_request_head(Socket, <<Acc/binary, Bytes/binary>>);
+        _ ->
+            ok
+    end.
+
+-doc "Expose a producer that waits until cancelled, with one cleanup notification for each callback.".
+-spec start_upload(anthropic_client:client(), confirmed | unconfirmed, parsed | raw | lazy) ->
+    pid().
+start_upload(Client, Cleanup, Mode) ->
+    Parent = self(),
+    Producer = #{
+        ownership => owned,
+        replay => never,
+        read => fun(_) ->
+            Parent ! {upload_waiting, self()},
+            receive
+                never -> eof
+            end
+        end,
+        cancel => fun(_) ->
+            Parent ! upload_cancelled,
+            ok
+        end,
+        close => fun(_) ->
+            Parent ! upload_closed,
+            case Cleanup of
+                confirmed -> ok;
+                unconfirmed -> {error, fixture_close}
+            end
+        end
+    },
+    spawn(fun() ->
+        Result = anthropic_client:post(Client, #{
+            path => <<"/upload">>,
+            mode => Mode,
+            body => #{multipart => [#{name => <<"p">>, source => #{producer => Producer}}]}
+        }),
+        Parent ! {upload_result, self(), consume_upload(Mode, Result)}
+    end).
+
+-doc "Consume a successful lazy upload response in its owning process.".
+-spec consume_upload(parsed | raw | lazy, anthropic_http:dispatch_result()) ->
+    anthropic_http:dispatch_result().
+consume_upload(lazy, {ok, Body}) ->
+    try
+        {ok, Response} = anthropic_body:buffer(Body),
+        {ok, anthropic_response:body(Response)}
+    after
+        ok = anthropic_body:close(Body)
+    end;
+consume_upload(_, Result) ->
+    Result.
+
+-doc "Synchronize with the actual producer invocation before the peer sends its rejection.".
+-spec upload_waiting() -> reference().
+upload_waiting() ->
+    receive
+        {upload_waiting, Pid} -> monitor(process, Pid)
+    after 3000 -> error(no_producer_callback)
+    end.
+
+-doc "Assert observed HTTP status, cleanup and termination of the outstanding producer effect.".
+-spec expect_rejection(pid(), reference(), confirmed | unconfirmed) -> ok.
+expect_rejection(Owner, Worker, Cleanup) ->
+    receive
+        {upload_result, Owner,
+            {error, {http_error, #{status := 413, body := #{}, upload_cleanup := Cleanup}}}} ->
+            ok;
+        {upload_result, Owner, Other} ->
+            error({wrong_upload_outcome, Other})
+    after 3000 -> error(no_early_response)
+    end,
+    confirm_producer_release(Worker).
+
+-doc "Confirm that the active producer stopped and released its owned resource once.".
+-spec confirm_producer_release(reference()) -> ok.
+confirm_producer_release(Worker) ->
+    receive
+        {'DOWN', Worker, process, _, _} -> ok
+    after 1000 -> error(producer_alive)
+    end,
+    receive
+        upload_cancelled -> ok
+    after 1000 -> error(no_cancel_ack)
+    end,
+    receive
+        upload_closed -> ok
+    after 1000 -> error(no_close_ack)
+    end,
+    receive
+        upload_cancelled -> error(duplicate_cancel);
+        upload_closed -> error(duplicate_close)
+    after 0 -> ok
+    end.
 
 -doc "Check zero peer capacity, expiry before wire dispatch, and FIFO wakeup of surviving calls.".
 -spec settings_queue(list()) -> ok.
@@ -338,6 +609,15 @@ peer_loop(Socket, Parent, Buffer) ->
             peer_loop(Socket, Parent, Buffer);
         {reply, Stream} ->
             {Headers, _} = cow_hpack:encode([{<<":status">>, <<"200">>}]),
+            ok = ssl:send(Socket, [
+                cow_http2:headers(Stream, nofin, Headers),
+                cow_http2:data(Stream, fin, <<"{}">>)
+            ]),
+            peer_loop(Socket, Parent, Buffer);
+        {reject, Stream} ->
+            {Headers, _} = cow_hpack:encode([
+                {<<":status">>, <<"413">>}, {<<"content-type">>, <<"application/json">>}
+            ]),
             ok = ssl:send(Socket, [
                 cow_http2:headers(Stream, nofin, Headers),
                 cow_http2:data(Stream, fin, <<"{}">>)

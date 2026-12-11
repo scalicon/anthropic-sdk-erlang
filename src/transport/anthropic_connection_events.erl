@@ -107,7 +107,7 @@ request_start(E, S) ->
 -spec request_headers(gun_event:request_start_event(), pid()) -> pid().
 request_headers(E, S) ->
     case maps:get(reply_to, E) of
-        {_, [anthropic_wire, _, Sent]} -> ok = atomics:put(Sent, 1, 1);
+        {_, [anthropic_wire, _, Sent | _]} -> ok = atomics:put(Sent, 1, 1);
         _ -> ok
     end,
     gun_default_event_h:request_headers(E, S).

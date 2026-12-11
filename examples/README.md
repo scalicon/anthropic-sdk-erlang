@@ -5,6 +5,8 @@ From the repository root, start `rebar3 shell` and load the modules:
 ```erlang
 c("examples/stream_example").
 c("examples/client_example").
+c("examples/representations_example").
+c("examples/concurrent_client_example").
 ```
 
 Each function starts the application if necessary. The streaming examples use
@@ -32,3 +34,27 @@ All three streaming calls use one short Messages request with `max_tokens`
 set to 32 and SDK retries disabled. Stream and Client cleanup run even if
 consumption raises. A cleanup failure is surfaced as an exception by these
 examples so it is visible in the shell.
+
+## Raw, lazy and paginated responses
+
+Load `examples/representations_example.erl` and call
+`representations_example:run(#{base_url => "http://127.0.0.1:PORT"})` in
+the SDK shell. Use a loopback fixture. Serve `GET /entity` twice with
+the same small nonempty JSON object. Serve `GET /page` with
+`{"data":[1],"last_id":"next"}`, then `GET /page?after_id=next` with
+`{"data":[2],"has_more":false}`. The result includes the observed status,
+decoded JSON, first 16 entity bytes or fewer, and both page items.
+For loopback HTTPS, add `cacertfile` pointing to the fixture CA.
+The example uses a fake key, explicitly closes the lazy body, and closes
+the Client on error as well as success.
+See [Response and Body](../docs/API.md#generic-raw-and-body-responses) and
+[Page](../docs/API.md#generic-page) for parameter and result shapes.
+
+## Concurrent requests
+
+Load `examples/concurrent_client_example.erl` and run
+`concurrent_client_example:run("http://127.0.0.1:PORT")`. Serve JSON at
+`GET /work/first` and `GET /work/second`. Two monitored Erlang processes
+share the Client and each owns its request. The caller waits for the
+tagged result and normal DOWN under a common deadline. It stops any
+remaining owner and closes the shared Client before returning.

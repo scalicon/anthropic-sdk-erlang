@@ -16,6 +16,7 @@ Client configuration for the Anthropic API.
 ]).
 -export([run/4, run_buffered/3, control/3]).
 -export([request/2, get/2, delete/2, post/2, put/2, patch/2, copy_request/2]).
+-export([get_api_list/2]).
 -export([with_options/2, copy/2, close/1, is_closed/1]).
 -export([authorize/3, reject_token/3]).
 -export([platform_headers/1]).
@@ -76,6 +77,7 @@ Client configuration for the Anthropic API.
     request_started => integer(),
     protocols => [http | http2, ...],
     transport_limits => anthropic_limits:settings(),
+    body_limits => anthropic_body:limits(),
     transport => anthropic_transport_adapter:adapter(),
     tracing => anthropic_http:tracing(),
     middleware => [anthropic_http:middleware()],
@@ -104,6 +106,7 @@ Client configuration for the Anthropic API.
     profiles => profiles(),
     protocols => [http | http2, ...],
     transport_limits => anthropic_limits:options(),
+    body_limits => anthropic_body:limits(),
     transport => anthropic_transport_adapter:adapter(),
     tracing => anthropic_http:tracing(),
     middleware => [anthropic_http:middleware()],
@@ -156,6 +159,7 @@ Opts:
   `protocols` - `[http]` by default, or configure strict `[http2]` or dual
     `[http2,http]` for TLS. Both orders of dual mode are equivalent.
   `transport_limits` - bounded pool options for a new context.
+  `body_limits` - defaults inherited by raw, lazy and multipart requests.
   `anthropic_user_profile_id` - the user profile ID to attribute this request to.
     Use when acting on behalf of a party other than your organization.
   `anthropic_workspace_id` - header to select the Workspace for this request.
@@ -328,12 +332,19 @@ copy_configuration(Settings, Input) ->
         end,
         Input
     ),
-    Sources = anthropic_credentials:credential_sources(Options),
-    case {maps:is_key(transport, Options), maps:is_key(transport_limits, Options), Sources} of
-        {true, _, _} -> {error, <<"Transport belongs to the shared Client context">>};
-        {_, true, _} -> {error, <<"Transport limits belong to the shared Client context">>};
-        {false, false, []} -> copy_resolved(merge_view(Settings, Options));
-        {false, false, _} -> copy_auth(Settings, Options)
+    case
+        {
+            maps:is_key(transport, Options),
+            maps:is_key(transport_limits, Options),
+            anthropic_body:valid_limits(maps:get(body_limits, Options, #{})),
+            anthropic_credentials:credential_sources(Options)
+        }
+    of
+        {true, _, _, _} -> {error, <<"Transport belongs to the shared Client context">>};
+        {_, true, _, _} -> {error, <<"Transport limits belong to the shared Client context">>};
+        {false, false, false, _} -> {error, <<"Invalid body_limits">>};
+        {false, false, true, []} -> copy_resolved(merge_view(Settings, Options));
+        {false, false, true, _} -> copy_auth(Settings, Options)
     end.
 
 -doc "An explicit view override replaces any provenance inherited from the credential.".
@@ -342,6 +353,10 @@ merge_view(Settings, Options) ->
     Merged = maps:merge(Settings, Options),
     Merged#{
         timeout => view_timeout(Settings, Options),
+        body_limits => maps:merge(
+            maps:get(body_limits, Settings, #{}),
+            maps:get(body_limits, Options, #{})
+        ),
         base_url_source :=
             case maps:is_key(base_url, Options) of
                 true -> selected;
@@ -649,6 +664,11 @@ webhook_key(Client) -> maps:get(webhook_key, config(Client), undefined).
 -spec request(client(), anthropic_http:api_request()) -> anthropic_http:dispatch_result().
 request(Client, Request) -> anthropic_http:dispatch(Client, Request).
 
+-doc "Fetch a first page and retain the immutable Client view for explicit continuation.".
+-spec get_api_list(client(), anthropic_page:get_api_list_options()) ->
+    {ok, anthropic_page:page()} | {error, anthropic_page:page_error()}.
+get_api_list(Client, Options) -> anthropic_page:request(Client, Options).
+
 -doc "Send a buffered GET request.".
 -spec get(client(), anthropic_http:method_options()) -> anthropic_http:dispatch_result().
 get(Client, Options) -> request(Client, Options#{method => get}).
@@ -736,6 +756,10 @@ check_opts(
         Error
      || {false, Error} <- [
             {valid_transport(Client), <<"Invalid transport adapter">>},
+            {
+                anthropic_body:valid_limits(maps:get(body_limits, Client, #{})),
+                <<"Invalid body_limits">>
+            },
             {valid_tracing(Client), <<"Invalid tracing callback">>},
             {valid_middleware(Client), <<"Invalid middleware callbacks">>},
             {

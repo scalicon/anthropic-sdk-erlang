@@ -89,7 +89,7 @@ mapping_report(Inventory, Mappings, Registry, Out) ->
                 ownership => Owners
             })}
     ]),
-    case {Duplicate, Invalid -- Stale, maps:get(<<"failures">>, Owners, [])} of
+    case {Duplicate, Invalid, maps:get(<<"failures">>, Owners, [])} of
         {[], [], []} ->
             ok;
         _ ->
@@ -100,9 +100,11 @@ mapping_report(Inventory, Mappings, Registry, Out) ->
     end.
 
 -spec mapping_shape(map()) -> boolean().
-mapping_shape(#{
-    <<"source">> := Source, <<"line">> := Line, <<"owner">> := Owner, <<"mfas">> := MFAs
-}) when
+mapping_shape(
+    #{
+        <<"source">> := Source, <<"line">> := Line, <<"owner">> := Owner, <<"mfas">> := MFAs
+    } = Mapping
+) when
     is_binary(Source),
     byte_size(Source) > 0,
     is_integer(Line),
@@ -110,10 +112,22 @@ mapping_shape(#{
     is_binary(Owner),
     is_list(MFAs)
 ->
-    re:run(Owner, <<"^API-[0-9]{4}$">>, [{capture, none}]) =:= match andalso
-        lists:all(fun erlang:is_binary/1, MFAs);
+    re:run(Owner, <<"^[A-Z]+-[0-9]{4}$">>, [{capture, none}]) =:= match andalso
+        lists:all(fun erlang:is_binary/1, MFAs) andalso valid_descriptor_mapping(Mapping);
 mapping_shape(_) ->
     false.
+
+-doc "Accept explicit native descriptor IDs for bindings whose Python names are locally scoped.".
+-spec valid_descriptor_mapping(document()) -> boolean().
+valid_descriptor_mapping(#{
+    <<"descriptor_id">> := Id,
+    <<"mfas">> := MFAs,
+    <<"doc">> := <<"docs/PYTHON-ERLANG-API-MAPPING.md#verified-source-index">>
+}) when is_binary(Id) ->
+    lists:member(<<"anthropic_schema:descriptor/1">>, MFAs) andalso
+        re:run(Id, <<"^[A-Za-z][A-Za-z0-9_.]*$">>, [{capture, none}]) =:= match;
+valid_descriptor_mapping(Mapping) ->
+    not maps:is_key(<<"descriptor_id">>, Mapping).
 
 -doc "Record claimed pin identity and content hashes without authenticating Git identity.".
 -spec manifest(document(), binary(), binary(), binary()) -> document().
@@ -201,23 +215,66 @@ module_contract(Diagnostic) ->
 identity(#{<<"file">> := File} = Row) ->
     Class = maps:get(<<"class">>, Row, <<>>),
     Name = maps:get(<<"name">>, Row, <<"MessageCreateParams">>),
-    <<File/binary, ":", Class/binary, ".", Name/binary>>.
+    case Class of
+        <<>> -> <<File/binary, ":", Name/binary>>;
+        _ -> <<File/binary, ":", Class/binary, ".", Name/binary>>
+    end.
+
+-doc "Index package functions, class members, types and aliases by exact declaration anchor.".
+-spec package_rows(document()) -> [document()].
+package_rows(Inventory) ->
+    [
+        #{
+            <<"file">> => File,
+            <<"class">> => iolist_to_binary(lists:join(<<".">>, Names)),
+            <<"name">> => Name,
+            <<"line">> => Line
+        }
+     || {File, #{<<"bindings">> := Bindings}} <- maps:to_list(
+            maps:get(<<"package_surface">>, Inventory, #{})
+        ),
+        #{<<"kind">> := Kind, <<"scope">> := Scope, <<"name">> := Name, <<"line">> := Line} <-
+            Bindings,
+        lists:member(Kind, [
+            <<"class">>,
+            <<"def">>,
+            <<"async def">>,
+            <<"class_field">>,
+            <<"assignment">>,
+            <<"type_alias">>,
+            <<"annotation">>
+        ]),
+        Names <- [[N || #{<<"kind">> := <<"class">>, <<"name">> := N} <- Scope]]
+    ].
 
 -doc "Audit manual mapping identifiers, anchors and actual Erlang exports without changing status.".
 -spec audit(document(), [document()], file:filename()) -> document().
 audit(Inventory, Mappings, Root) ->
     ResourceRows = maps:get(<<"resources">>, Inventory),
-    Existing = lists:usort([identity(E) || E <- ResourceRows]),
+    Rows = ResourceRows ++ package_rows(Inventory),
+    Existing = lists:usort([identity(E) || E <- Rows]),
     Keys = [maps:get(<<"source">>, M) || M <- Mappings],
+    Anchors = maps:from_keys([{identity(E), maps:get(<<"line">>, E)} || E <- Rows], true),
+    Exports = maps:from_list([
+        {MFA, exported(Root, MFA)}
+     || MFA <- lists:usort([
+            Entry
+         || #{<<"mfas">> := MFAs} <- Mappings,
+            is_list(MFAs),
+            Entry <- MFAs,
+            is_binary(Entry)
+        ])
+    ]),
+    DocRows = documentation_rows(Root),
     #{
         <<"ownership">> => #{<<"status">> => <<"NOT RUN: no registry supplied">>},
-        <<"missing">> => Existing -- Keys,
+        <<"missing">> => lists:usort([identity(E) || E <- ResourceRows]) -- Keys,
         <<"stale">> => lists:usort(Keys) -- Existing,
         <<"duplicate">> => lists:usort(Keys -- lists:usort(Keys)),
         <<"invalid">> => [
             maps:get(<<"source">>, M)
          || M <- Mappings,
-            not valid_mapping(M, ResourceRows, Root)
+            not valid_mapping(M, Anchors, Exports, DocRows)
         ]
     }.
 
@@ -247,10 +304,10 @@ owner_failure(#{<<"owner">> := Id, <<"source">> := Source, <<"line">> := Line}, 
         case maps:find(Id, Index) of
             error ->
                 <<"unknown_owner">>;
-            {ok, #{<<"category">> := <<"API">>, <<"key">> := Key, <<"source">> := Variants}} ->
+            {ok, #{<<"key">> := Key, <<"source">> := Variants}} ->
                 case
                     lists:any(
-                        fun(Variant) -> owner_source(Key, Variant) =:= {Source, Line} end, Variants
+                        fun(Variant) -> owns_anchor(Key, Variant, Source, Line) end, Variants
                     )
                 of
                     true -> ok;
@@ -271,34 +328,90 @@ owner_failure(#{<<"owner">> := Id, <<"source">> := Source, <<"line">> := Line}, 
             }}
     end.
 
--spec owner_source(binary(), document()) -> {binary(), integer()}.
-owner_source(Key, #{<<"file">> := File, <<"class">> := Class, <<"line">> := Line}) ->
-    [_Class, Name] = binary:split(lists:last(binary:split(Key, <<":">>, [global])), <<".">>),
-    {<<File/binary, ":", Class/binary, ".", Name/binary>>, Line}.
+-doc "Require a registry-owned source location and check the supplied declaration name when present.".
+-spec owns_anchor(binary(), document(), binary(), pos_integer()) -> boolean().
+owns_anchor(Key, #{<<"file">> := File, <<"line">> := Line} = Row, Source, Line) ->
+    case binary:split(Source, <<":">>) of
+        [File, Name] ->
+            Actual = maps:get(<<"method">>, Row, maps:get(<<"member">>, Row, undefined)),
+            Default = lists:last(binary:split(Key, <<".">>, [global])),
+            owns_name(Actual, maps:get(<<"class">>, Row, undefined), Default, Name);
+        _ ->
+            false
+    end;
+owns_anchor(Key, #{<<"target">> := Row}, Source, Line) ->
+    owns_anchor(Key, Row, Source, Line);
+owns_anchor(_, _, _, _) ->
+    false.
 
--spec valid_mapping(document(), [document()], file:filename()) -> boolean().
+-doc "Match methods through their class and allow file-and-line ownership for schema rows.".
+-spec owns_name(binary() | undefined, binary() | undefined, binary(), binary()) -> boolean().
+owns_name(undefined, undefined, _, _) ->
+    true;
+owns_name(undefined, Class, Default, Name) ->
+    Name =:= <<Class/binary, ".", Default/binary>>;
+owns_name(Name, undefined, _, Name) ->
+    true;
+owns_name(Actual, Class, _, Name) when is_binary(Class) ->
+    Name =:= <<Class/binary, ".", Actual/binary>>;
+owns_name(_, _, _, _) ->
+    false.
+
+-doc "Check each claimed mapping against indexed anchors, runtime exports and its documentation row.".
+-spec valid_mapping(document(), #{{binary(), pos_integer()} => true}, #{binary() => boolean()}, [
+    binary()
+]) ->
+    boolean().
 valid_mapping(
-    #{<<"source">> := Key, <<"line">> := Line, <<"mfas">> := MFAs, <<"owner">> := Owner}, Rows, Root
+    #{<<"source">> := Key, <<"line">> := Line, <<"mfas">> := MFAs, <<"owner">> := Owner} = Mapping,
+    Anchors,
+    Exports,
+    DocRows
 ) when
     is_integer(Line), is_list(MFAs), is_binary(Owner)
 ->
-    mapping_shape(#{
-        <<"source">> => Key, <<"line">> => Line, <<"mfas">> => MFAs, <<"owner">> => Owner
-    }) andalso
-        lists:any(
-            fun(E) ->
-                identity(E) =:= Key andalso maps:get(<<"line">>, E) =:= Line
-            end,
-            Rows
-        ) andalso
-        lists:all(
-            fun(MFA) ->
-                exported(Root, MFA)
-            end,
-            MFAs
-        );
-valid_mapping(_, _, _) ->
+    mapping_shape(Mapping) andalso
+        maps:is_key({Key, Line}, Anchors) andalso
+        documented(Mapping, DocRows) andalso
+        lists:all(fun(MFA) -> maps:get(MFA, Exports, false) end, MFAs);
+valid_mapping(_, _, _, _) ->
     false.
+
+-doc "Read the public mapping index once for an entire ownership audit.".
+-spec documentation_rows(file:filename()) -> [binary()].
+documentation_rows(Root) ->
+    case file:read_file(filename:join([Root, "docs", "PYTHON-ERLANG-API-MAPPING.md"])) of
+        {ok, Text} -> binary:split(Text, <<"\n">>, [global]);
+        _ -> []
+    end.
+
+-doc "Check the source anchor and its MFAs appear together in the public mapping index.".
+-spec documented(document(), [binary()]) -> boolean().
+documented(
+    #{
+        <<"doc">> := <<"docs/PYTHON-ERLANG-API-MAPPING.md#verified-source-index">>,
+        <<"source">> := Source,
+        <<"line">> := Line,
+        <<"mfas">> := MFAs
+    } = Mapping,
+    Rows
+) ->
+    [Path, _] = binary:split(Source, <<":">>),
+    Anchor = <<"/", Path/binary, "#L", (integer_to_binary(Line))/binary, ")">>,
+    Expected =
+        case Mapping of
+            #{<<"descriptor_id">> := Id} -> [<<96, Id/binary, 96>> | MFAs];
+            _ -> MFAs
+        end,
+    lists:any(
+        fun(Row) ->
+            binary:match(Row, Anchor) =/= nomatch andalso
+                lists:all(fun(Value) -> binary:match(Row, Value) =/= nomatch end, Expected)
+        end,
+        Rows
+    );
+documented(Mapping, _) ->
+    not maps:is_key(<<"doc">>, Mapping).
 
 -doc "Check an MFA against the actual explicit export attributes of a local module.".
 -spec exported(file:filename(), binary()) -> boolean().

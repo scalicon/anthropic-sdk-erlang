@@ -3,7 +3,7 @@
 The Anthropic SDK for Erlang provides access to the
 [Claude API](https://platform.claude.com/docs/en/api/overview) from Erlang
 applications. Its client configuration follows the official
-[Claude SDK for Python](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python).
+[Claude SDK for Python](PYTHON-ERLANG-API-MAPPING.md#client).
 
 ## Requirements
 
@@ -17,7 +17,7 @@ before creating a Client:
 ## Usage
 
 `anthropic_client_messages:create/2` is the equivalent of `client.messages.create`
-in the [Python SDK](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#usage).
+in the [Python SDK](PYTHON-ERLANG-API-MAPPING.md#messages).
 
 Follow the [quick start](../README.md#quick-start) to create and close a Client,
 send a buffered Messages request and handle its result. See the
@@ -27,7 +27,7 @@ error shapes.
 ## Message batches
 
 `anthropic_client_messages_batches` is the equivalent of `client.messages.batches`
-in the [Python SDK](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#message-batches).
+in the [Python SDK](PYTHON-ERLANG-API-MAPPING.md#message-batches).
 A batch takes many Messages requests, each with a `custom_id` and the same
 `params` as `anthropic_client_messages:create/2`:
 
@@ -83,7 +83,7 @@ With streaming, the answer arrives in small parts while it is being written,
 so you can show the first words long before the message is finished.
 `anthropic_client_messages:stream/2` is the equivalent of
 `client.messages.stream` in the
-[Python SDK](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python#streaming-helpers):
+[Python SDK](PYTHON-ERLANG-API-MAPPING.md#stream-operations):
 
 ```erlang
 {ok, Stream} = anthropic_client_messages:stream(Client, #{
@@ -113,7 +113,7 @@ calls, extended thinking, errors and timeouts.
 
 ## Python SDK equivalents
 
-If you know the [Python SDK](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python),
+If you know the [Python SDK](PYTHON-ERLANG-API-MAPPING.md#client),
 this table shows where each call lives in Erlang.
 
 | Python | Erlang | Notes |
@@ -137,8 +137,13 @@ The streaming differences are listed in
 ## Documentation
 
 - [API reference](API.md): options, types, defaults, parameters, the response, errors and streaming.
+- Generic HTTP and data: [models and serialization](API.md#model-projection-options),
+  [raw Response and lazy Body](API.md#generic-raw-and-body-responses),
+  [limits](API.md#body-and-upload-limits), [Page](API.md#generic-page),
+  [multipart](API.md#multipart-requests).
+- [Pinned Python to Erlang mapping](PYTHON-ERLANG-API-MAPPING.md)
 - [Examples](../examples): complete programs to run.
 - [Batch processing guide](https://platform.claude.com/docs/en/build-with-claude/batch-processing)
-- [Python SDK documentation](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python)
+- [Python SDK documentation](PYTHON-ERLANG-API-MAPPING.md#client)
 - [Authentication](https://platform.claude.com/docs/en/manage-claude/authentication)
 - [Claude API reference](https://platform.claude.com/docs/en/api/overview)

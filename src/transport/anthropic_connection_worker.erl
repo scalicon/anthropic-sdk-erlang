@@ -106,7 +106,13 @@ open(#{
                 retry => 0,
                 domain_lookup_timeout => Connect,
                 connect_timeout => Connect,
-                http2_opts => #{notify_settings_changed => true},
+                http2_opts => #{
+                    notify_settings_changed => true,
+                    initial_stream_window_size => 65536,
+                    stream_window_margin_size => 16384,
+                    initial_connection_window_size => 262144,
+                    max_frame_size_received => 16384
+                },
                 event_handler =>
                     {anthropic_connection_events, {Coordinator, Attempt, Lease, self()}}
             },

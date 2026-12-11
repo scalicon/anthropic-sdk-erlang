@@ -5,11 +5,20 @@
 
 -moduledoc "Build and dispatch Anthropic HTTP requests using supervised Gun connection leases.".
 
--export([resolve_url/2, read_stream/2, close_stream/1]).
+-export([
+    resolve_url/2,
+    resolve_target/2,
+    read_stream/2,
+    close_stream/1,
+    read_entity/2,
+    ack_entity/2,
+    stream_operation/1
+]).
 -export([
     dispatch/2,
     dispatch_raw/2,
     open_stream/3,
+    buffered_result/2,
     validate_request/1,
     valid_timeout/1,
     valid_query/1,
@@ -28,7 +37,9 @@
     middleware/0,
     middleware_result/0,
     middleware_request/0,
+    metadata/0,
     wire_response/0,
+    attempt_response/0,
     stream_handle/0
 ]).
 
@@ -54,7 +65,7 @@
     {ok, #{
         status := 100..599,
         headers := [anthropic_transport_adapter:field()],
-        body := binary() | {stream, anthropic_stream:stream()}
+        body := binary() | {stream, anthropic_stream:stream()} | {body, anthropic_body:body()}
     }}
     | {error, term()}.
 -type middleware() :: fun(
@@ -70,7 +81,11 @@
 }.
 -type query() :: [#{name := binary(), value := binary() | omit}].
 -type method() :: get | delete | post | put | patch.
--type body() :: none | #{json := json:encode_value()} | #{bytes := binary()}.
+-type body() ::
+    none
+    | #{json := json:encode_value()}
+    | #{bytes := binary()}
+    | #{multipart := [anthropic_multipart:part(), ...]}.
 -type header_fields() :: [{string(), string()}].
 -type http_options() :: #{
     connect := timeout(), receive_ms := timeout(), tls := [ssl:tls_client_option()]
@@ -86,22 +101,35 @@
     owner := pid(),
     operation := reference(),
     relay := pid(),
-    delivery := reference()
+    delivery := reference(),
+    interrupted_upload => true,
+    gate => atomics:atomics_ref()
 }.
 -type wire_success() :: {ok, {{string(), integer(), string()}, header_fields(), binary()}}.
 -type wire_response() :: wire_success() | {error, term()}.
 -type attempt_response() ::
     wire_response()
-    | {ok, {{string(), integer(), string()}, header_fields(), {stream, anthropic_stream:stream()}}}.
+    | {ok, {
+        {string(), integer(), string()},
+        header_fields(),
+        {stream, anthropic_stream:stream()} | {body, anthropic_body:body()}
+    }}.
 -define(NO_DEADLINE, 9223372036854775807).
 -type metadata() :: #{
     status := pos_integer(),
     headers := [#{name := binary(), value := binary()}],
-    request_id => binary()
+    request_id => binary(),
+    workspace_id => binary(),
+    protocol => http | http2
 }.
 -type decoded_object() :: #{binary() => json:decode_value()}.
 -type dispatch_result() ::
-    {ok, decoded_object() | #{value := decoded_object(), metadata := metadata()}} | {error, term()}.
+    {ok,
+        decoded_object()
+        | #{value := decoded_object(), metadata := metadata()}
+        | anthropic_response:response()
+        | anthropic_body:body()}
+    | {error, term()}.
 -type api_request() :: #{
     method := method(),
     path := binary(),
@@ -110,7 +138,11 @@
     body => body(),
     timeout => timeouts(),
     max_retries => non_neg_integer(),
-    mode => parsed | with_metadata
+    mode => parsed | with_metadata | raw | lazy,
+    limits => anthropic_body:limits(),
+    extra_json => #{binary() => json:decode_value()},
+    idempotency_key => binary(),
+    follow_redirects => boolean()
 }.
 
 -type method_options() :: #{
@@ -120,7 +152,11 @@
     body => body(),
     timeout => timeouts(),
     max_retries => non_neg_integer(),
-    mode => parsed | with_metadata
+    mode => parsed | with_metadata | raw | lazy,
+    limits => anthropic_body:limits(),
+    extra_json => #{binary() => json:decode_value()},
+    idempotency_key => binary(),
+    follow_redirects => boolean()
 }.
 
 -type middleware_request() :: #{
@@ -132,7 +168,11 @@
     body => body(),
     timeout => timeouts(),
     max_retries => non_neg_integer(),
-    mode => parsed | with_metadata
+    mode => parsed | with_metadata | raw | lazy,
+    limits => anthropic_body:limits(),
+    extra_json => #{binary() => json:decode_value()},
+    idempotency_key => binary(),
+    follow_redirects => boolean()
 }.
 
 -type request_overrides() :: #{
@@ -143,35 +183,86 @@
     body => body(),
     timeout => timeouts(),
     max_retries => non_neg_integer(),
-    mode => parsed | with_metadata
+    mode => parsed | with_metadata | raw | lazy,
+    limits => anthropic_body:limits(),
+    extra_json => #{binary() => json:decode_value()},
+    idempotency_key => binary(),
+    follow_redirects => boolean()
 }.
 
 -doc "Validate a buffered request without resolving credentials or performing I/O.".
 -spec validate_request(term()) -> {ok, api_request()} | {error, {invalid_option, atom()}}.
 validate_request(#{method := Method, path := Path} = Request) when is_binary(Path), Path =/= <<>> ->
     Body = maps:get(body, Request, none),
+    Mode = maps:get(mode, Request, parsed),
     Checks = [
         {method, lists:member(Method, [get, delete, post, put, patch])},
         {body, valid_body(Method, Body)},
         {query, valid_pairs(maps:get(query, Request, []), query)},
         {headers, valid_pairs(maps:get(headers, Request, []), header)},
-        {mode, lists:member(maps:get(mode, Request, parsed), [parsed, with_metadata])},
+        {mode, lists:member(Mode, [parsed, with_metadata, raw, lazy])},
+        {limits,
+            anthropic_body:valid_limits(maps:get(limits, Request, #{})) andalso
+                (not maps:is_key(limits, Request) orelse Mode =:= raw orelse Mode =:= lazy orelse
+                    (is_map(Body) andalso is_map_key(multipart, Body)))},
+        {follow_redirects, maps:get(follow_redirects, Request, false) =:= false},
+        {idempotency_key, valid_idempotency(Request)},
+        {extra_json, valid_extra_json(Request, Body)},
         {timeout, valid_timeout(maps:get(timeout, Request, #{}))},
         {max_retries, valid_ms(maps:get(max_retries, Request, 0))}
     ],
     case [Field || {Field, false} <- Checks] of
-        [] -> {ok, Request};
+        [] -> {ok, merge_extra_json(Request)};
         [Field | _] -> {error, {invalid_option, Field}}
     end;
 validate_request(_) ->
     {error, {invalid_option, path}}.
 
+-doc "Validate the deprecated compatibility option without emitting an idempotency header.".
+-spec valid_idempotency(api_request()) -> boolean().
+valid_idempotency(Request) ->
+    case maps:find(idempotency_key, Request) of
+        error -> true;
+        {ok, Value} -> is_binary(Value) andalso byte_size(Value) > 0
+    end.
+
+-doc "Allow extras only when the eventual entity is a JSON object.".
+-spec valid_extra_json(api_request(), body()) -> boolean().
+valid_extra_json(Request, Body) ->
+    case maps:find(extra_json, Request) of
+        error ->
+            true;
+        {ok, Value} when is_map(Value) ->
+            lists:all(fun is_binary/1, maps:keys(Value)) andalso
+                (Body =:= none orelse
+                    (is_map(Body) andalso is_map(maps:get(json, Body, undefined)))) andalso
+                maps:get(method, Request) =/= get andalso
+                valid_body(post, #{json => Value});
+        _ ->
+            false
+    end.
+
+-doc "Merge explicit extras after the given JSON object, then remove the consumed option.".
+-spec merge_extra_json(api_request()) -> api_request().
+merge_extra_json(#{extra_json := Extra} = Request) ->
+    Base =
+        case maps:get(body, Request, none) of
+            #{json := Json} -> Json;
+            none -> #{}
+        end,
+    (maps:remove(extra_json, Request))#{body => #{json => maps:merge(Base, Extra)}};
+merge_extra_json(Request) ->
+    Request.
+
 -doc "Check the body shape and reject GET bodies before I/O.".
+
 -spec valid_body(term(), term()) -> boolean().
 valid_body(_, none) ->
     true;
 valid_body(get, _) ->
     false;
+valid_body(_, #{multipart := [_ | _] = Parts} = Body) ->
+    is_list(Parts) andalso map_size(Body) =:= 1;
 valid_body(_, #{bytes := Bytes} = Body) ->
     map_size(Body) =:= 1 andalso is_binary(Bytes);
 valid_body(_, #{json := Value} = Body) when map_size(Body) =:= 1 ->
@@ -289,7 +380,9 @@ dispatch_raw_config(Client, Path) ->
     },
     case resolve_url(maps:get(base_url, Client), binary_to_list(Path)) of
         {ok, Url} ->
-            run_dispatch(Client#{default_query := []}, Request#{path := list_to_binary(Url)}, raw);
+            run_dispatch(
+                Client#{default_query := []}, Request#{path := list_to_binary(Url)}, internal_raw
+            );
         {error, _} = Error ->
             Error
     end.
@@ -483,6 +576,29 @@ not_a_stream(Bytes) ->
         _ -> {error, {not_a_stream, Bytes}}
     end.
 
+-doc "Compute the effective paging target with the same URI and query rules as dispatch.".
+-spec resolve_target(anthropic_client:config(), api_request()) ->
+    {ok, api_request()} | {error, {invalid_option, atom()}}.
+resolve_target(Client, Request) ->
+    case validate_request(Request) of
+        {ok, #{path := Path} = Valid} ->
+            case resolve_url(maps:get(base_url, Client), binary_to_list(Path)) of
+                {ok, Url} ->
+                    case
+                        request_query(
+                            Url, maps:get(default_query, Client), maps:get(query, Valid, [])
+                        )
+                    of
+                        {ok, Target} -> {ok, Valid#{path := list_to_binary(Target)}};
+                        {error, _} = Error -> Error
+                    end;
+                {error, _} = Error ->
+                    Error
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
 -doc "Resolve the validated path before applying the ordered query layers.".
 -spec resolve_dispatch(anthropic_client:config(), api_request()) -> dispatch_result().
 resolve_dispatch(Client, #{path := Path} = Request) ->
@@ -495,8 +611,12 @@ resolve_dispatch(Client, #{path := Path} = Request) ->
 -spec dispatch_query(anthropic_client:config(), api_request(), string()) -> dispatch_result().
 dispatch_query(Client, Request, Target) ->
     case request_query(Target, maps:get(default_query, Client), maps:get(query, Request, [])) of
-        {ok, _} -> dispatch_valid(Client, Request#{path := list_to_binary(Target)});
-        {error, _} = Error -> Error
+        {ok, _} ->
+            run_dispatch(
+                Client, Request#{path := list_to_binary(Target)}, maps:get(mode, Request, parsed)
+            );
+        {error, _} = Error ->
+            Error
     end.
 
 -doc "Encode the combined URL, default and per-call query while retaining repeated keys.".
@@ -534,67 +654,115 @@ merge_query(Base, Overlay) ->
     ),
     [{K, V} || {K, V} <- Base, not lists:member(K, Keys)] ++ lists:reverse(Values).
 
--doc "Send buffered attempts with the same absolute deadline and return the selected result mode.".
--spec dispatch_valid(anthropic_client:config(), api_request()) -> dispatch_result().
-dispatch_valid(Client, #{method := Method, path := Path} = Request) ->
-    run_dispatch(Client, Request#{method := Method, path := Path}, maps:get(mode, Request, parsed)).
-
 -doc "Share retries, credentials, hooks and transport between JSON and buffered raw consumers.".
--spec run_dispatch(anthropic_client:config(), api_request(), parsed | with_metadata | raw) ->
+-spec run_dispatch(
+    anthropic_client:config(), api_request(), parsed | with_metadata | raw | lazy | internal_raw
+) ->
     dispatch_result() | {ok, binary()}.
-run_dispatch(Client, #{method := Method, path := Path} = Request, Mode) ->
+run_dispatch(#{transport := _}, _, lazy) ->
+    {error, {invalid_option, mode}};
+run_dispatch(#{transport := _}, #{body := #{multipart := _}}, _) ->
+    {error, {invalid_option, body}};
+run_dispatch(Client, #{body := #{multipart := Parts}} = Request, Mode) ->
+    Limits = anthropic_http_entity:entity_limits(Client, Request),
+    case anthropic_multipart:prepare(Parts, maps:get(max_multipart_bytes, Limits)) of
+        {ok, Plan} ->
+            anthropic_multipart:with_owner(Plan, fun(Owned) ->
+                run_prepared(Client, Request, Mode, Owned)
+            end);
+        {error, _} = Error ->
+            Error
+    end;
+run_dispatch(Client, Request, Mode) ->
+    run_prepared(Client, Request, Mode, undefined).
+
+-doc "Run the validated request with one coordinator and one retry budget.".
+-spec run_prepared(
+    anthropic_client:config(),
+    api_request(),
+    parsed | with_metadata | raw | lazy | internal_raw,
+    anthropic_multipart:plan() | undefined
+) -> dispatch_result() | {ok, binary()}.
+run_prepared(Client, #{method := Method, path := Path} = Request, Mode, Upload) ->
     Timeout = maps:merge(maps:get(timeout, Client, #{}), maps:get(timeout, Request, #{})),
     Deadline =
         case maps:get(total_ms, Timeout, undefined) of
             undefined -> infinity;
             Total -> maps:get(request_started, Client) + Total
         end,
-    Retries = maps:get(max_retries, Request, maps:get(max_retries, Client, 2)),
+    RequestedRetries = maps:get(max_retries, Request, maps:get(max_retries, Client, 2)),
+    Retries =
+        case Upload =:= undefined orelse anthropic_multipart:replayable(Upload) of
+            true -> RequestedRetries;
+            false -> 0
+        end,
     Run = fun(Ref) ->
+        ok = anthropic_multipart:bind_owner(Upload),
         Started = erlang:monotonic_time(millisecond),
         Event = #{method => Method, request_id => Ref},
         trace(Client, Event#{event => operation_start}, Deadline),
         Rejected = atomics:new(1, []),
         Clock = deadline_clock(Deadline),
         RetryOptions = retry_options(Retries, Rejected, Clock),
-        Result = anthropic_retry:run(RetryOptions, Deadline, Ref, fun(_, Attempt) ->
-            ok = atomics:put(Rejected, 1, 0),
-            trace(Client, Event#{event => attempt_start, attempt => Attempt}, Deadline),
-            Sent = atomics:new(1, []),
-            Context = #{
-                ref => Ref,
-                clock => Clock,
-                timeout => Timeout,
-                attempt => Attempt,
-                sent => Sent,
-                rejected => Rejected,
-                stream => false,
-                retry_limit => Retries,
-                started => maps:get(request_started, Client)
-            },
-            Raw = run_middleware(
-                maps:get(middleware, Client, []),
-                Client,
-                Request#{method := Method, path := Path},
-                Context
-            ),
-            Outcome =
-                case Raw of
-                    {ok, {_, _, {stream, _}}} -> {error, {callback_failed, middleware}};
-                    _ -> buffered_result(Raw, Mode)
-                end,
-            trace(
-                Client,
-                Event#{
-                    event => attempt_stop,
+        Result0 = anthropic_retry:run(
+            RetryOptions,
+            Deadline,
+            Ref,
+            fun(_, Attempt) ->
+                ok = atomics:put(Rejected, 1, 0),
+                trace(Client, Event#{event => attempt_start, attempt => Attempt}, Deadline),
+                Sent = atomics:new(1, []),
+                Context = #{
+                    ref => Ref,
+                    clock => Clock,
+                    timeout => Timeout,
                     attempt => Attempt,
-                    outcome => element(1, Outcome),
-                    wire => atomics:get(Sent, 1) =:= 1
+                    sent => Sent,
+                    rejected => Rejected,
+                    stream => false,
+                    entity_mode => Mode,
+                    upload => Upload,
+                    upload_body => maps:get(body, Request, none),
+                    retry_limit => Retries,
+                    started => maps:get(request_started, Client)
                 },
-                Deadline
-            ),
-            Outcome
-        end),
+                Raw = run_middleware(
+                    maps:get(middleware, Client, []),
+                    Client,
+                    Request#{method := Method, path := Path},
+                    Context
+                ),
+                Outcome = anthropic_http_entity:finish_attempt(
+                    Raw,
+                    Mode,
+                    Ref,
+                    anthropic_http_entity:entity_limits(Client, Request),
+                    clock_deadline(Clock)
+                ),
+                trace(
+                    Client,
+                    Event#{
+                        event => attempt_stop,
+                        attempt => Attempt,
+                        outcome => element(1, Outcome),
+                        wire => atomics:get(Sent, 1) =:= 1
+                    },
+                    Deadline
+                ),
+                Outcome
+            end,
+            fun(ResultToDrop) ->
+                case Mode of
+                    lazy -> anthropic_http_entity:discard_body(ResultToDrop);
+                    _ -> ok
+                end
+            end
+        ),
+        Result =
+            case Upload of
+                undefined -> Result0;
+                _ -> anthropic_http_entity:finish_upload(Upload, Mode, Result0)
+            end,
         trace(
             Client,
             Event#{
@@ -606,13 +774,22 @@ run_dispatch(Client, #{method := Method, path := Path} = Request, Mode) ->
         ),
         Result
     end,
-    anthropic_client:run_buffered(maps:get(client_context, Client), Deadline, Run).
+    Identity = maps:get(client_context, Client),
+    case Mode of
+        lazy ->
+            anthropic_client:run(Identity, Deadline, Run, fun anthropic_http_entity:discard_body/1);
+        _ ->
+            anthropic_client:run_buffered(Identity, Deadline, Run)
+    end.
 
 -type attempt_context() :: #{
     ref := reference(),
     deadline => deadline(),
     clock := atomics:atomics_ref(),
     stream := boolean(),
+    entity_mode => parsed | with_metadata | raw | lazy | internal_raw,
+    upload => anthropic_multipart:plan() | undefined,
+    upload_body => body(),
     retry_limit := non_neg_integer(),
     started := integer(),
     timeout := timeouts(),
@@ -686,7 +863,9 @@ run_middleware(
             Status >= 100,
             Status =< 599,
             is_list(Headers),
-            (is_binary(Body) orelse (tuple_size(Body) =:= 2 andalso element(1, Body) =:= stream))
+            (is_binary(Body) orelse
+                (tuple_size(Body) =:= 2 andalso
+                    (element(1, Body) =:= stream orelse element(1, Body) =:= body)))
         ->
             middleware_wire(Status, Headers, Body);
         {ok, {error, _} = Error} ->
@@ -746,7 +925,9 @@ middleware_result({error, _} = Error) ->
 
 -doc "Reject malformed callback response headers before converting to the HTTP decoder input.".
 -spec middleware_wire(
-    100..599, [anthropic_transport_adapter:field()], binary() | {stream, anthropic_stream:stream()}
+    100..599,
+    [anthropic_transport_adapter:field()],
+    binary() | {stream, anthropic_stream:stream()} | {body, anthropic_body:body()}
 ) ->
     attempt_response().
 middleware_wire(Status, Headers, Body) ->
@@ -830,7 +1011,7 @@ trace(_, _, _) ->
 
 -doc "Recheck deadline and cancellation after resolving credentials and before dispatching bytes.".
 -spec buffered_attempt(anthropic_client:config(), api_request(), attempt_context()) ->
-    wire_response().
+    attempt_response().
 buffered_attempt(
     Client,
     #{method := Method, path := Path} = Request,
@@ -838,10 +1019,20 @@ buffered_attempt(
 ) ->
     case anthropic_callback:check(Ref, Deadline) of
         ok ->
-            Headers = apply_request_headers(
+            Initial = apply_request_headers(
                 client_headers(Client, []), maps:get(headers, Request, [])
             ),
-            Wire = wire_body(binary_to_list(Path), Headers, Method, maps:get(body, Request, none)),
+            Headers =
+                case maps:get(entity_mode, Context, parsed) of
+                    Mode when Mode =:= raw; Mode =:= lazy ->
+                        [
+                            {"accept-encoding", "identity"}
+                            | proplists:delete("accept-encoding", Initial)
+                        ];
+                    _ ->
+                        Initial
+                end,
+            Wire = attempt_wire(Path, Headers, Method, Request, Context),
             Remaining =
                 case Deadline of
                     infinity -> infinity;
@@ -854,10 +1045,60 @@ buffered_attempt(
                 receive_ms => min(Receive, Remaining),
                 tls => ssl_opts(Client)
             },
-            send_attempt(Client, Method, Wire, Options, Context#{sent := Sent});
+            case Wire of
+                {error, _} = Error ->
+                    Error;
+                _ ->
+                    send_selected(Client, Method, Wire, Context#{sent := Sent}, #{
+                        options => Options, request => Request
+                    })
+            end;
         {error, _} = Error ->
             Error
     end.
+
+-doc "Prepare a multipart head while preventing middleware from replacing acquired resources.".
+-spec attempt_wire(binary(), header_fields(), method(), api_request(), attempt_context()) ->
+    request() | {error, {invalid_option, body}}.
+attempt_wire(Path, Headers, _, #{body := Body}, #{upload := Plan, upload_body := Body}) when
+    Plan =/= undefined
+->
+    Clean = proplists:delete(
+        "content-length",
+        proplists:delete(
+            "transfer-encoding",
+            proplists:delete("content-type", Headers)
+        )
+    ),
+    {binary_to_list(Path), Clean, binary_to_list(anthropic_multipart:content_type(Plan)), <<>>};
+attempt_wire(_, _, _, #{body := #{multipart := _}}, _) ->
+    {error, {invalid_option, body}};
+attempt_wire(_, _, _, _, #{upload := Plan}) when Plan =/= undefined ->
+    {error, {invalid_option, body}};
+attempt_wire(Path, Headers, Method, Request, _) ->
+    wire_body(binary_to_list(Path), Headers, Method, maps:get(body, Request, none)).
+
+-type wire_exchange() :: #{options := http_options(), request := api_request()}.
+
+-doc "Choose the native transport path for this request and response mode.".
+-spec send_selected(
+    anthropic_client:config(), method(), request(), attempt_context(), wire_exchange()
+) ->
+    attempt_response().
+send_selected(Client, Method, Wire, #{upload := Plan} = Context, Exchange) when
+    Plan =/= undefined
+->
+    send_upload(Client, Method, Wire, Context, Exchange);
+send_selected(#{transport := _}, _, _, #{entity_mode := lazy}, _) ->
+    {error, {invalid_option, mode}};
+send_selected(#{transport := _} = Client, Method, Wire, Context, #{options := Options}) ->
+    send_attempt(Client, Method, Wire, Options, Context);
+send_selected(Client, Method, Wire, #{entity_mode := Mode} = Context, Exchange) when
+    Mode =:= raw; Mode =:= lazy
+->
+    open_entity(Client, Method, Wire, Context, Exchange);
+send_selected(Client, Method, Wire, Context, #{options := Options}) ->
+    send_attempt(Client, Method, Wire, Options, Context).
 
 -doc "Send through the selected adapter or the leased Gun connection.".
 -spec send_attempt(
@@ -948,9 +1189,9 @@ wire_body(Url, Headers, _, Body) ->
         proplists:get_value("content-type", Headers, Type), Content}.
 
 -doc "Preserve parsed results, optionally attaching observed status and repeated headers.".
--spec buffered_result(wire_response(), parsed | with_metadata | raw) ->
+-spec buffered_result(wire_response(), parsed | with_metadata | internal_raw) ->
     dispatch_result() | {ok, binary()}.
-buffered_result({ok, {{_, Status, _}, _, Body}}, raw) when Status >= 200, Status =< 299 ->
+buffered_result({ok, {{_, Status, _}, _, Body}}, internal_raw) when Status >= 200, Status =< 299 ->
     {ok, Body};
 buffered_result({ok, {{_, Status, _}, Headers, _}} = Result, with_metadata) ->
     case process_response(Result) of
@@ -1173,7 +1414,13 @@ decode_response_body(Body) ->
         error:_ -> Body
     end.
 
--type wire_budget() :: #{ref := reference(), deadline := deadline(), sent := atomics:atomics_ref()}.
+-type wire_budget() :: #{
+    ref := reference(),
+    deadline := deadline(),
+    sent := atomics:atomics_ref(),
+    gate => atomics:atomics_ref(),
+    upload => boolean()
+}.
 -type wire_headers() :: {headers, fin | nofin, integer(), header_fields()}.
 -type wire_event() :: wire_headers() | {data, fin | nofin, binary()} | {error, term()}.
 
@@ -1185,7 +1432,7 @@ start_wire(
     Method,
     Wire,
     Options,
-    #{ref := Operation, deadline := Deadline, sent := Sent}
+    #{ref := Operation, deadline := Deadline} = Budget
 ) ->
     {Url, Fields, Body} = outbound(Wire),
     #{scheme := Scheme, host := Host} = Parsed = uri_string:parse(Url),
@@ -1213,16 +1460,12 @@ start_wire(
                     Owner = self(),
                     Delivery = alias(),
                     Relay = spawn(fun() -> wire_relay(monitor(process, Owner), Delivery) end),
-                    Stream = gun:request(
+                    Stream = anthropic_http_entity:start_stream(
                         Gun,
-                        string:uppercase(atom_to_binary(Method)),
+                        Method,
                         Target,
                         Fields,
-                        Body,
-                        #{
-                            flow => 1,
-                            reply_to => {fun relay_reply/4, [anthropic_wire, Relay, Sent]}
-                        }
+                        (maps:with([sent, gate, upload], Budget))#{entity => Body, relay => Relay}
                     ),
                     Handle = #{
                         identity => Identity,
@@ -1235,11 +1478,12 @@ start_wire(
                         relay => Relay,
                         delivery => Delivery
                     },
+                    Guarded = maps:merge(Handle, maps:with([gate], Budget)),
                     case anthropic_client:control(Identity, {stream, Ref, Stream}, Deadline) of
                         ok ->
-                            {ok, Handle};
+                            {ok, Guarded};
                         {error, _} = Error ->
-                            _ = close_stream(Handle),
+                            _ = close_stream(Guarded),
                             Error
                     end;
                 {error, _} = Error ->
@@ -1315,6 +1559,8 @@ wire_event(
             {error, connection_failed};
         {gun_error, Gun, Stream, Closed} when Closed =:= closed; element(1, Closed) =:= closed ->
             {error, socket_closed_remotely};
+        {gun_error, Gun, Stream, sdk_buffer_overflow} ->
+            {error, buffer_overflow};
         {gun_error, Gun, Stream, _} ->
             {error, connection_failed};
         {gun_error, Gun, _} ->
@@ -1343,12 +1589,7 @@ complete(#{protocol := Protocol} = Handle, Code, Headers, Body) ->
 -doc "Construct the response only once its completed lease has been released.".
 -spec wire_success(http | http2, integer(), header_fields(), binary()) -> wire_success().
 wire_success(Protocol, Code, Headers, Body) ->
-    Version =
-        case Protocol of
-            http -> "HTTP/1.1";
-            http2 -> "HTTP/2"
-        end,
-    {ok, {{Version, Code, ""}, Headers, Body}}.
+    {ok, {{anthropic_http_entity:version(Protocol), Code, ""}, Headers, Body}}.
 
 -doc "Retire or cancel an incomplete lease without replacing the original response error.".
 -type failed_reason() ::
@@ -1453,14 +1694,15 @@ checkin(
         stream := Stream,
         relay := Relay,
         delivery := Delivery
-    },
-    Clean
+    } = Handle,
+    ResponseComplete
 ) ->
     _ = unalias(Delivery),
     Monitor = monitor(process, Relay),
     exit(Relay, kill),
     Deadline = deadline(5000),
-    Result = anthropic_client:control(Identity, {checkin, Lease, Clean}, Deadline),
+    Reuse = ResponseComplete andalso not maps:is_key(interrupted_upload, Handle),
+    Result = anthropic_client:control(Identity, {checkin, Lease, Reuse}, Deadline),
     RelayResult =
         receive
             {'DOWN', Monitor, process, Relay, _} -> ok
@@ -1492,12 +1734,6 @@ pull_wire(#{relay := Relay}) ->
     Relay ! pull,
     ok.
 
--doc "Deliver a Gun message to the private relay; the callback tag also identifies wire accounting.".
--spec relay_reply(tuple(), anthropic_wire, pid(), atomics:atomics_ref()) -> ok.
-relay_reply(Reply, anthropic_wire, Relay, _) ->
-    Relay ! {wire, Reply},
-    ok.
-
 -doc "Relay response head and control events, holding at most the flow-controlled current chunk.".
 -spec wire_relay(reference(), reference()) -> ok.
 wire_relay(Monitor, Delivery) ->
@@ -1527,4 +1763,233 @@ wire_relay_body(Data, Monitor, Delivery) ->
             wire_relay(Monitor, Delivery);
         {'DOWN', Monitor, process, _, _} ->
             ok
+    end.
+
+-doc "Open a bounded HTTP entity through the current leased Gun connection.".
+-spec open_entity(
+    anthropic_client:config(), method(), request(), attempt_context(), wire_exchange()
+) ->
+    attempt_response().
+open_entity(
+    Client,
+    Method,
+    Wire,
+    #{ref := Ref, deadline := Deadline, sent := Sent, timeout := Phases},
+    #{options := Options, request := Request}
+) ->
+    Limits = anthropic_http_entity:entity_limits(Client, Request),
+    Gate = atomics:new(2, []),
+    case
+        start_wire(Client, Method, Wire, Options, #{
+            ref => Ref, deadline => Deadline, sent => Sent, gate => Gate
+        })
+    of
+        {ok, Handle} ->
+            Wait = min(deadline(maps:get(receive_ms, Options)), Deadline),
+            Receive = maps:get(receive_ms, Phases, maps:get(recv_timeout, Client)),
+            case wire_event(Handle, Wait) of
+                {headers, Fin, Status, Headers} ->
+                    entity_head(
+                        Handle,
+                        Fin,
+                        Status,
+                        Headers,
+                        #{ref => Ref, limits => Limits, timeout => Receive, deadline => Deadline}
+                    );
+                {error, Reason} ->
+                    anthropic_http_entity:fail_entity(Handle, Reason);
+                _ ->
+                    anthropic_http_entity:fail_entity(Handle, invalid_response)
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+-doc "Validate the observed head and retain a provisional entity until middleware completes.".
+-spec entity_head(stream_handle(), fin | nofin, integer(), header_fields(), #{
+    ref := reference(),
+    limits := anthropic_body:resolved_limits(),
+    timeout := timeout(),
+    deadline := deadline()
+}) -> attempt_response().
+entity_head(
+    #{protocol := Protocol} = Handle,
+    Fin,
+    Status,
+    Headers,
+    #{ref := Ref, limits := Limits, timeout := Receive, deadline := Deadline}
+) ->
+    Meta = anthropic_http_entity:observed_metadata(Status, Headers, Protocol),
+    case anthropic_http_entity:entity_encoding(Headers) of
+        ok ->
+            case create_body(Handle, Fin, Meta, Receive, Limits) of
+                {ok, Body} when Status >= 200, Status < 300 ->
+                    _ = put({http_body, Ref}, Body),
+                    {ok, {
+                        {anthropic_http_entity:version(Protocol), Status, ""}, Headers, {body, Body}
+                    }};
+                {ok, Body} ->
+                    case anthropic_body:buffer(Body, Deadline) of
+                        {ok, Response} ->
+                            wire_success(
+                                Protocol, Status, Headers, anthropic_response:body(Response)
+                            );
+                        {error, {body_error, Details}} ->
+                            {error,
+                                {http_error, #{
+                                    status => Status,
+                                    headers => Headers,
+                                    body => maps:get(partial, Details),
+                                    entity_failure => Details
+                                }}}
+                    end;
+                {error, _} = Error ->
+                    Error
+            end;
+        {error, Reason} ->
+            anthropic_http_entity:fail_entity(Handle, Reason)
+    end.
+
+-doc "Release an already finished lease, or build an owned cursor for a live lease.".
+-spec create_body(
+    stream_handle(), fin | nofin, metadata(), timeout(), anthropic_body:resolved_limits()
+) ->
+    {ok, anthropic_body:body()} | {error, cleanup_timeout}.
+create_body(Handle, fin, Meta, _, Limits) ->
+    case checkin(Handle, true) of
+        ok -> {ok, anthropic_body:from_bytes(<<>>, Meta, Limits)};
+        {error, _} = Error -> Error
+    end;
+create_body(Handle, nofin, Meta, Receive, Limits) ->
+    {ok, anthropic_body:from_wire(Handle, Meta, Receive, Limits)}.
+
+-doc "Return the cancellation token of an admitted transport stream.".
+-spec stream_operation(stream_handle()) -> reference().
+stream_operation(#{operation := Ref}) -> Ref.
+
+-doc "Pull one bounded entity item with no implicit extra credit before the owner consumes it.".
+-spec read_entity(stream_handle(), timeout()) ->
+    {chunk | final, binary()}
+    | {error, anthropic_http_entity:entity_reason() | cleanup_timeout, binary(),
+        confirmed | unconfirmed}.
+read_entity(Handle, Timeout) ->
+    pull_wire(Handle),
+    case wire_event(Handle, deadline(Timeout)) of
+        {data, nofin, Bytes} ->
+            {chunk, Bytes};
+        {data, fin, Bytes} ->
+            case checkin(Handle, true) of
+                ok -> {final, Bytes};
+                {error, _} -> {error, cleanup_timeout, Bytes, unconfirmed}
+            end;
+        {error, Reason} ->
+            anthropic_http_entity:read_failure(Handle, Reason);
+        _ ->
+            anthropic_http_entity:read_failure(Handle, invalid_response)
+    end.
+
+-doc "Give the next Gun credit only once the previous entity chunk has been consumed.".
+-spec ack_entity(stream_handle(), non_neg_integer()) -> ok.
+ack_entity(#{gate := Gate} = Handle, Bytes) ->
+    _ = atomics:sub_get(Gate, 1, Bytes * 64 + 1),
+    more(Handle).
+
+-doc "Submit headers, then run a monitored source worker while observing the response.".
+-spec send_upload(
+    anthropic_client:config(), method(), request(), attempt_context(), wire_exchange()
+) ->
+    attempt_response().
+send_upload(
+    Client,
+    Method,
+    Wire,
+    #{
+        ref := Ref,
+        deadline := Deadline,
+        sent := Sent,
+        attempt := Attempt,
+        upload := Plan,
+        entity_mode := Mode
+    },
+    #{options := Options, request := Request}
+) ->
+    Budget = #{ref => Ref, deadline => Deadline, sent => Sent, upload => true},
+    Guarded =
+        case Mode =:= raw orelse Mode =:= lazy of
+            true -> Budget#{gate => atomics:new(2, [])};
+            false -> Budget
+        end,
+    case start_wire(Client, Method, Wire, Options, Guarded) of
+        {ok, #{gun := Gun, stream := Stream, lease := Lease} = Handle} ->
+            Read = #{
+                ref => Ref,
+                limits => anthropic_http_entity:entity_limits(Client, Request),
+                timeout => maps:get(
+                    receive_ms, maps:get(timeout, Request, #{}), maps:get(recv_timeout, Client)
+                ),
+                deadline => Deadline,
+                mode => Mode,
+                receive_ms => maps:get(receive_ms, Options)
+            },
+            Outcome = upload_result(
+                Handle,
+                Read,
+                anthropic_http_entity:drive_upload(
+                    #{gun => Gun, stream => Stream, lease => Lease, ref => Ref}, #{
+                        deadline => Deadline, plan => Plan, attempt => Attempt
+                    }
+                )
+            ),
+            anthropic_http_entity:remember_upload_outcome(Ref, Outcome);
+        {error, _} = Error ->
+            Error
+    end.
+
+-type upload_read() :: #{
+    ref := reference(),
+    deadline := deadline(),
+    limits := anthropic_body:resolved_limits(),
+    timeout := timeout(),
+    receive_ms := timeout(),
+    mode := parsed | with_metadata | raw | lazy | internal_raw
+}.
+
+-doc "Collect the observed response or release an interrupted upload lease.".
+-spec upload_result(stream_handle(), upload_read(), anthropic_http_entity:upload_outcome()) ->
+    attempt_response().
+upload_result(#{gun := Gun, stream := Stream} = Handle, Read, sent) ->
+    ok = gun:data(Gun, Stream, fin, <<>>),
+    Wait = min(deadline(maps:get(receive_ms, Read)), maps:get(deadline, Read)),
+    upload_response(Handle, Read, wire_event(Handle, Wait));
+upload_result(Handle, Read, {early, {headers, _, Status, Headers} = Head, Cleanup}) ->
+    Result = upload_response(Handle#{interrupted_upload => true}, Read, Head),
+    anthropic_http_entity:preserve_early_response(Result, #{
+        status => Status, headers => Headers, cleanup => Cleanup
+    });
+upload_result(Handle, _, {error, {producer_error, Details}}) ->
+    Release = anthropic_http_entity:entity_cleanup(Handle),
+    Cleanup =
+        case {maps:get(cleanup, Details), Release} of
+            {confirmed, confirmed} -> confirmed;
+            _ -> unconfirmed
+        end,
+    {error, {producer_error, Details#{cleanup := Cleanup}}};
+upload_result(Handle, _, {error, _} = Error) ->
+    failed_wire(Handle, Error).
+
+-doc "Use the observed upload response head for the selected representation.".
+-spec upload_response(stream_handle(), upload_read(), wire_event()) -> attempt_response().
+upload_response(Handle, #{mode := Mode, deadline := Deadline} = Read, Event) ->
+    Wait = min(deadline(maps:get(receive_ms, Read)), Deadline),
+    case {Mode =:= raw orelse Mode =:= lazy, Event} of
+        {true, {headers, Fin, Status, Headers}} ->
+            entity_head(
+                Handle, Fin, Status, Headers, maps:with([ref, limits, timeout, deadline], Read)
+            );
+        {true, {error, Reason}} ->
+            anthropic_http_entity:fail_entity(Handle, Reason);
+        {true, _} ->
+            anthropic_http_entity:fail_entity(Handle, invalid_response);
+        {false, _} ->
+            finish_response(Handle, Wait, Event)
     end.

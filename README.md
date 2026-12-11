@@ -52,8 +52,7 @@ Client view closes the shared context. See [Client options and lifecycle](docs/A
 - Generic HTTP methods with explicit metadata mode, and bounded SDK retries.
 - Redirects are never followed; TLS verification can use your own CA file.
 
-Not implemented: beta features and the other APIs of the Python SDK. This SDK is not a full
-port of it.
+Beta resource APIs and many other Python SDK APIs are still pending.
 
 ## Documentation
 

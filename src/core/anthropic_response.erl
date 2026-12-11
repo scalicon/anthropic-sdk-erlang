@@ -1,0 +1,105 @@
+%% Copyright (c) 2026 Scalicon Inc.
+%% SPDX-License-Identifier: MIT
+
+-module(anthropic_response).
+
+-moduledoc "Immutable HTTP metadata, entity bytes and an optional parsed projection.".
+
+-export([from_wire/3, metadata/1, body/1, parse/2]).
+-export_type([response/0, target/0, parsed_value/0, response_error/0]).
+
+-type target() ::
+    bytes
+    | text
+    | json
+    | #{descriptor := anthropic_schema:descriptor_id(), validation => tolerant | strict}.
+-type parsed_value() :: json:decode_value() | anthropic_model:model().
+-type metadata() :: anthropic_http:metadata().
+-type response_error() ::
+    {response_error, #{
+        reason :=
+            invalid_json
+            | invalid_utf8
+            | {validation, anthropic_model:model_error()}
+            | invalid_target,
+        metadata := metadata(),
+        body := binary()
+    }}.
+-opaque response() :: #{
+    metadata := metadata(),
+    bytes := binary(),
+    max_cache_bytes := non_neg_integer(),
+    cache => #{key := target(), value := parsed_value()}
+}.
+
+-doc "Wrap bytes and metadata obtained from a completed transport response.".
+-spec from_wire(metadata(), binary(), non_neg_integer()) -> response().
+from_wire(Metadata, Bytes, MaxCache) ->
+    #{metadata => Metadata, bytes => Bytes, max_cache_bytes => MaxCache}.
+
+-doc "Return the observed status and headers, preserving repeated values.".
+-spec metadata(response()) -> metadata().
+metadata(#{metadata := Metadata}) -> Metadata.
+
+-doc "Return the original entity bytes without parsing or transport activity.".
+-spec body(response()) -> binary().
+body(#{bytes := Bytes}) -> Bytes.
+
+-doc "Parse as bytes, UTF-8 text, JSON, or a specific model; retain at most one bounded cache entry.".
+-spec parse(response(), target()) -> {ok, parsed_value(), response()} | {error, response_error()}.
+parse(Response, Target) ->
+    Key =
+        case Target of
+            #{descriptor := _} -> maps:merge(#{validation => tolerant}, Target);
+            _ -> Target
+        end,
+    case Response of
+        #{cache := #{key := Key, value := Value}} ->
+            {ok, Value, Response};
+        #{bytes := Bytes, max_cache_bytes := Limit, metadata := Metadata} ->
+            case decode(Key, Bytes) of
+                {ok, Value} ->
+                    Cached =
+                        case erlang:external_size(Value) =< Limit of
+                            true -> Response#{cache => #{key => Key, value => Value}};
+                            false -> maps:remove(cache, Response)
+                        end,
+                    {ok, Value, Cached};
+                {error, Reason} ->
+                    {error,
+                        {response_error, #{reason => Reason, metadata => Metadata, body => Bytes}}}
+            end
+    end.
+
+-doc "Decode explicitly without runtime coercion and preserve descriptor validation errors.".
+-spec decode(target(), binary()) ->
+    {ok, parsed_value()}
+    | {error,
+        invalid_json | invalid_utf8 | invalid_target | {validation, anthropic_model:model_error()}}.
+decode(bytes, Bytes) ->
+    {ok, Bytes};
+decode(text, Bytes) ->
+    case unicode:characters_to_binary(Bytes) of
+        Bytes -> {ok, Bytes};
+        _ -> {error, invalid_utf8}
+    end;
+decode(json, Bytes) ->
+    try json:decode(Bytes) of
+        Value -> {ok, Value}
+    catch
+        error:_ -> {error, invalid_json}
+    end;
+decode(#{descriptor := Id, validation := Mode} = Target, Bytes) when
+    is_binary(Id), map_size(Target) =:= 2, (Mode =:= strict orelse Mode =:= tolerant)
+->
+    case decode(json, Bytes) of
+        {ok, Value} ->
+            case anthropic_model:construct(Id, Value, #{validation => Mode}) of
+                {ok, _} = Result -> Result;
+                {error, Reason} -> {error, {validation, Reason}}
+            end;
+        {error, _} = Error ->
+            Error
+    end;
+decode(_, _) ->
+    {error, invalid_target}.

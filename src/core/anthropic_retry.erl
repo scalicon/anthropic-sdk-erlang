@@ -27,7 +27,7 @@ an HTTP date, when the answer has one that is positive. Otherwise it is
 Gun uses retry=0. The SDK owns retry decisions and the per-request budget.
 """.
 
--export([run/2, run/3, run/4, run/5]).
+-export([run/2, run/3, run/4, run/5, remaining/1]).
 
 -define(INITIAL_DELAY_MS, 500).
 -define(MAX_DELAY_MS, 8000).
@@ -153,6 +153,10 @@ finish(
 
 -doc "Allow one replay of a rejected provider token without modifying the observed response.".
 -spec retry_attempt({ok, term()} | {error, term()}, retry_state(term())) -> boolean().
+retry_attempt({error, {http_error, #{upload_cleanup := unconfirmed}}}, _) ->
+    false;
+retry_attempt({error, {http_error, #{entity_failure := #{cleanup := unconfirmed}}}}, _) ->
+    false;
 retry_attempt({error, {http_error, #{status := 401}}} = Result, #{
     retries := 0, retry_first_401 := Refresh
 }) ->
@@ -180,6 +184,9 @@ should_retry({error, {Tag, _}}) when
     Tag =:= invalid_content_type;
     Tag =:= not_a_stream;
     Tag =:= callback_failed;
+    Tag =:= body_error;
+    Tag =:= response_error;
+    Tag =:= producer_error;
     Tag =:= invalid_option
 ->
     false;

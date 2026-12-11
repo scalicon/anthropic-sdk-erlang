@@ -40,6 +40,8 @@ run() ->
     } =
         anthropic_reference:audit(Old, [Good, Good, Bad], "."),
     owner_checks(Old, Good, binary:copy(<<"b">>, 40)),
+    package_mapping_checks(),
+    scoped_descriptor_checks(),
     binding_diffs(),
     Tag = <<"fixture">>,
     Pin = binary:copy(<<"a">>, 40),
@@ -85,6 +87,81 @@ owner_checks(Catalog, Good, Pin) ->
     ),
     ok.
 
+-doc "Verify exact package symbols, aliases and async functions independently of resource rows.".
+-spec package_mapping_checks() -> ok.
+package_mapping_checks() ->
+    File = <<"helpers.py">>,
+    Bytes = <<"class Model:\n    async def read(self):\n        return None\nAlias = Model\n">>,
+    Pin = binary:copy(<<"c">>, 40),
+    Inventory = #{
+        <<"pin">> => Pin,
+        <<"resources">> => [],
+        <<"package_surface">> => #{
+            File => #{<<"bindings">> => anthropic_python_surface:bindings(File, Bytes)}
+        }
+    },
+    Task = #{
+        <<"id">> => <<"INT-0001">>,
+        <<"key">> => <<"helpers">>,
+        <<"source">> => [
+            #{
+                <<"file">> => File,
+                <<"line">> => 2,
+                <<"class">> => <<"Model">>,
+                <<"method">> => <<"read">>
+            },
+            #{<<"file">> => File, <<"line">> => 4}
+        ]
+    },
+    Registry = #{<<"reference">> => Pin, <<"tasks">> => [Task]},
+    Read = #{
+        <<"source">> => <<"helpers.py:Model.read">>,
+        <<"line">> => 2,
+        <<"owner">> => <<"INT-0001">>,
+        <<"mfas">> => [<<"anthropic_client:get/2">>]
+    },
+    Alias = Read#{<<"source">> := <<"helpers.py:Alias">>, <<"line">> := 4},
+    #{<<"stale">> := [], <<"invalid">> := [], <<"ownership">> := #{<<"failures">> := []}} =
+        anthropic_reference:audit(Inventory, [Read, Alias], ".", Registry),
+    #{
+        <<"invalid">> := [<<"helpers.py:Model.read">>],
+        <<"ownership">> := #{<<"failures">> := [_]}
+    } =
+        anthropic_reference:audit(Inventory, [Read#{<<"line">> := 3}], ".", Registry),
+    ok.
+
+-doc "Audit a qualified native descriptor ID and reject a wrong ID or unrelated MFA.".
+-spec scoped_descriptor_checks() -> ok.
+scoped_descriptor_checks() ->
+    File = <<"src/anthropic/types/beta/beta_fallback_credit_usage.py">>,
+    Source = <<File/binary, ":Status">>,
+    Fixture = iolist_to_binary([binary:copy(<<"\n">>, 9), <<"Status = Model\n">>]),
+    Catalog = #{
+        <<"resources">> => [],
+        <<"package_surface">> => #{
+            File => #{
+                <<"bindings">> => anthropic_python_surface:bindings(File, Fixture)
+            }
+        }
+    },
+    Entry = #{
+        <<"source">> => Source,
+        <<"line">> => 10,
+        <<"owner">> => <<"SCH-0134">>,
+        <<"doc">> => <<"docs/PYTHON-ERLANG-API-MAPPING.md#verified-source-index">>,
+        <<"descriptor_id">> => <<"BetaFallbackCreditUsage.Status">>,
+        <<"mfas">> => [<<"anthropic_schema:descriptor/1">>]
+    },
+    #{<<"invalid">> := []} = anthropic_reference:audit(Catalog, [Entry], "."),
+    #{<<"invalid">> := [Source]} = anthropic_reference:audit(
+        Catalog, [Entry#{<<"descriptor_id">> := <<"OtherUsage.Status">>}], "."
+    ),
+    #{<<"invalid">> := [Source]} = anthropic_reference:audit(
+        Catalog, [Entry#{<<"mfas">> := [<<"anthropic_client:new/1">>]}], "."
+    ),
+    ok.
+
+-doc "Compare Python imports, literal field defaults, bindings and aliases across snapshots.".
 -spec binding_diffs() -> ok.
 binding_diffs() ->
     File = <<"models.py">>,
