@@ -18,7 +18,8 @@
     early_upload_neighbor/1,
     early_upload_http1/1,
     settings_queue/1,
-    goaway_draining/1
+    goaway_draining/1,
+    premature_peer_close/1
 ]).
 
 -doc "Run live loopback protocol tests without external services.".
@@ -35,7 +36,8 @@
         | early_upload_neighbor
         | early_upload_http1
         | settings_queue
-        | goaway_draining,
+        | goaway_draining
+        | premature_peer_close,
         ...
     ].
 all() ->
@@ -51,7 +53,8 @@ all() ->
         early_upload_neighbor,
         early_upload_http1,
         settings_queue,
-        goaway_draining
+        goaway_draining,
+        premature_peer_close
     ].
 
 -doc "Strict H2 sends nothing to an HTTP/1.1 TLS endpoint; both dual orders negotiate and reuse HTTP/1.1.".
@@ -599,7 +602,7 @@ goaway_draining(Config) ->
         after 3000 -> error(no_goaway_ack)
         end,
         {error, connection_failed} = result(request(Client, <<"/after-goaway">>)),
-        Peer ! {reply, Stream},
+        Peer ! {drain_reply, Stream},
         {ok, #{}} = result(First),
         receive
             {peer_headers, Peer, _} -> error(new_stream_after_goaway)
@@ -607,6 +610,29 @@ goaway_draining(Config) ->
         end,
         ok
     end).
+
+-doc "Report a TLS close during an active scenario with the actual peer failure.".
+-spec premature_peer_close(list()) -> ok.
+premature_peer_close(Config) ->
+    try
+        with_peer(Config, fun(Client, Peer, _) ->
+            First = request(Client, <<"/first">>),
+            Stream = peer_headers(Peer),
+            Peer ! {reply, Stream},
+            {ok, #{}} = result(First),
+            Monitor = monitor(process, Peer),
+            ok = anthropic_client:close(Client),
+            receive
+                {'DOWN', Monitor, process, Peer, {{peer_socket_closed, _}, _}} -> ok;
+                {'DOWN', Monitor, process, Peer, Reason} -> error({unexpected_peer_exit, Reason})
+            after 3000 -> error(peer_did_not_observe_close)
+            end
+        end)
+    of
+        ok -> error(premature_close_accepted)
+    catch
+        error:{peer_cleanup_failed, {{peer_socket_closed, _}, _}} -> ok
+    end.
 
 -doc "Start an observer fixture and close both the public Client context and the server.".
 -spec with_fixture(list(), fun((anthropic_client:client()) -> ok)) -> ok.
@@ -652,38 +678,66 @@ with_peer(Config, Check) ->
     {ok, _} = application:ensure_all_started(anthropic),
     {ok, _} = application:ensure_all_started(cowboy),
     Fixture = anthropic_https_fixture:start(#{}),
-    #{cacerts := CA, tls := TLS} = Fixture,
-    {ok, Listen} = ssl:listen(0, [
-        {ip, {127, 0, 0, 1}}, binary, {active, false}, {alpn_preferred_protocols, [<<"h2">>]} | TLS
-    ]),
-    {ok, {_, Port}} = ssl:sockname(Listen),
+    try
+        #{cacerts := CA, tls := TLS} = Fixture,
+        {ok, Listen} = ssl:listen(0, [
+            {ip, {127, 0, 0, 1}},
+            binary,
+            {active, false},
+            {alpn_preferred_protocols, [<<"h2">>]}
+            | TLS
+        ]),
+        try
+            {ok, {_, Port}} = ssl:sockname(Listen),
+            Client = fixture_client(
+                Config, CA, iolist_to_binary(["https://localhost:", integer_to_list(Port), "/v1"])
+            ),
+            try
+                check_with_peer(Client, Listen, Check)
+            after
+                ok = anthropic_client:close(Client)
+            end
+        after
+            ok = ssl:close(Listen)
+        end
+    after
+        ok = anthropic_https_fixture:stop(Fixture)
+    end.
+
+-doc "Keep the Client open until the monitored peer has completed teardown.".
+-spec check_with_peer(
+    anthropic_client:client(), ssl:sslsocket(), fun((anthropic_client:client(), pid(), pid()) -> ok)
+) -> ok.
+check_with_peer(Client, Listen, Check) ->
+    #{client_context := #{coordinator := Coordinator}} = anthropic_client:config(Client),
     Parent = self(),
     {Peer, Monitor} = spawn_monitor(fun() ->
         {ok, Socket0} = ssl:transport_accept(Listen, 3000),
         {ok, Socket} = ssl:handshake(Socket0, 3000),
-        try
-            {ok, <<"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n">>} = ssl:recv(Socket, 24, 3000),
-            ok = ssl:send(Socket, cow_http2:settings(#{max_concurrent_streams => 2})),
-            peer_loop(Socket, Parent, <<>>)
-        after
-            ssl:close(Socket)
+        {ok, <<"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n">>} = ssl:recv(Socket, 24, 3000),
+        ok = ssl:send(Socket, cow_http2:settings(#{max_concurrent_streams => 2})),
+        case peer_loop(Socket, Parent, <<>>, active) of
+            ok -> ok;
+            {error, Reason} -> error(Reason)
         end
     end),
-    Client = fixture_client(
-        Config, CA, iolist_to_binary(["https://localhost:", integer_to_list(Port), "/v1"])
-    ),
-    #{client_context := #{coordinator := Coordinator}} = anthropic_client:config(Client),
     try
         Check(Client, Peer, Coordinator)
     after
-        ok = anthropic_client:close(Client),
-        Peer ! stop,
-        ok = ssl:close(Listen),
-        receive
-            {'DOWN', Monitor, process, Peer, normal} -> ok
-        after 3000 -> error(peer_cleanup_failed)
-        end,
-        ok = anthropic_https_fixture:stop(Fixture)
+        stop_peer(Peer, Monitor)
+    end.
+
+-doc "Wait for peer exit and report its monitored failure; force termination if it stalls.".
+-spec stop_peer(pid(), reference()) -> ok.
+stop_peer(Peer, Monitor) ->
+    Peer ! stop,
+    receive
+        {'DOWN', Monitor, process, Peer, normal} -> ok;
+        {'DOWN', Monitor, process, Peer, Reason} -> error({peer_cleanup_failed, Reason})
+    after 3000 ->
+        exit(Peer, kill),
+        _ = demonitor(Monitor, [flush]),
+        error({peer_cleanup_failed, timeout})
     end.
 
 -doc "Issue a public buffered request in a separate owner.".
@@ -750,27 +804,38 @@ await_state(Coordinator, Match, Deadline) ->
             await_state(Coordinator, Match, Deadline)
     end.
 
--doc "Serve controllable SETTINGS, GOAWAY and response frames on the raw TLS peer.".
--spec peer_loop(ssl:sslsocket(), pid(), binary()) -> ok.
-peer_loop(Socket, Parent, Buffer) ->
-    ok = ssl:setopts(Socket, [{active, once}]),
+-type peer_phase() :: active | draining.
+-type peer_operation() :: rearm | receive_frames | stop.
+-type peer_result() :: ok | {error, {peer_socket_closed, peer_operation()}}.
+
+-doc "Arm the TLS peer; remote closure is expected only after the final drain response.".
+-spec peer_loop(ssl:sslsocket(), pid(), binary(), peer_phase()) -> peer_result().
+peer_loop(Socket, Parent, Buffer, Phase) ->
+    case ssl:setopts(Socket, [{active, once}]) of
+        ok -> peer_receive(Socket, Parent, Buffer, Phase);
+        {error, closed} -> peer_closed(Phase, rearm);
+        {error, Reason} -> error({peer_ssl_error, rearm, Reason})
+    end.
+
+-doc "Serve controlled HTTP/2 frames and complete teardown on an explicit stop.".
+-spec peer_receive(ssl:sslsocket(), pid(), binary(), peer_phase()) -> peer_result().
+peer_receive(Socket, Parent, Buffer, Phase) ->
     receive
         {ssl, Socket, Bytes} ->
             Rest = peer_frames(Socket, Parent, <<Buffer/binary, Bytes/binary>>),
-            peer_loop(Socket, Parent, Rest);
+            peer_loop(Socket, Parent, Rest, Phase);
         {settings, Limit} ->
             ok = ssl:send(Socket, cow_http2:settings(#{max_concurrent_streams => Limit})),
-            peer_loop(Socket, Parent, Buffer);
+            peer_loop(Socket, Parent, Buffer, Phase);
         {goaway, Stream} ->
             ok = ssl:send(Socket, cow_http2:goaway(Stream, no_error, <<>>)),
-            peer_loop(Socket, Parent, Buffer);
+            peer_loop(Socket, Parent, Buffer, Phase);
         {reply, Stream} ->
-            {Headers, _} = cow_hpack:encode([{<<":status">>, <<"200">>}]),
-            ok = ssl:send(Socket, [
-                cow_http2:headers(Stream, nofin, Headers),
-                cow_http2:data(Stream, fin, <<"{}">>)
-            ]),
-            peer_loop(Socket, Parent, Buffer);
+            ok = peer_reply(Socket, Stream),
+            peer_loop(Socket, Parent, Buffer, Phase);
+        {drain_reply, Stream} ->
+            ok = peer_reply(Socket, Stream),
+            peer_loop(Socket, Parent, Buffer, draining);
         {reject, Stream} ->
             {Headers, _} = cow_hpack:encode([
                 {<<":status">>, <<"413">>}, {<<"content-type">>, <<"application/json">>}
@@ -779,13 +844,33 @@ peer_loop(Socket, Parent, Buffer) ->
                 cow_http2:headers(Stream, nofin, Headers),
                 cow_http2:data(Stream, fin, <<"{}">>)
             ]),
-            peer_loop(Socket, Parent, Buffer);
+            peer_loop(Socket, Parent, Buffer, Phase);
         {ssl_closed, Socket} ->
-            ok;
+            peer_closed(Phase, receive_frames);
+        {ssl_error, Socket, Reason} ->
+            error({peer_ssl_error, receive_frames, Reason});
         stop ->
-            ok
+            case ssl:close(Socket) of
+                ok -> ok;
+                {error, closed} -> peer_closed(Phase, stop);
+                {error, Reason} -> error({peer_ssl_error, stop, Reason})
+            end
     after 5000 -> error(peer_deadline)
     end.
+
+-doc "Send the successful response and the final DATA frame for a stream.".
+-spec peer_reply(ssl:sslsocket(), pos_integer()) -> ok | {error, term()}.
+peer_reply(Socket, Stream) ->
+    {Headers, _} = cow_hpack:encode([{<<":status">>, <<"200">>}]),
+    ssl:send(Socket, [
+        cow_http2:headers(Stream, nofin, Headers),
+        cow_http2:data(Stream, fin, <<"{}">>)
+    ]).
+
+-doc "Fail unexpected remote closure and accept closure after the planned GOAWAY drain.".
+-spec peer_closed(peer_phase(), peer_operation()) -> peer_result().
+peer_closed(draining, _) -> ok;
+peer_closed(active, Operation) -> {error, {peer_socket_closed, Operation}}.
 
 -doc "Consume complete frames and send only test metadata back to the observer.".
 -spec peer_frames(ssl:sslsocket(), pid(), binary()) -> binary().
