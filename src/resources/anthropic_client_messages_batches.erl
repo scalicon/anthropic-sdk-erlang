@@ -17,8 +17,31 @@ argument and returns the JSON body decoded into a map with binary keys.
 """.
 
 -export([create/2, retrieve/2, list/1, list/2, delete/2, cancel/2, results/2]).
+-export([create/3, retrieve/3, list/3, delete/3, cancel/3, results/3]).
 
--export_type([batch_request/0, create_params/0, list_params/0]).
+-export_type([
+    batch_request/0,
+    create_params/0,
+    list_params/0,
+    options/0,
+    batch_create_options/0,
+    batch_id_options/0,
+    batch_list_options/0,
+    batch_results_options/0
+]).
+
+-type options() :: anthropic_resource_request:options().
+-type batch_create_options() :: anthropic_resource_request:batch_create_options().
+-type batch_id_options() :: anthropic_resource_request:batch_id_options().
+-type batch_list_options() :: anthropic_resource_request:batch_list_options().
+-type batch_results_options() :: anthropic_resource_request:batch_results_options().
+-type jsonl_result() :: [json:decode_value()].
+-type result() ::
+    anthropic_http:dispatch_result()
+    | {ok,
+        anthropic_page:page()
+        | jsonl_result()
+        | #{value := jsonl_result(), metadata := anthropic_http:metadata()}}.
 
 -define(BATCH_PATH, "/v1/messages/batches/{message_batch_id}").
 
@@ -53,7 +76,7 @@ Returns `{ok, Batch}` with `processing_status` `<<"in_progress">>`, or
     Params :: term()
 ) -> {ok, #{binary() => json:decode_value()}} | {error, term()}.
 create(Client, #{requests := [_ | _]} = Params) ->
-    send(post, Client, "/v1/messages/batches", Params);
+    create(Client, Params, #{max_retries => 0});
 create(_, _) ->
     {error,
         <<"Missed required field for message batches API. Please provide non-empty requests.">>}.
@@ -281,3 +304,270 @@ empty_id_error(MessageBatchId) ->
                 ]
             )
         )}.
+
+-doc "Create a batch using one shared preparation pass for all nested Messages sources.".
+-spec create(anthropic_client:client(), create_params(), batch_create_options()) -> result().
+create(Client, #{requests := [_ | _]} = Params, Options) ->
+    resource(
+        Client,
+        #{
+            method => post,
+            path => <<"/v1/messages/batches">>,
+            mode => parsed,
+            descriptor => <<"Messages.BatchCreateParams">>
+        },
+        Params,
+        Options,
+        create
+    );
+create(_, _, _) ->
+    {error, {invalid_option, requests}}.
+
+-doc "Retrieve a batch and optionally return its observed raw response or lazy entity.".
+-spec retrieve(anthropic_client:client(), binary(), batch_id_options()) -> result().
+retrieve(Client, Id, Options) ->
+    expanded(Client, Id, Options, #{method => get, path => <<?BATCH_PATH>>, mode => parsed}).
+
+-doc "Delete a batch using its encoded identifier and explicit resource options.".
+-spec delete(anthropic_client:client(), binary(), batch_id_options()) -> result().
+delete(Client, Id, Options) ->
+    expanded(Client, Id, Options, #{method => delete, path => <<?BATCH_PATH>>, mode => parsed}).
+
+-doc "Cancel a batch without waiting for it to become terminal.".
+-spec cancel(anthropic_client:client(), binary(), batch_id_options()) -> result().
+cancel(Client, Id, Options) ->
+    expanded(Client, Id, Options, #{
+        method => post, path => <<?BATCH_PATH, "/cancel">>, mode => parsed
+    }).
+
+-doc "Expand the path template before assembling a resource request.".
+-spec expanded(anthropic_client:client(), binary(), options(), anthropic_resource_request:target()) ->
+    result().
+expanded(Client, Id, Options, #{path := Template} = Target) when
+    is_binary(Id), Id =/= <<>>
+->
+    case batch_target(Template, Id) of
+        {ok, Path} ->
+            resource(Client, Target#{path := Path}, none, Options, member);
+        {error, _} = Error ->
+            Error
+    end;
+expanded(_, Id, _, _) ->
+    empty_id_error(Id).
+
+-doc "Fetch one decoded page or opt in to the immutable Batches Page consumer.".
+-spec list(anthropic_client:client(), list_params(), batch_list_options()) -> result().
+list(Client, Params, Options) when is_map(Params) ->
+    case list_query(Params) of
+        {ok, Query} ->
+            resource(
+                Client,
+                #{
+                    method => get,
+                    path => <<"/v1/messages/batches">>,
+                    mode => parsed,
+                    query => Query
+                },
+                none,
+                Options,
+                list
+            );
+        {error, _} = Error ->
+            Error
+    end;
+list(_, _, _) ->
+    {error, {invalid_option, query}}.
+
+-doc "Validate declared batch cursor parameters and retain explicit omission.".
+-spec list_query(list_params()) -> {ok, anthropic_http:query()} | {error, {invalid_option, query}}.
+list_query(Params) ->
+    try
+        Query = [
+            #{name => atom_to_binary(Key, utf8), value => list_value(Key, maps:get(Key, Params))}
+         || Key <- [after_id, before_id, limit], is_map_key(Key, Params)
+        ],
+        {ok, Query}
+    catch
+        error:function_clause -> {error, {invalid_option, query}}
+    end.
+
+-doc "Convert a validated limit to the query representation, leaving cursors opaque.".
+-spec list_value(after_id | before_id | limit, binary() | 1..1000 | omit) -> binary() | omit.
+list_value(_, omit) ->
+    omit;
+list_value(limit, Value) when is_integer(Value), Value >= 1, Value =< 1000 ->
+    integer_to_binary(Value);
+list_value(Key, Value) when (Key =:= after_id orelse Key =:= before_id), is_binary(Value) -> Value.
+
+-type resource_kind() :: create | member | list | results.
+
+-doc "Validate operation-specific options and reuse generic HTTP or Page dispatch.".
+-spec resource(
+    anthropic_client:client(),
+    anthropic_resource_request:target(),
+    none | map(),
+    options(),
+    resource_kind()
+) -> result().
+resource(Client, Target, Body, Options, Kind) ->
+    case resource_mode(Kind, Options) of
+        {ok, Mode} ->
+            View =
+                case Kind of
+                    create -> Client;
+                    _ -> anthropic_client:without_profile_header(Client)
+                end,
+            case anthropic_resource_request:build(View, Target#{mode := Mode}, Body, Options) of
+                {ok, Request} when Mode =:= page ->
+                    anthropic_client:get_api_list(View, #{kind => cursor, request => Request});
+                {ok, Request} ->
+                    anthropic_client:request(View, Request);
+                {error, _} = Error ->
+                    Error
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+-doc "Accept only overrides used by the selected batch representation.".
+-spec resource_mode(resource_kind(), options()) ->
+    {ok, anthropic_resource_request:mode()} | {error, {invalid_option, atom()}}.
+resource_mode(Kind, Options) when is_map(Options) ->
+    Mode = maps:get(mode, Options, parsed),
+    Modes =
+        [parsed, with_metadata, raw, lazy] ++
+            case Kind of
+                list -> [page];
+                _ -> []
+            end,
+    Common = [mode, headers, query, extra_json, timeout, max_retries, validation, workspace_id],
+    Limit =
+        case lists:member(Mode, [raw, lazy]) of
+            true -> [limits];
+            false -> []
+        end,
+    Create =
+        case Kind of
+            create -> [user_profile_id, inline_source_limits];
+            _ -> []
+        end,
+    case {lists:member(Mode, Modes), maps:keys(Options) -- (Common ++ Limit ++ Create)} of
+        {false, _} -> {error, {invalid_option, mode}};
+        {true, [Key | _]} -> {error, {invalid_option, Key}};
+        {true, []} -> {ok, Mode}
+    end;
+resource_mode(_, _) ->
+    {error, {invalid_option, resource_options}}.
+
+-doc "Retrieve then download results within one total deadline, returning only download metadata.".
+-spec results(anthropic_client:client(), binary(), batch_results_options()) -> result().
+results(Client, Id, Options) when is_binary(Id), Id =/= <<>> ->
+    case resource_mode(results, Options) of
+        {ok, Mode} ->
+            case maps:get(extra_json, Options, #{}) of
+                Empty when Empty =:= #{} -> results_hops(Client, Id, Options#{mode => Mode});
+                _ -> {error, {invalid_option, extra_json}}
+            end;
+        {error, _} = Error ->
+            Error
+    end;
+results(_, Id, _) ->
+    empty_id_error(Id).
+
+-doc "Apply only Client defaults and the named workspace to the preliminary retrieve.".
+-spec results_hops(anthropic_client:client(), binary(), options()) -> result().
+results_hops(Client, Id, Options) ->
+    case anthropic_http:valid_timeout(maps:get(timeout, Options, #{})) of
+        true ->
+            Stop = anthropic_resource_request:deadline(Client, Options),
+            case download_request(Client, Stop, Options) of
+                {ok, Request} ->
+                    First = (maps:with([workspace_id], Options))#{
+                        timeout => anthropic_resource_request:remaining(Stop, #{})
+                    },
+                    case retrieve(Client, Id, First) of
+                        {ok, Batch} when is_map(Batch) ->
+                            download_batch(Client, Batch, #{
+                                id => Id,
+                                deadline => Stop,
+                                request => Request,
+                                mode => maps:get(mode, Options)
+                            });
+                        {error, _} = Error ->
+                            Error
+                    end;
+                {error, _} = Error ->
+                    Error
+            end;
+        false ->
+            {error, {invalid_option, timeout}}
+    end.
+
+-doc "Validate the download overrides before the preliminary retrieve can send anything.".
+-spec download_request(anthropic_client:client(), integer() | infinity, options()) ->
+    {ok, anthropic_http:api_request()} | {error, term()}.
+download_request(Client, Stop, #{mode := Mode} = Options) ->
+    DownloadMode =
+        case Mode of
+            lazy -> lazy;
+            _ -> raw
+        end,
+    Target = #{
+        method => get,
+        path => <<"/">>,
+        mode => DownloadMode,
+        deadline => Stop,
+        headers => [#{name => <<"accept">>, value => <<"application/binary">>}]
+    },
+    anthropic_resource_request:build(Client, Target, none, Options).
+
+-type download_context() :: #{
+    id := binary(),
+    deadline := integer() | infinity,
+    request := anthropic_http:api_request(),
+    mode := anthropic_resource_request:mode()
+}.
+
+-doc "Resolve the observed result URL and dispatch within the original remaining budget.".
+-spec download_batch(
+    anthropic_client:client(), #{binary() => json:decode_value()}, download_context()
+) ->
+    result().
+download_batch(Client, Batch, #{id := Id, deadline := Stop, request := Head, mode := Mode}) ->
+    case results_url(Batch) of
+        {ok, Template} ->
+            case batch_target(Template, Id) of
+                {ok, Path} ->
+                    Timeout = anthropic_resource_request:remaining(Stop, maps:get(timeout, Head)),
+                    download_result(
+                        anthropic_client:request(
+                            anthropic_client:without_profile_header(Client), Head#{
+                                path := Path, timeout := Timeout
+                            }
+                        ),
+                        Mode
+                    );
+                {error, _} = Error ->
+                    Error
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+-doc "Decode the default representations and return generic raw and Body handles unchanged.".
+-spec download_result(anthropic_http:dispatch_result(), anthropic_resource_request:mode()) ->
+    result().
+download_result({ok, Response}, Mode) when Mode =:= parsed; Mode =:= with_metadata ->
+    decoded_download(Response, Mode);
+download_result(Result, _) ->
+    Result.
+
+-doc "Decode a bounded results entity while retaining only its own response metadata.".
+-spec decoded_download(anthropic_response:response(), parsed | with_metadata) -> result().
+decoded_download(Response, Mode) ->
+    case decode_jsonl(anthropic_response:body(Response)) of
+        {ok, Values} when Mode =:= with_metadata ->
+            {ok, #{value => Values, metadata => anthropic_response:metadata(Response)}};
+        Result ->
+            Result
+    end.

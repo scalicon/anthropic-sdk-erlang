@@ -21,12 +21,16 @@ The opening process owns the stream. Call next/1 and close/1 from that
 process. Each Gun lease is retained until end of body, close, or owner exit.
 """.
 
--export([from_wire/3, from_bytes/2, next/1, next_raw/1, close/1]).
+-export([
+    from_wire/3, from_bytes/2, next/1, next_raw/1, close/1, metadata/1, validate_content_type/1
+]).
 -export_type([stream/0, event/0]).
 
 -type error() :: {api_error, json:decode_value() | binary()} | {invalid_event, binary()}.
 -type event() :: #{binary() => json:decode_value()}.
--type observer_options() :: #{hook := anthropic_http:tracing(), ref := reference()}.
+-type observer_options() :: #{
+    hook := anthropic_http:tracing(), ref := reference(), metadata => anthropic_http:metadata()
+}.
 -type enabled_observer() :: #{
     hook := fun((anthropic_http:trace_event()) -> ok),
     ref := reference(),
@@ -40,7 +44,8 @@ process. Each Gun lease is retained until end of body, close, or owner exit.
     pending := [anthropic_sse:frame()],
     ended := boolean(),
     owner := pid(),
-    observer := observer()
+    observer := observer(),
+    metadata := anthropic_http:metadata()
 }.
 
 -doc "Create the SSE decoder for an already-validated response and its read timeout.".
@@ -53,9 +58,15 @@ from_wire(Handle, Timeout, Options) ->
         pending => [],
         ended => false,
         owner => self(),
-        observer => observer(Options),
+        observer => observer(maps:remove(metadata, Options)),
+        metadata => maps:get(metadata, Options, #{status => 200, headers => []}),
         sse => anthropic_sse:new()
     }.
+
+-doc "Return the opening response metadata without reading additional events.".
+-spec metadata(stream()) -> anthropic_http:metadata().
+metadata(#{metadata := Metadata}) ->
+    Metadata.
 
 -doc "Create an owned reader for the finite SSE body supplied by a middleware short-circuit.".
 -spec from_bytes(binary(), observer_options()) -> stream().
@@ -92,9 +103,9 @@ next_parsed(Stream) ->
                     observe_item(Next),
                     {ok, Event, Next};
                 {error, _} = Error ->
-                    _ = release(Next),
+                    Failure = release_on_failure(Next, Error),
                     observe_stop(Next, failed),
-                    Error
+                    Failure
             end;
         eos ->
             observe_stop(Stream, read),
@@ -112,10 +123,7 @@ next_raw(_) -> {error, invalid_stream_owner}.
 -doc "Consume buffered frames in wire order and obtain another chunk when the buffer is empty.".
 -spec pull_raw(stream()) -> {ok, anthropic_sse:event(), stream()} | eos | {error, term()}.
 pull_raw(#{pending := [invalid_utf8 | _]} = Stream) ->
-    case release(Stream) of
-        ok -> {error, invalid_utf8};
-        {error, _} = Error -> Error
-    end;
+    release_on_failure(Stream, {error, invalid_utf8});
 pull_raw(#{pending := [Event | Rest]} = Stream) ->
     {ok, Event, Stream#{pending := Rest}};
 pull_raw(#{ended := true}) ->
@@ -133,6 +141,14 @@ pull_raw(#{handle := Handle, timeout := Timeout, sse := Decoder} = Stream) when
             pull_raw(Stream#{pending := Events ++ Tail, sse := End, ended := true});
         {error, _} = Error ->
             Error
+    end.
+
+-doc "Preserve a wire decoding error when the lease release cannot be confirmed.".
+-spec release_on_failure(stream(), {error, term()}) -> {error, term()}.
+release_on_failure(Stream, {error, Reason} = Error) ->
+    case release(Stream) of
+        ok -> Error;
+        {error, _} -> {error, {stream_error, #{reason => Reason, cleanup => unconfirmed}}}
     end.
 
 -doc "Cancel the underlying stream or return a cleanup error when its release is unconfirmed.".
@@ -240,4 +256,15 @@ decode_data(Data) ->
         json:decode(Data)
     catch
         error:_ -> Data
+    end.
+
+-doc "Accept absent SSE content type or text/event-stream with optional parameters.".
+-spec validate_content_type(string() | undefined) -> ok | {error, {invalid_content_type, string()}}.
+validate_content_type(undefined) ->
+    ok;
+validate_content_type(Value) ->
+    [Type | _] = string:split(Value, ";"),
+    case string:lowercase(string:trim(Type)) of
+        "text/event-stream" -> ok;
+        _ -> {error, {invalid_content_type, Value}}
     end.

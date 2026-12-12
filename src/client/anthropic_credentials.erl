@@ -12,7 +12,9 @@
     configure_auth/2,
     resolve_headers/1,
     is_header_value/1,
-    valid_base_url/1
+    valid_base_url/1,
+    valid_webhook_key/1,
+    apply_request_headers/2
 ]).
 
 -type secret_source() :: api_key | auth_token | 'ANTHROPIC_API_KEY' | 'ANTHROPIC_AUTH_TOKEN'.
@@ -278,3 +280,86 @@ is_header_value([_ | _] = Value) when is_list(Value) ->
     end;
 is_header_value(_) ->
     false.
+
+-doc "Validate the configured key's string shape without exposing its value or performing verification.".
+-spec valid_webhook_key(term()) -> boolean().
+valid_webhook_key(undefined) ->
+    true;
+valid_webhook_key(Key) when is_list(Key) ->
+    try unicode:characters_to_list(Key) of
+        Key -> true;
+        _ -> false
+    catch
+        error:badarg -> false
+    end;
+valid_webhook_key(_) ->
+    false.
+
+-doc "Replace case-insensitive inherited fields and retain repeated surviving call values.".
+-spec apply_request_headers([{string(), string()}], [anthropic_client:header()]) ->
+    [{string(), string()}].
+apply_request_headers(Base, Headers) ->
+    Keys = [binary_to_list(string:lowercase(Name)) || #{name := Name} <- Headers],
+    Existing = [
+        {Name, Value}
+     || {Name, Value} <- Base, not lists:member(string:lowercase(Name), Keys)
+    ],
+    Effective = lists:foldl(
+        fun
+            (#{name := Name, value := omit}, Acc) ->
+                Lower = binary_to_list(string:lowercase(Name)),
+                [{Key, Value} || {Key, Value} <- Acc, Key =/= Lower];
+            (#{name := Name, value := Value}, Acc) ->
+                [{binary_to_list(string:lowercase(Name)), binary_to_list(Value)} | Acc]
+        end,
+        [],
+        Headers
+    ),
+    combine_helper_header(Base, Headers, Existing ++ lists:reverse(Effective)).
+
+-doc "Append distinct helper tags case-insensitively and respect an explicit omission.".
+-spec combine_helper_header(
+    [{string(), string()}],
+    [anthropic_client:header()],
+    [{string(), string()}]
+) -> [{string(), string()}].
+combine_helper_header(Base, Headers, Result) ->
+    Name = "x-stainless-helper",
+    Updates = [
+        Value
+     || #{name := Key, value := Value} <- Headers,
+        string:lowercase(Key) =:= <<"x-stainless-helper">>
+    ],
+    case Updates of
+        [] ->
+            Result;
+        _ ->
+            Initial = [V || {K, V} <- Base, string:lowercase(K) =:= Name],
+            Tokens = lists:foldl(
+                fun helper_tokens/2, lists:foldl(fun helper_tokens/2, [], Initial), Updates
+            ),
+            Rest = [{K, V} || {K, V} <- Result, string:lowercase(K) =/= Name],
+            case Tokens of
+                [] -> Rest;
+                _ -> Rest ++ [{Name, string:join(Tokens, ", ")}]
+            end
+    end.
+
+-doc "Collect trimmed helper tokens in stable first-occurrence order.".
+-spec helper_tokens(binary() | string() | omit, [string()]) -> [string()].
+helper_tokens(omit, _) ->
+    [];
+helper_tokens(Value, Acc) when is_binary(Value) ->
+    helper_tokens(binary_to_list(Value), Acc);
+helper_tokens(Value, Acc) ->
+    lists:foldl(
+        fun(Token, Current) ->
+            Trimmed = string:trim(Token),
+            case Trimmed =:= [] orelse lists:member(Trimmed, Current) of
+                true -> Current;
+                false -> Current ++ [Trimmed]
+            end
+        end,
+        Acc,
+        string:split(Value, ",", all)
+    ).

@@ -23173,6 +23173,26 @@ declaration(<<"MessageCreateParamsBase">>) ->
         ?REQUIRED(<<"user_profile_id">>, string, #{location => header, required => false}),
         ?REQUIRED(<<"workspace_id">>, string, #{location => header, required => false})
     ]);
+declaration(<<"Messages.ParseWireParams">>) ->
+    #{shape := #{fields := Base}} = declaration(<<"MessageCreateParamsBase">>),
+    Excluded = [
+        <<"cache_control">>,
+        <<"container">>,
+        <<"inference_geo">>,
+        <<"user_profile_id">>,
+        <<"workspace_id">>
+    ],
+    request_fields([Field || #{name := Name} = Field <- Base, not lists:member(Name, Excluded)]);
+declaration(<<"Messages.CreateWireParams">>) ->
+    #{shape := #{fields := Base}} = declaration(<<"MessageCreateParamsBase">>),
+    request_fields(
+        Base ++
+            [
+                ?REQUIRED(<<"stream">>, boolean, #{
+                    location => body, required => false, nullable => true
+                })
+            ]
+    );
 declaration(<<"MessageCreateParamsNonStreaming">>) ->
     request_fields([
         ?REQUIRED(<<"max_tokens">>, non_negative_integer, #{location => body}),

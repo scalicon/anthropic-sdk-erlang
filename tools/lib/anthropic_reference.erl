@@ -251,7 +251,8 @@ package_rows(Inventory) ->
 -spec audit(document(), [document()], file:filename()) -> document().
 audit(Inventory, Mappings, Root) ->
     ResourceRows = maps:get(<<"resources">>, Inventory),
-    Rows = ResourceRows ++ package_rows(Inventory),
+    Rows =
+        ResourceRows ++ maps:get(<<"stable_wrappers">>, Inventory, []) ++ package_rows(Inventory),
     Existing = lists:usort([identity(E) || E <- Rows]),
     Keys = [maps:get(<<"source">>, M) || M <- Mappings],
     Anchors = maps:from_keys([{identity(E), maps:get(<<"line">>, E)} || E <- Rows], true),
@@ -333,8 +334,9 @@ owner_failure(#{<<"owner">> := Id, <<"source">> := Source, <<"line">> := Line}, 
 owns_anchor(Key, #{<<"file">> := File, <<"line">> := Line} = Row, Source, Line) ->
     case binary:split(Source, <<":">>) of
         [File, Name] ->
-            Actual = maps:get(<<"method">>, Row, maps:get(<<"member">>, Row, undefined)),
-            Default = lists:last(binary:split(Key, <<".">>, [global])),
+            Actual = source_member(Row),
+            Local = lists:last(binary:split(Key, <<".">>, [global])),
+            [Default | _] = binary:split(Local, <<":">>),
             owns_name(Actual, maps:get(<<"class">>, Row, undefined), Default, Name);
         _ ->
             false
@@ -343,6 +345,16 @@ owns_anchor(Key, #{<<"target">> := Row}, Source, Line) ->
     owns_anchor(Key, Row, Source, Line);
 owns_anchor(_, _, _, _) ->
     false.
+
+-doc "Read a wrapper's assigned method or the registered function or class member.".
+-spec source_member(document()) -> binary() | undefined.
+source_member(#{<<"assignment">> := <<"self.", Binding/binary>>}) ->
+    case binary:split(Binding, <<" = ">>) of
+        [Name, _] -> Name;
+        _ -> undefined
+    end;
+source_member(Row) ->
+    maps:get(<<"method">>, Row, maps:get(<<"member">>, Row, undefined)).
 
 -doc "Match methods through their class and allow file-and-line ownership for schema rows.".
 -spec owns_name(binary() | undefined, binary() | undefined, binary(), binary()) -> boolean().

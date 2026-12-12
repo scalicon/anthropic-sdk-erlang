@@ -34,7 +34,17 @@
     parsed_text_projection/1,
     root_body_and_multipart_projection/1,
     message_request_projections/1,
-    partitioned_operation_options/1
+    partitioned_operation_options/1,
+    resource_structured_output/1,
+    resource_inline_sources/1,
+    resource_inline_retry/1,
+    resource_stream_format/1,
+    resource_mode_errors/1,
+    batch_representations/1,
+    batch_page_continuations/1,
+    batch_results_owner_death/1,
+    strict_messages_consumer/1,
+    log/2
 ]).
 
 -doc "Run pure projections and loopback representation tests.".
@@ -67,7 +77,16 @@
         | parsed_text_projection
         | root_body_and_multipart_projection
         | message_request_projections
-        | partitioned_operation_options,
+        | partitioned_operation_options
+        | resource_structured_output
+        | resource_inline_sources
+        | resource_inline_retry
+        | resource_stream_format
+        | resource_mode_errors
+        | batch_representations
+        | batch_page_continuations
+        | batch_results_owner_death
+        | strict_messages_consumer,
         ...
     ].
 all() ->
@@ -99,7 +118,16 @@ all() ->
         parsed_text_projection,
         root_body_and_multipart_projection,
         message_request_projections,
-        partitioned_operation_options
+        partitioned_operation_options,
+        resource_structured_output,
+        resource_inline_sources,
+        resource_inline_retry,
+        resource_stream_format,
+        resource_mode_errors,
+        batch_representations,
+        batch_page_continuations,
+        batch_results_owner_death,
+        strict_messages_consumer
     ].
 
 -doc "Compare native strict/tolerant literal roots and JSON dumps.".
@@ -1183,13 +1211,19 @@ response(Bytes) ->
 -doc "Use the shared native Cowboy fixture with fake credentials and confirm shutdown in after.".
 -spec with_fixture(map(), fun((anthropic_client:client(), map()) -> ok)) -> ok.
 with_fixture(Routes, Run) ->
+    with_fixture(Routes, #{}, Run).
+
+-doc "Configure shared client limits for a loopback fixture and close both owners on exit.".
+-spec with_fixture(map(), anthropic_client:opts(), fun((anthropic_client:client(), map()) -> ok)) ->
+    ok.
+with_fixture(Routes, Options, Run) ->
     {ok, _} = application:ensure_all_started(anthropic),
     {ok, _} = application:ensure_all_started(cowboy),
     Fixture = anthropic_https_fixture:start(#{
         plain_http => true, routes => Routes, observer => self()
     }),
     try
-        {ok, Client} = anthropic_client:new(#{
+        {ok, Client} = anthropic_client:new(Options#{
             base_url => binary_to_list(maps:get(url, Fixture)),
             api_key => "fixture",
             max_retries => 0
@@ -1202,3 +1236,608 @@ with_fixture(Routes, Run) ->
     after
         ok = anthropic_https_fixture:stop(Fixture)
     end.
+
+-doc "Preserve pinned extra_json format precedence and report the original mixed-content failure index.".
+-spec resource_structured_output(list()) -> ok.
+resource_structured_output(_) ->
+    Earlier = #{<<"type">> => <<"text">>, <<"text">> => <<"\"navigate\"">>},
+    Final = Earlier#{<<"text">> := <<"\"invalid\"">>},
+    Message = #{
+        <<"content">> => [
+            #{<<"type">> => <<"tool_use">>}, Earlier, #{<<"type">> => <<"thinking">>}, Final
+        ]
+    },
+    Override = #{<<"format">> => #{<<"type">> => <<"json_schema">>, <<"schema">> => #{}}},
+    Options = #{
+        output_format => #{descriptor => <<"BrowserMemberName">>},
+        extra_json => #{<<"output_config">> => Override}
+    },
+    with_fixture(
+        #{<<"/v1/messages">> => [response(iolist_to_binary(json:encode(Message)))]},
+        fun(Client, Fixture) ->
+            {error,
+                {structured_output_error, #{
+                    index := 3,
+                    cleanup := confirmed,
+                    partial := #{
+                        message := Message,
+                        parsed_output := [#{index := 1, value := <<"navigate">>}]
+                    }
+                }}} = anthropic_client_messages:parse(
+                Client,
+                #{
+                    model => <<"fixture">>,
+                    messages => [],
+                    max_tokens => 16,
+                    output_config => #{effort => <<"low">>}
+                },
+                Options
+            ),
+            #{<<"output_config">> := Override, <<"max_tokens">> := 16} = json:decode(
+                uploaded_payload()
+            ),
+            anthropic_https_fixture:assert_complete(Fixture)
+        end
+    ).
+
+-doc "Check the explicit-null late error, observed metadata and invalid options before I/O.".
+-spec resource_stream_format(list()) -> ok.
+resource_stream_format(Config) ->
+    Frames = [
+        #{type => <<"message_start">>, message => #{content => []}},
+        #{
+            type => <<"content_block_start">>,
+            index => 0,
+            content_block => #{type => <<"text">>, text => <<"42">>}
+        },
+        #{type => <<"content_block_stop">>, index => 0},
+        #{type => <<"message_stop">>}
+    ],
+    Bytes = iolist_to_binary([[<<"data: ">>, json:encode(Frame), <<"\n\n">>] || Frame <- Frames]),
+    SSE = #{
+        response => #{
+            status => 200,
+            body => Bytes,
+            headers => #{
+                <<"content-type">> => <<"text/event-stream">>,
+                <<"request-id">> => <<"stream-observed">>,
+                <<"anthropic-workspace-id">> => <<"stream-workspace">>
+            }
+        }
+    },
+    ParsedFrames = lists:map(
+        fun
+            (#{content_block := Block} = Frame) ->
+                Frame#{content_block := Block#{text := <<"\"navigate\"">>}};
+            (Frame) ->
+                Frame
+        end,
+        Frames
+    ),
+    ParsedBytes = iolist_to_binary([
+        [<<"data: ">>, json:encode(Frame), <<"\n\n">>]
+     || Frame <- ParsedFrames
+    ]),
+    ParsedSSE = #{response := SSEResponse} = SSE,
+    Formatted = ParsedSSE#{response := SSEResponse#{body := ParsedBytes}},
+    Unmarked = SSE#{
+        response := SSEResponse#{
+            headers := #{
+                <<"content-type">> => <<"text/event-stream">>
+            }
+        }
+    },
+    Params = #{model => <<"fixture">>, max_tokens => 16, messages => []},
+    InvalidLimit = proplists:get_value(invalid_snapshot_limit, Config, -1),
+    with_fixture(#{<<"/v1/messages">> => [SSE, Unmarked, Formatted, response(<<"{}">>)]}, fun(
+        Client, Fixture
+    ) ->
+        {error, {invalid_option, snapshot_limits}} = anthropic_client_messages:stream(
+            Client, Params, #{snapshot_limits => #{max_parse_bytes => InvalidLimit}}
+        ),
+        {ok, NullStream} = anthropic_client_messages:stream(Client, Params, #{output_format => null}),
+        #{
+            status := 200,
+            request_id := <<"stream-observed">>,
+            workspace_id := <<"stream-workspace">>
+        } =
+            anthropic_message_stream:metadata(NullStream),
+        LateError =
+            {error,
+                {structured_output_error, #{
+                    index := 0,
+                    reason := null_expected,
+                    cleanup := confirmed,
+                    partial := #{parsed_output := []}
+                }}} =
+            anthropic_message_stream:get_final_parsed_message(NullStream),
+        LateError = anthropic_message_stream:get_final_parsed_message(NullStream),
+        ok = anthropic_message_stream:close(NullStream),
+        {ok, PlainStream} = anthropic_client_messages:stream(Client, Params, #{}),
+        UnmarkedMetadata = anthropic_message_stream:metadata(PlainStream),
+        false = maps:is_key(request_id, UnmarkedMetadata),
+        false = maps:is_key(workspace_id, UnmarkedMetadata),
+        {ok, #{parsed_output := [], message := #{<<"content">> := [#{<<"text">> := <<"42">>}]}}} =
+            anthropic_message_stream:get_final_parsed_message(PlainStream),
+        ok = anthropic_message_stream:until_done(PlainStream),
+        {ok, <<"42">>} = anthropic_message_stream:get_final_text(PlainStream),
+        ok = anthropic_message_stream:close(PlainStream),
+        {ok, Structured} = anthropic_client_messages:stream(
+            Client, Params, #{output_format => #{descriptor => <<"BrowserMemberName">>}}
+        ),
+        assert_structured_stop(Structured),
+        ok = anthropic_message_stream:close(Structured),
+        {error, {invalid_content_type, _}} = anthropic_client_messages:create(
+            Client, Params#{stream => true}, #{extra_json => #{<<"stream">> => false}}
+        ),
+        _ = uploaded_payload(),
+        _ = uploaded_payload(),
+        _ = uploaded_payload(),
+        #{<<"stream">> := false} = json:decode(uploaded_payload()),
+        anthropic_https_fixture:assert_complete(Fixture)
+    end).
+
+-doc "Assert typed stop projections independently of the original binary-key wire message.".
+-spec assert_structured_stop(anthropic_message_stream:stream()) -> ok.
+assert_structured_stop(Stream) ->
+    case anthropic_message_stream:next(Stream) of
+        {ok,
+            #{
+                type := message_stop,
+                parsed_output := [#{index := 0, value := <<"navigate">>}],
+                message := #{<<"content">> := [#{<<"text">> := <<"\"navigate\"">>} = Block]}
+            },
+            Next} ->
+            false = maps:is_key(<<"parsed_output">>, Block),
+            ok = anthropic_message_stream:until_done(Next);
+        {ok, _, Next} ->
+            assert_structured_stop(Next);
+        Other ->
+            ct:fail({expected_structured_message_stop, Other})
+    end.
+
+-doc "Encode tagged inline bytes and Unicode-path files, preserving ready base64 and charging padding.".
+-spec resource_inline_sources(list()) -> ok.
+resource_inline_sources(Config) ->
+    Path = filename:join(proplists:get_value(priv_dir, Config), "fixture-inline-é.bin"),
+    ok = file:write_file(Path, <<0, 255, 120>>),
+    Source = fun(Data) -> #{type => <<"base64">>, data => Data} end,
+    Input = [Source(#{file => Path}), Source(#{bytes => <<0>>}), Source(<<"YQ==">>)],
+    Params = #{model => <<"fixture">>, messages => [#{role => <<"user">>, content => Input}]},
+    try
+        with_fixture(
+            #{
+                <<"/v1/messages/count_tokens">> => lists:duplicate(
+                    2, response(<<"{\"input_tokens\":3}">>)
+                )
+            },
+            fun(Client, Fixture) ->
+                {error,
+                    {body_preparation_error, #{
+                        budget := max_source_base64_bytes, cleanup := confirmed
+                    }}} =
+                    anthropic_client_messages:count_tokens(
+                        Client, Params, #{inline_source_limits => #{max_source_base64_bytes => 3}}
+                    ),
+                {error,
+                    {body_preparation_error, #{
+                        budget := max_total_raw_bytes, raw_bytes := 3, cleanup := confirmed
+                    }}} =
+                    anthropic_client_messages:count_tokens(
+                        Client, Params, #{inline_source_limits => #{max_total_raw_bytes => 3}}
+                    ),
+                {error,
+                    {body_preparation_error, #{
+                        budget := max_total_base64_bytes,
+                        path := [<<"messages">>, 0, <<"content">>, 1, <<"data">>],
+                        cleanup := confirmed
+                    }}} =
+                    anthropic_client_messages:count_tokens(
+                        Client,
+                        Params,
+                        #{inline_source_limits => #{max_total_base64_bytes => 7}}
+                    ),
+                {ok, #{<<"input_tokens">> := 3}} = anthropic_client_messages:count_tokens(
+                    Client,
+                    Params,
+                    #{inline_source_limits => #{max_total_base64_bytes => 8}}
+                ),
+                #{
+                    <<"messages">> := [
+                        #{
+                            <<"content">> := [
+                                #{<<"data">> := <<"AP94">>},
+                                #{<<"data">> := <<"AA==">>},
+                                #{<<"data">> := <<"YQ==">>}
+                            ]
+                        }
+                    ]
+                } = json:decode(uploaded_payload()),
+                Missing = Params#{
+                    messages := [
+                        #{role => <<"user">>, content => [Source(#{file => Path ++ ".missing"})]}
+                    ]
+                },
+                {error, {body_preparation_error, #{reason := {io, enoent}, cleanup := confirmed}}} =
+                    anthropic_client_messages:count_tokens(Client, Missing),
+                Zero = #{
+                    max_source_raw_bytes => 0,
+                    max_source_base64_bytes => 0,
+                    max_total_raw_bytes => 0,
+                    max_total_base64_bytes => 0
+                },
+                Expected = [
+                    #{
+                        <<"role">> => <<"user">>,
+                        <<"content">> => [
+                            #{<<"type">> => <<"base64">>, <<"data">> => <<"YQ==">>}
+                        ]
+                    }
+                ],
+                {ok, #{<<"input_tokens">> := 3}} = anthropic_client_messages:count_tokens(
+                    Client, Missing, #{
+                        extra_json => #{<<"messages">> => Expected}, inline_source_limits => Zero
+                    }
+                ),
+                #{<<"messages">> := Expected} = json:decode(uploaded_payload()),
+                anthropic_https_fixture:assert_complete(Fixture)
+            end
+        )
+    after
+        ok = file:delete(Path)
+    end.
+
+-doc "Traverse the resource Page and consume lazy results from the download response only.".
+-spec batch_representations(list()) -> ok.
+batch_representations(_) ->
+    Batch = <<"{\"id\":\"b\",\"results_url\":\"/v1/messages/batches/b/results\"}">>,
+    Download = #{
+        response => #{
+            status => 200,
+            headers => #{<<"request-id">> => <<"download">>},
+            body => <<"{\"custom_id\":\"item\"}\n">>
+        }
+    },
+    with_fixture(
+        #{
+            <<"/v1/messages/batches">> => [
+                response(<<"{\"data\":[{}],\"last_id\":\"b\"}">>),
+                (response(<<"{\"data\":[],\"has_more\":false}">>))#{
+                    expect => #{query => <<"after_id=b">>}
+                }
+            ],
+            <<"/v1/messages/batches/b">> => [
+                (response(Batch))#{expect => #{query => <<>>}}
+            ],
+            <<"/v1/messages/batches/b/results">> => [
+                Download#{
+                    expect => #{
+                        query => <<"probe=yes">>, headers => #{<<"accept">> => <<"fixture/type">>}
+                    }
+                }
+            ]
+        },
+        fun(Client, Fixture) ->
+            {ok, Page} = anthropic_client_messages_batches:list(Client, #{}, #{mode => page}),
+            {ok, Last} = anthropic_page:next(Page),
+            eos = anthropic_page:next(Last),
+            {ok, Body} = anthropic_client_messages_batches:results(Client, <<"b">>, #{
+                mode => lazy,
+                query => [#{name => <<"probe">>, value => <<"yes">>}],
+                headers => [#{name => <<"Accept">>, value => <<"fixture/type">>}]
+            }),
+            #{request_id := <<"download">>} = anthropic_body:metadata(Body),
+            {ok, [<<"item">>]} = anthropic_body:fold_jsonl(
+                Body,
+                fun(#{<<"custom_id">> := Id}, Acc) -> {cont, [Id | Acc]} end,
+                []
+            ),
+            ok = anthropic_body:close(Body),
+            {error, {invalid_option, mode}} =
+                call_untyped(anthropic_client_messages_batches, results, [
+                    Client, <<"b">>, #{mode => page}
+                ]),
+            ok = anthropic_client:close(Client),
+            eos = anthropic_page:next(Last),
+            {error, {page_error, #{reason := client_closed}}} =
+                anthropic_client_messages_batches:list(Client, #{}, #{mode => page}),
+            anthropic_https_fixture:assert_complete(Fixture)
+        end
+    ).
+
+-doc "Traverse Batches before_id with the same options, exercising repeat, malformed and closed pages.".
+-spec batch_page_continuations(list()) -> ok.
+batch_page_continuations(_) ->
+    Scope = #{<<"x-page-scope">> => <<"preserved">>},
+    PageRequest = fun(Query, Response) ->
+        (response(Response))#{expect => #{query => Query, headers => Scope}}
+    end,
+    Path = <<"/v1/messages/batches">>,
+    First = <<"{\"data\":[{\"id\":\"b\"}],\"first_id\":\"b\",\"has_more\":true}">>,
+    Last = <<"{\"data\":[{\"id\":\"a\"}],\"has_more\":false}">>,
+    Invalid = <<"{\"data\":[{}],\"first_id\":123,\"has_more\":true}">>,
+    Routes = #{
+        Path => [
+            PageRequest(<<"before_id=c&limit=2">>, First),
+            PageRequest(<<"limit=2&before_id=b">>, Last),
+            PageRequest(<<"limit=2&before_id=b">>, Last),
+            PageRequest(<<"before_id=a">>, Invalid)
+        ]
+    },
+    with_fixture(Routes, fun(Client, Fixture) ->
+        {ok, View} = anthropic_client:copy(Client, #{}),
+        Options = #{
+            mode => page, headers => [#{name => <<"x-page-scope">>, value => <<"preserved">>}]
+        },
+        {ok, Page} = anthropic_client_messages_batches:list(
+            View, #{before_id => <<"c">>, limit => 2}, Options
+        ),
+        #{request_id := <<"fixture">>} = anthropic_page:metadata(Page),
+        {ok, Terminal} = anthropic_page:next(Page),
+        {ok, Repeated} = anthropic_page:next(Page),
+        [#{<<"id">> := <<"a">>}] = anthropic_page:items(Terminal),
+        [#{<<"id">> := <<"a">>}] = anthropic_page:items(Repeated),
+        eos = anthropic_page:next(Terminal),
+        {error, {page_error, #{reason := invalid_page, metadata := #{status := 200}}}} =
+            anthropic_client_messages_batches:list(View, #{before_id => <<"a">>}, Options),
+        ok = anthropic_client:close(View),
+        {error, {page_error, #{reason := client_closed}}} = anthropic_page:next(Page),
+        anthropic_https_fixture:assert_complete(Fixture)
+    end).
+
+-doc "Prove that a Batches download owner death releases the only request slot.".
+-spec batch_results_owner_death(list()) -> ok.
+batch_results_owner_death(_) ->
+    Path = <<"/v1/messages/batches/b">>,
+    Download = <<Path/binary, "/results">>,
+    Batch = iolist_to_binary(json:encode(#{id => <<"b">>, results_url => Download})),
+    Line = <<"{\"custom_id\":\"item\"}\n">>,
+    Routes = #{
+        Path => [response(Batch), response(Batch), response(Batch), response(Batch)],
+        Download => [
+            response(binary:copy(Line, 32768)),
+            response(<<Line/binary, "broken\n">>),
+            response(Line)
+        ]
+    },
+    Limits = #{max_requests => 1, max_connections => 1, pool_wait => true, max_waiters => 1},
+    with_fixture(Routes, #{transport_limits => Limits}, fun(Client, Fixture) ->
+        Parent = self(),
+        {Owner, Monitor} = spawn_monitor(fun() ->
+            {ok, Body} = anthropic_client_messages_batches:results(Client, <<"b">>, #{mode => lazy}),
+            #{request_id := <<"fixture">>} = anthropic_body:metadata(Body),
+            Parent ! {batch_body_ready, self()},
+            receive
+                stop -> ok
+            end
+        end),
+        try
+            receive
+                {batch_body_ready, Owner} -> ok;
+                {'DOWN', Monitor, process, Owner, Reason} -> ct:fail({body_open_failed, Reason})
+            after 2000 -> ct:fail(body_handoff_timeout)
+            end
+        after
+            exit(Owner, kill)
+        end,
+        receive
+            {'DOWN', Monitor, process, Owner, killed} -> ok
+        after 2000 -> ct:fail(owner_still_alive)
+        end,
+        {ok, #{<<"id">> := <<"b">>}} =
+            anthropic_client_messages_batches:retrieve(Client, <<"b">>, #{
+                timeout => #{total_ms => 2000}
+            }),
+        {ok, Bad} = anthropic_client_messages_batches:results(Client, <<"b">>, #{mode => lazy}),
+        Fold = fun(#{<<"custom_id">> := Id}, Acc) -> {cont, [Id | Acc]} end,
+        {error,
+            {jsonl_error, #{
+                reason := invalid_json,
+                line := 2,
+                cleanup := confirmed,
+                partial := #{acc := [<<"item">>], records_delivered := 1, bytes := <<"broken">>}
+            }}} = anthropic_body:fold_jsonl(Bad, Fold, []),
+        {ok, Good} = anthropic_client_messages_batches:results(Client, <<"b">>, #{mode => lazy}),
+        {ok, [<<"item">>]} = anthropic_body:fold_jsonl(Good, Fold, []),
+        ok = anthropic_body:close(Good),
+        anthropic_https_fixture:assert_complete(Fixture)
+    end).
+
+-doc "Verify that retries reuse prepared inline bytes and that per-source and inherited limits apply.".
+-spec resource_inline_retry(list()) -> ok.
+resource_inline_retry(Config) ->
+    Path = filename:join(proplists:get_value(priv_dir, Config), "retry-inline.bin"),
+    ok = file:write_file(Path, <<"before">>),
+    Hook = fun
+        (#{retries_taken := 1} = Request, Next) ->
+            ok = file:delete(Path),
+            ok = file:write_file(Path, <<"after">>),
+            Next(Request);
+        (Request, Next) ->
+            Next(Request)
+    end,
+    Params = #{
+        model => <<"fixture">>,
+        messages => [
+            #{
+                role => <<"user">>,
+                content => [
+                    #{
+                        type => <<"document">>,
+                        source => #{type => <<"base64">>, data => #{file => Path}}
+                    }
+                ]
+            }
+        ]
+    },
+    Retry = #{response => #{status => 500, headers => #{}, body => <<"{}">>}},
+    try
+        with_fixture(
+            #{<<"/v1/messages/count_tokens">> => [Retry, response(<<"{\"input_tokens\":1}">>)]},
+            fun(Client, Fixture) ->
+                {ok, View} = anthropic_client:with_options(Client, #{
+                    max_retries => 1,
+                    middleware => [Hook],
+                    inline_source_limits => #{max_source_raw_bytes => 6}
+                }),
+                {error, {body_preparation_error, #{budget := max_source_raw_bytes}}} =
+                    anthropic_client_messages:count_tokens(
+                        View,
+                        Params,
+                        #{inline_source_limits => #{max_source_raw_bytes => 5}}
+                    ),
+                {error, timeout} = anthropic_client_messages:count_tokens(View, Params, #{
+                    timeout => #{total_ms => 0}
+                }),
+                {ok, #{<<"input_tokens">> := 1}} = anthropic_client_messages:count_tokens(
+                    View,
+                    Params,
+                    #{inline_source_limits => #{max_source_raw_bytes => undefined}}
+                ),
+                First = uploaded_payload(),
+                First = uploaded_payload(),
+                #{
+                    <<"messages">> := [
+                        #{
+                            <<"content">> := [
+                                #{<<"source">> := #{<<"data">> := <<"YmVmb3Jl">>}}
+                            ]
+                        }
+                    ]
+                } = json:decode(First),
+                anthropic_https_fixture:assert_complete(Fixture)
+            end
+        )
+    after
+        ok = file:delete(Path)
+    end.
+
+-doc "Use strict serializer through the public Messages consumer with named options and body presence.".
+-spec strict_messages_consumer(list()) -> ok.
+strict_messages_consumer(_) ->
+    Model = <<"claude-mythos-preview">>,
+    Message = #{
+        model => Model,
+        messages => [#{role => <<"user">>, content => <<"fixture">>}],
+        max_tokens => 16,
+        speed => null,
+        system => omit,
+        thinking => #{type => <<"enabled">>, budget_tokens => 1024}
+    },
+    Options = #{validation => strict, workspace_id => <<"ws_fixture">>},
+    Owner = self(),
+    ok = logger:add_handler(anthropic_resource_warning_capture, ?MODULE, #{
+        config => #{owner => Owner}, level => warning
+    }),
+    Sse = #{
+        response => #{
+            status => 200,
+            headers => #{<<"content-type">> => <<"text/event-stream">>},
+            body => <<"data: {\"type\":\"message_stop\"}\n\n">>
+        }
+    },
+    try
+        with_fixture(#{<<"/v1/messages">> => [response(<<"{}">>), Sse]}, fun(Client, Fixture) ->
+            {error, {model_error, #{reason := null_not_allowed, path := [<<"max_tokens">>]}}} =
+                call_untyped(anthropic_client_messages, create, [
+                    Client, Message#{max_tokens := null}, Options
+                ]),
+            {ok, #{}} = anthropic_client_messages:create(Client, Message, Options),
+            #{<<"speed">> := null, <<"max_tokens">> := 16} =
+                Payload = json:decode(uploaded_payload()),
+            false = maps:is_key(<<"workspace_id">>, Payload),
+            false = maps:is_key(<<"system">>, Payload),
+            false = maps:is_key(<<"stream">>, Payload),
+            assert_warning(anthropic_model_deprecated),
+            assert_warning(anthropic_thinking_adaptive_recommended),
+            receive
+                {stage4_warning, Event, Model} -> ct:fail({duplicate_model_warning, Event})
+            after 0 -> ok
+            end,
+            {ok, Stream} = anthropic_client_messages:create(
+                Client, Message#{model := <<"fixture">>, stream => true}, Options
+            ),
+            {ok, #{<<"type">> := <<"message_stop">>}, Next} = anthropic_stream:next(Stream),
+            eos = anthropic_stream:next(Next),
+            ok = anthropic_stream:close(Next),
+            #{<<"stream">> := true, <<"speed">> := null} = json:decode(uploaded_payload()),
+            anthropic_https_fixture:assert_complete(Fixture)
+        end)
+    after
+        ok = logger:remove_handler(anthropic_resource_warning_capture)
+    end.
+
+-doc "Exercise runtime validation as an untyped caller passing arguments outside the public spec.".
+-spec call_untyped(
+    anthropic_client_messages | anthropic_client_messages_batches, create | results, [term(), ...]
+) -> term().
+call_untyped(Module, Function, Arguments) ->
+    apply(Module, Function, Arguments).
+
+-doc "Forward only the two structured warning events emitted by the resource under test.".
+-spec log(logger:log_event(), #{config := #{owner := pid()}}) -> ok.
+log(#{msg := {report, #{event := Event, model := Model}}}, #{config := #{owner := Owner}}) when
+    Event =:= anthropic_model_deprecated; Event =:= anthropic_thinking_adaptive_recommended
+->
+    Owner ! {stage4_warning, Event, Model},
+    ok;
+log(_, _) ->
+    ok.
+
+-doc "Match the first warning of the requested kind within a bounded test wait.".
+-spec assert_warning(anthropic_model_deprecated | anthropic_thinking_adaptive_recommended) -> ok.
+assert_warning(Event) ->
+    receive
+        {stage4_warning, Event, <<"claude-mythos-preview">>} -> ok
+    after 1000 -> ct:fail({missing_model_warning, Event})
+    end.
+
+-doc "Preserve an actual HTTP failure for every raw/lazy resource and avoid a results download after failed retrieve.".
+-spec resource_mode_errors(list()) -> ok.
+resource_mode_errors(_) ->
+    Failed = #{
+        response => #{
+            status => 400,
+            headers => #{
+                <<"content-type">> => <<"application/json">>,
+                <<"request-id">> => <<"bad-fixture">>
+            },
+            body =>
+                <<"{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"fixture\"}}">>
+        }
+    },
+    Routes = #{
+        <<"/v1/messages/count_tokens">> => lists:duplicate(2, Failed),
+        <<"/v1/messages">> => lists:duplicate(2, Failed),
+        <<"/v1/messages/batches">> => lists:duplicate(4, Failed),
+        <<"/v1/messages/batches/b">> => lists:duplicate(6, Failed),
+        <<"/v1/messages/batches/b/cancel">> => lists:duplicate(2, Failed)
+    },
+    with_fixture(Routes, fun(Client, Fixture) ->
+        lists:foreach(fun(Mode) -> assert_resource_status_errors(Client, Mode) end, [raw, lazy]),
+        anthropic_https_fixture:assert_complete(Fixture)
+    end).
+
+-doc "Send each mode request with valid named parameters and assert the service error outcome.".
+-spec assert_resource_status_errors(anthropic_client:client(), raw | lazy) -> ok.
+assert_resource_status_errors(Client, Mode) ->
+    Options = #{mode => Mode},
+    Count = #{model => <<"fixture">>, messages => []},
+    Message = Count#{max_tokens => 16},
+    Batch = #{requests => [#{custom_id => <<"item">>, params => Message}]},
+    Results = [
+        anthropic_client_messages:count_tokens(Client, Count, Options),
+        anthropic_client_messages:create(Client, Message, Options),
+        anthropic_client_messages_batches:create(Client, Batch, Options),
+        anthropic_client_messages_batches:list(Client, #{}, Options),
+        anthropic_client_messages_batches:retrieve(Client, <<"b">>, Options),
+        anthropic_client_messages_batches:delete(Client, <<"b">>, Options),
+        anthropic_client_messages_batches:cancel(Client, <<"b">>, Options),
+        anthropic_client_messages_batches:results(Client, <<"b">>, Options)
+    ],
+    lists:foreach(
+        fun(Result) ->
+            {error, {http_error, #{status := 400, body := #{<<"type">> := <<"error">>}}}} = Result
+        end,
+        Results
+    ).

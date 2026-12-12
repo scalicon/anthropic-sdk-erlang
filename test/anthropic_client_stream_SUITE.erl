@@ -86,6 +86,7 @@ Network cases, with the parts of the answer delivered as the server is told:
     all/0,
     api_error_event/1,
     cancel_then_new_stream/1,
+    malformed_block_release/1,
     close_early/1,
     closed_before_start/1,
     connection_interrupted/1,
@@ -119,6 +120,8 @@ Network cases, with the parts of the answer delivered as the server is told:
     sse_short_circuit/1,
     message_close_owner/1,
     parsed_metadata_only/1,
+    partial_json_prefixes/1,
+    beta_resource_event_replay/1,
     redirect/1,
     slow_stream/1,
     split_parts/1,
@@ -135,6 +138,8 @@ Network cases, with the parts of the answer delivered as the server is told:
 
 all() ->
     [
+        partial_json_prefixes,
+        beta_resource_event_replay,
         timeout_before_start,
         idle_timeout,
         slow_stream,
@@ -145,6 +150,7 @@ all() ->
         untrusted_ca,
         hostname_mismatch,
         cancel_then_new_stream,
+        malformed_block_release,
         get_final_message,
         raw_events,
         raw_wire_metadata,
@@ -191,7 +197,14 @@ end_per_suite(_) ->
 init_per_testcase(Case, Config) ->
     CertsDir = filename:join(filename:dirname(code:which(?MODULE)), "anthropic_https_SUITE_data"),
     {ok, Server, Port} = start_server(Case, CertsDir),
-    {ok, Client} = anthropic_client:new(#{
+    Options =
+        case Case of
+            malformed_block_release ->
+                #{transport_limits => #{max_requests => 1}, max_retries => 0};
+            _ ->
+                #{}
+        end,
+    {ok, Client} = anthropic_client:new(Options#{
         api_key => "sk-ant-test",
         base_url => "https://127.0.0.1:" ++ integer_to_list(Port),
         cacertfile => filename:join(CertsDir, "ca.pem"),
@@ -829,6 +842,17 @@ start_server(hostname_mismatch, CertsDir) ->
 start_server(cancel_then_new_stream, CertsDir) ->
     [Start | Rest] = message_events(),
     anthropic_https_fixture:start_stream(CertsDir, [Start, {delay, 100} | Rest]);
+start_server(malformed_block_release, CertsDir) ->
+    Bad = #{
+        <<"type">> => <<"content_block_start">>,
+        <<"index">> => 0,
+        <<"content_block">> => #{<<"type">> => <<"text">>, <<"text">> => null}
+    },
+    anthropic_https_fixture:start_stream(CertsDir, [
+        event(<<"message_start">>, message_start()),
+        event(<<"content_block_start">>, Bad),
+        await_close
+    ]);
 start_server(_, CertsDir) ->
     anthropic_https_fixture:start_stream(CertsDir, message_events()).
 
@@ -1144,4 +1168,165 @@ parsed_metadata_only(Config) ->
     {ok, Stream} = anthropic_client_messages:create(client(Config), stream_params()),
     {ok, #{<<"type">> := <<"message_stop">>}, Last} = anthropic_stream:next(Stream),
     eos = anthropic_stream:next(Last),
+    ok.
+
+-doc "Release the only admission slot on malformed input and replay the error without reading again.".
+-spec malformed_block_release(list()) -> ok.
+malformed_block_release(Config) ->
+    Client = client(Config),
+    {ok, Stream} = anthropic_client_messages:stream(Client, params()),
+    Failure =
+        {error,
+            {stream_error, #{
+                reason := {invalid_stream_event, <<"content_block_start">>}, cleanup := confirmed
+            }}} = anthropic_message_stream:get_final_message(Stream),
+    Failure = anthropic_message_stream:next(Stream),
+    {ok, Next} = anthropic_client_messages:stream(Client, params()),
+    Failure = anthropic_message_stream:get_final_message(Next),
+    ok.
+
+-doc "Compare native text and tool prefix decoding with pinned jiter observations and limits.".
+-spec partial_json_prefixes(list()) -> ok.
+partial_json_prefixes(_) ->
+    Error = {error, invalid_partial_json},
+    Vectors = [
+        {<<>>, Error, Error},
+        {<<"{">>, {ok, #{}}, {ok, #{}}},
+        {<<"{\"s\":\"abc">>, {ok, #{<<"s">> => <<"abc">>}}, {ok, #{}}},
+        {<<"{\"s\":\"abc\\">>, {ok, #{<<"s">> => <<"abc">>}}, {ok, #{}}},
+        {<<"{\"s\":\"abc\\u12">>, {ok, #{<<"s">> => <<"abc">>}}, {ok, #{}}},
+        {<<"{\"n\":12e">>, {ok, #{}}, {ok, #{}}},
+        {<<"[\"a\",\"b">>, {ok, [<<"a">>, <<"b">>]}, {ok, [<<"a">>]}},
+        {<<"\"abc">>, {ok, <<"abc">>}, Error},
+        {<<"42">>, {ok, 42}, {ok, 42}},
+        {<<"1+">>, {ok, 1}, {ok, 1}},
+        {<<"2-1">>, {ok, 2}, {ok, 2}},
+        {<<"2e-1+">>, {ok, 0.2}, {ok, 0.2}},
+        {<<"2e-">>, Error, Error},
+        {<<"[1+,2]">>, {ok, [1]}, {ok, [1]}},
+        {<<"[\"x\\:">>, Error, Error},
+        {<<"false">>, {ok, false}, {ok, false}},
+        {<<"no">>, Error, Error},
+        {<<"{\"a\":1} junk">>, {ok, #{<<"a">> => 1}}, {ok, #{<<"a">> => 1}}},
+        {<<"{\"nested\":[{\"k\":\"é"/utf8>>, {ok, #{<<"nested">> => [#{<<"k">> => <<"é"/utf8>>}]}},
+            {ok, #{<<"nested">> => [#{}]}}}
+    ],
+    lists:foreach(
+        fun({Prefix, Text, Tool}) ->
+            Text = anthropic_message_stream:parsed_snapshot(#{type => text, snapshot => Prefix}),
+            Tool = anthropic_partial_json:decode(Prefix, partial, 1048576)
+        end,
+        Vectors
+    ),
+    {error, snapshot_limit} = anthropic_message_stream:parsed_snapshot(
+        #{type => text, snapshot => <<"0">>}, #{max_parse_bytes => 0}
+    ),
+    {error, snapshot_limit} = anthropic_partial_json:decode(
+        binary:copy(<<"[">>, 129), partial, 129
+    ),
+    ok.
+
+-doc "Replay pinned beta fallback, compaction and tool prefixes through the shared stream helpers.".
+-spec beta_resource_event_replay(list()) -> ok.
+beta_resource_event_replay(_) ->
+    Frames = [
+        #{type => <<"message_start">>, message => #{content => [], model => <<"selected">>}},
+        #{
+            type => <<"content_block_start">>,
+            index => 0,
+            content_block =>
+                #{type => <<"fallback">>, to => #{model => <<"fallback">>}}
+        },
+        #{
+            type => <<"content_block_start">>,
+            index => 1,
+            content_block => #{type => <<"compaction">>}
+        },
+        #{
+            type => <<"content_block_delta">>,
+            index => 1,
+            delta => #{
+                type => <<"compaction_delta">>,
+                content => <<"summary">>,
+                encrypted_content => <<"sealed">>
+            }
+        },
+        #{
+            type => <<"content_block_start">>,
+            index => 2,
+            content_block =>
+                #{type => <<"mcp_tool_use">>, input => #{}}
+        },
+        #{
+            type => <<"content_block_delta">>,
+            index => 2,
+            delta => #{
+                type => <<"input_json_delta">>, partial_json => <<"{\"s\":\"abc">>
+            }
+        },
+        #{
+            type => <<"content_block_delta">>,
+            index => 2,
+            delta => #{
+                type => <<"input_json_delta">>, partial_json => <<"\"}">>
+            }
+        },
+        #{type => <<"content_block_stop">>, index => 2},
+        #{
+            type => <<"message_delta">>,
+            context_management => #{status => <<"applied">>},
+            usage => #{iterations => []}
+        },
+        #{type => <<"message_stop">>}
+    ],
+    Bytes = iolist_to_binary([[<<"data: ">>, json:encode(Frame), <<"\n\n">>] || Frame <- Frames]),
+    Raw = anthropic_stream:from_bytes(Bytes, #{hook => disabled, ref => make_ref()}),
+    {ok, Stream} = anthropic_message_stream:new(
+        Raw,
+        #{},
+        omit,
+        #{dialect => beta, tool_mode => trailing_strings}
+    ),
+    undefined = anthropic_message_stream:current_message_snapshot(Stream),
+    {ok, #{<<"type">> := <<"message_start">>}, Started} = anthropic_message_stream:next(Stream),
+    #{<<"model">> := <<"selected">>, <<"content">> := []} =
+        anthropic_message_stream:current_message_snapshot(Started),
+    {eos, Items} = drain(fun anthropic_message_stream:next/1, Started),
+    [#{content := <<"summary">>, encrypted_content := <<"sealed">>}] =
+        [Item || #{type := compaction} = Item <- Items],
+    [#{snapshot := <<"{\"s\":\"abc">>, parsed_snapshot := #{<<"s">> := <<"abc">>}}, _] =
+        [Item || #{type := input_json} = Item <- Items],
+    [
+        #{
+            message := #{
+                <<"model">> := <<"fallback">>,
+                <<"context_management">> := #{<<"status">> := <<"applied">>},
+                <<"usage">> := #{<<"iterations">> := []}
+            }
+        }
+    ] = [Item || #{type := message_stop} = Item <- Items],
+    {ok, #{<<"model">> := <<"fallback">>}} = anthropic_message_stream:get_final_message(Stream),
+    {error, no_text_content} = anthropic_message_stream:get_final_text(Stream),
+    ok = anthropic_message_stream:until_done(Stream),
+    ok = anthropic_message_stream:close(Stream),
+    ok = anthropic_message_stream:close(Stream),
+    {error, stream_closed} = anthropic_message_stream:next(Stream),
+    [FirstFrame | _] = Frames,
+    Truncated = iolist_to_binary([<<"data: ">>, json:encode(FirstFrame), <<"\n\n">>]),
+    Short = anthropic_stream:from_bytes(Truncated, #{hook => disabled, ref => make_ref()}),
+    {ok, NoStop} = anthropic_message_stream:new(
+        Short, #{}, omit, #{dialect => beta, tool_mode => partial}
+    ),
+    Failure =
+        {error, {incomplete_message, #{<<"model">> := <<"selected">>}}} =
+        anthropic_message_stream:until_done(NoStop),
+    Failure = anthropic_message_stream:get_final_message(NoStop),
+    ok = anthropic_message_stream:close(NoStop),
+    BadDelta = #{<<"type">> => <<"content_block_delta">>, <<"index">> => 0, <<"delta">> => #{}},
+    {error, {invalid_stream_event, <<"content_block_delta">>}} =
+        anthropic_message_accumulator:accumulate(BadDelta, #{<<"content">> => []}, beta),
+    Future = #{<<"type">> => <<"future_event">>},
+    EmptySnapshot = #{<<"content">> => []},
+    {ok, EmptySnapshot} = anthropic_message_accumulator:accumulate(Future, EmptySnapshot, beta),
+    [Future] = anthropic_message_accumulator:build_events(Future, EmptySnapshot, beta),
     ok.

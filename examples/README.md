@@ -58,3 +58,15 @@ Load `examples/concurrent_client_example.erl` and run
 share the Client and each owns its request. The caller waits for the
 tagged result and normal DOWN under a common deadline. It stops any
 remaining owner and closes the shared Client before returning.
+
+## Messages and Batches resource modes
+
+Compile `examples/resource_modes_example.erl` and call
+`resource_modes_example:run(#{base_url => "http://127.0.0.1:PORT", batch_id => <<"b">>})`.
+Use a fixture that serves `POST /v1/messages/count_tokens`, buffered and
+streamed `POST /v1/messages` requests, cursor
+`GET /v1/messages/batches`, `GET /v1/messages/batches/b` with a same-origin
+`results_url`, and the corresponding JSONL download. The example uses a fake key
+and inline source bytes. It validates a structured response, consumes the
+typed SSE stream, drains the immutable Page and folds the owned JSONL Body.
+The stream, Body and Client close even if consumption fails.

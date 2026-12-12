@@ -1087,6 +1087,14 @@ event is a map with binary keys, see [Events](#events). It waits up to
 Returns `{ok, Event, Next}`, `eos` when the answer is complete, or an error,
 see [Reading a stream](#reading-a-stream). Pass `Next` to the following call.
 
+Malformed fields used by typed SSE processing return
+`{error, {stream_error, #{reason := {invalid_stream_event, Type}, cleanup := Cleanup}}}`.
+Unexpected internal failures use `stream_decoding_failed` or
+`stream_projection_failed` as the reason. `Cleanup` is `confirmed` when the
+lease release is acknowledged and `unconfirmed` otherwise. When release
+cannot be confirmed, the same envelope preserves the original processing
+error independently. Subsequent reads by the owner return the cached error.
+
 ```erlang
 {ok, Stream} = anthropic_client_messages:create(Client, Params#{stream => true}),
 {ok, #{<<"type">> := <<"message_start">>, <<"message">> := Message}, Stream1} =
@@ -2029,3 +2037,99 @@ cancels its work. Closing any Client view closes the shared context and
 confirms cleanup or returns a cleanup error.
 
 See the runnable [concurrent requests example](../examples/README.md#concurrent-requests).
+
+## Stable resource options
+
+Messages and Message Batches accept an optional last options map on the documented
+three-argument calls. The original calls retain buffered map/list defaults and the
+existing SSE result when named `stream => true` is passed to Messages create.
+
+| Operation | Additional representation support |
+|---|---|
+| `anthropic_client_messages:create/3`, `anthropic_client_messages:count_tokens/3` | `mode => raw\|lazy\|with_metadata`; named SSE create uses its raw stream handle in parsed mode. Named SSE cannot use with_metadata. |
+| `anthropic_client_messages:parse/2`, `anthropic_client_messages:parse/3` | Structured parsed result, optionally with metadata. |
+| `anthropic_client_messages:stream/3` | Owned message stream, opened eagerly. |
+| `anthropic_client_messages_batches:create/3`, `retrieve/3`, `cancel/3`, `delete/3` | Resource raw Response, lazy Body or buffered result with metadata. |
+| `anthropic_client_messages_batches:list/3` | Raw, lazy, with_metadata or `mode => page` for an immutable cursor Page. |
+| `anthropic_client_messages_batches:results/3` | Raw/lazy/with_metadata for the download hop, or a decoded JSONL list in parsed mode. Fold lazy JSONL with `anthropic_body:fold_jsonl/3`. |
+
+Pass ordered `headers` and `query` maps in lists; explicit resource options
+override Client and named resource settings. Operation-supported `workspace_id`
+and `user_profile_id` go to headers. `timeout` uses milliseconds and
+`max_retries` overrides the Client default on the new calls. `validation => strict`
+opts into the operation's wire descriptor where present. `mode => raw` returns
+a bounded Response and `mode => lazy` returns an owned Body. Handle errors
+and always close a Body after use. These representations expose bytes; parsing
+them does not implicitly create the Python SSE/JSONL wrapper. Raw/lazy `limits`
+retain the ranges in [body limits](#body-and-upload-limits).
+
+The Batches results caller retrieves the batch before downloading
+`results_url`. Only workspace selection and Client defaults apply to the
+retrieve. Call headers/query and connect/read/retry overrides apply to the
+download; a total deadline covers both. A caller may override the download's
+`Accept: application/binary` header. Download metadata refers only to the
+observed second response. Origin and redirect restrictions still apply.
+
+### Inline base64 sources
+
+Create, count_tokens, parse and stream, including nested Messages in a batch,
+accept explicit inline data in a base64 source object:
+
+```erlang
+#{type => <<"base64">>, media_type => <<"image/png">>, data => #{file => Path}}
+#{type => <<"base64">>, media_type => <<"image/png">>, data => #{bytes => RawBytes}}
+```
+
+A binary directly in `data` is already encoded. File paths are used only inside
+an explicit file source. Source preparation happens once after merging body
+extras, before credentials and network sends. Query options do no file I/O.
+Only regular files are read. With a file source the SDK owns its read descriptor.
+Errors expose a field path, budget or I/O reason and cleanup status.
+
+The optional `inline_source_limits` map can be set on the Client, a Client view
+or a supported resource call, with per-key overrides in that order.
+`max_source_raw_bytes` and `max_total_raw_bytes` default to 6 MiB each.
+`max_source_base64_bytes` and `max_total_base64_bytes` default to 8 MiB each.
+Raw and padded base64 totals are each counted across all explicit sources in
+one request. Each occurrence charges `4 * ceil(raw_bytes / 3)` base64 bytes.
+The range is 0–4,294,967,295 bytes per key. Missing or undefined inherits;
+zero permits empty inputs under that budget. These configurable SDK defaults
+apply to explicit sources. Ready strings, other JSON and multipart limits are
+independent.
+
+### Structured Messages and snapshots
+
+`anthropic_client_messages:count_tokens/2` and `count_tokens/3` take `model`
+and `messages`. The output descriptor is selected by
+`output_format => #{descriptor => Id}` on count_tokens, parse and stream.
+A descriptor replaces `output_config.format` while keeping its other keys.
+Then `extra_json` replaces top-level values, including the entire
+`output_config`; `omit` removes a key. The selected local parser remains in
+force for parse and stream. Counts have no local parser. For a JSON Schema
+without local projection, pass the format directly in `output_config`.
+
+A structured result is `#{message := Message, parsed_output := Projections}`.
+Each projection is `#{index := Index, value := Value}`, where `Index` is the
+zero-based position in the original content list. A structured_output_error
+includes that same index, response metadata, cleanup status and an immutable
+partial result with the original message or observed snapshot and earlier
+successful projections. No retry follows a local parse failure. On the stream
+helper, explicit null selects JSON null validation at text block stop; other
+valid JSON values or non-JSON text then fail. Omitting the option selects no
+local parser.
+
+`anthropic_stream:metadata/1` and `anthropic_message_stream:metadata/1` expose
+the opening response. Use `anthropic_message_stream:until_done/1` to drain,
+or `anthropic_message_stream:get_final_parsed_message/1` to obtain the final
+structured result. `anthropic_message_stream:parsed_snapshot/1,2` parse the
+derived text prefix, including an unfinished value string. A tool delta's
+binary `snapshot` is kept and successful partial JSON appears separately as
+`parsed_snapshot`. Automatic tool projection and explicit prefix helpers
+have a configurable `snapshot_limits.max_parse_bytes` (default 1 MiB,
+0–4,294,967,295, undefined inherits from the default). The budget applies per
+parse and leaves stream accumulation and delivery unchanged. Over-budget
+explicit calls return `{error, snapshot_limit}`.
+
+A typed stream retains one observed terminal result for its owner until
+`close/1` or owner exit. Repeating a final accessor can reuse the result
+after confirmed EOF. Closing releases the cache as well as any live lease.

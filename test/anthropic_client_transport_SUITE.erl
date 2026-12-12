@@ -1456,10 +1456,11 @@ provider_401_refresh(_) ->
 -spec cancelled_provider_refresh(list()) -> ok.
 cancelled_provider_refresh(_) ->
     interrupted_refresh(owner_death),
-    interrupted_refresh(deadline).
+    interrupted_refresh(deadline),
+    interrupted_refresh(before_refresh).
 
 -doc "Run both interruption paths through the same provider, cache and public adapter boundaries.".
--spec interrupted_refresh(owner_death | deadline) -> ok.
+-spec interrupted_refresh(owner_death | deadline | before_refresh) -> ok.
 interrupted_refresh(Interrupt) ->
     Parent = self(),
     Fetches = atomics:new(1, []),
@@ -1467,7 +1468,7 @@ interrupted_refresh(Interrupt) ->
         fetch => fun(_) ->
             Count = atomics:add_get(Fetches, 1, 1),
             case Count of
-                2 ->
+                2 when Interrupt =/= before_refresh ->
                     Parent ! {refreshing, self()},
                     receive
                         resume -> ok
@@ -1489,8 +1490,14 @@ interrupted_refresh(Interrupt) ->
                 <<"Bearer 1">> -> 401;
                 _ -> 200
             end,
+        Headers =
+            case Interrupt of
+                before_refresh -> [#{name => <<"retry-after-ms">>, value => <<"10000">>}];
+                _ -> [#{name => <<"retry-after-ms">>, value => <<"1">>}]
+            end,
         Owner !
-            {anthropic_transport, Ref, {ok, #{status => Code, headers => [], body => <<"{}">>}}},
+            {anthropic_transport, Ref,
+                {ok, #{status => Code, headers => Headers, body => <<"{}">>}}},
         {ok, Ref}
     end),
     {ok, Client} = anthropic_client:new(#{
@@ -1501,7 +1508,8 @@ interrupted_refresh(Interrupt) ->
     TimedRequest =
         case Interrupt of
             owner_death -> Request;
-            deadline -> Request#{timeout => #{total_ms => 500}}
+            deadline -> Request#{timeout => #{total_ms => 2000}};
+            before_refresh -> Request#{timeout => #{total_ms => 500}}
         end,
     {Owner, Mon} = spawn_monitor(fun() ->
         Parent ! {refresh_result, anthropic_client:get(Client, TimedRequest)}
@@ -1509,26 +1517,21 @@ interrupted_refresh(Interrupt) ->
     try
         receive
             {attempt_auth, <<"Bearer 1">>} -> ok
-        after 1000 -> error(no_first_attempt)
+        after 3000 -> error(no_first_attempt)
         end,
-        Fetch =
-            receive
-                {refreshing, Pid} -> Pid
-            after 1000 -> error(no_refresh)
+        assert_refresh_phase(Interrupt, Owner, Mon),
+        Expected =
+            case Interrupt of
+                before_refresh -> 2;
+                _ -> 3
             end,
-        FetchMon = monitor(process, Fetch),
-        interrupt_refresh(Interrupt, Owner, Mon),
-        receive
-            {'DOWN', FetchMon, process, Fetch, _} -> ok
-        after 1000 -> error(fetch_alive)
-        end,
-        Fetch ! resume,
+        ExpectedAuth = <<"Bearer ", (integer_to_binary(Expected))/binary>>,
         {ok, #{}} = anthropic_client:get(View, Request),
         receive
-            {attempt_auth, <<"Bearer 3">>} -> ok
-        after 1000 -> error(no_fresh_auth)
+            {attempt_auth, ExpectedAuth} -> ok
+        after 3000 -> error(no_fresh_auth)
         end,
-        3 = atomics:get(Fetches, 1),
+        Expected = atomics:get(Fetches, 1),
         receive
             {attempt_auth, _} -> error(late_wire_attempt)
         after 0 -> ok
@@ -1536,6 +1539,29 @@ interrupted_refresh(Interrupt) ->
     after
         ok = anthropic_client:close(Client)
     end.
+
+-doc "Observe the fetch barrier before interrupting it, or prove deadline expired before entry.".
+-spec assert_refresh_phase(owner_death | deadline | before_refresh, pid(), reference()) -> ok.
+assert_refresh_phase(before_refresh, Owner, Mon) ->
+    interrupt_refresh(deadline, Owner, Mon),
+    receive
+        {refreshing, _} -> error(unexpected_refresh)
+    after 0 -> ok
+    end;
+assert_refresh_phase(Interrupt, Owner, Mon) ->
+    Fetch =
+        receive
+            {refreshing, Pid} -> Pid
+        after 3000 -> error(no_refresh)
+        end,
+    FetchMon = monitor(process, Fetch),
+    interrupt_refresh(Interrupt, Owner, Mon),
+    receive
+        {'DOWN', FetchMon, process, Fetch, _} -> ok
+    after 3000 -> error(fetch_alive)
+    end,
+    Fetch ! resume,
+    ok.
 
 -doc "Distinguish forced owner death from a public deadline error and normal exit.".
 -spec interrupt_refresh(owner_death | deadline, pid(), reference()) -> ok.
@@ -1548,7 +1574,7 @@ interrupt_refresh(owner_death, Owner, Mon) ->
 interrupt_refresh(deadline, Owner, Mon) ->
     receive
         {refresh_result, {error, timeout}} -> ok
-    after 1000 -> error(no_deadline_result)
+    after 3000 -> error(no_deadline_result)
     end,
     receive
         {'DOWN', Mon, process, Owner, normal} -> ok

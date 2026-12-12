@@ -10,9 +10,45 @@ Every function takes a client from `anthropic_client:new/1` as its first
 argument.
 """.
 
--export([create/2, stream/2]).
+-export([create/2, create/3, count_tokens/2, count_tokens/3, parse/2, parse/3, stream/2, stream/3]).
 
--export_type([message_params/0]).
+-export_type([
+    message_params/0,
+    count_params/0,
+    options/0,
+    messages_create_options/0,
+    messages_count_options/0,
+    messages_parse_options/0,
+    messages_stream_options/0
+]).
+
+-type options() :: anthropic_resource_request:options().
+-type messages_create_options() :: anthropic_resource_request:messages_create_options().
+-type messages_count_options() :: anthropic_resource_request:messages_count_options().
+-type messages_parse_options() :: anthropic_resource_request:messages_parse_options().
+-type messages_stream_options() :: anthropic_resource_request:messages_stream_options().
+-type count_params() :: #{
+    model := binary(),
+    messages := [message_param()],
+    cache_control => map() | null,
+    output_config => map(),
+    speed => binary() | null,
+    system => binary() | [map()] | omit,
+    thinking => map(),
+    tool_choice => map(),
+    tools => [map()]
+}.
+-type effect() :: create | count_tokens | parse | stream.
+-type result() ::
+    anthropic_http:dispatch_result()
+    | {ok,
+        anthropic_stream:stream()
+        | anthropic_message_stream:stream()
+        | anthropic_structured_output:parsed_message()
+        | #{
+            value := anthropic_structured_output:parsed_message(),
+            metadata := anthropic_http:metadata()
+        }}.
 
 -doc "One input message.".
 -type message_param() :: #{
@@ -37,7 +73,7 @@ Params of `message/2`. Fields `model`, `max_tokens` and `messages` are required.
     speed => binary() | null,
     stop_sequences => [binary()],
     stream => boolean(),
-    system => binary() | [map()],
+    system => binary() | [map()] | omit,
     thinking => map(),
     tool_choice => map(),
     tools => [map()]
@@ -78,12 +114,8 @@ fail with `{error, timeout}` when it does not start within `recv_timeout`.
     Client :: anthropic_client:client(),
     Params :: message_params()
 ) -> {ok, #{binary() => json:decode_value()} | anthropic_stream:stream()} | {error, term()}.
-create(Client, #{model := Model, max_tokens := _, messages := _, stream := true} = Params) ->
-    warn_deprecated_model(Model),
-    anthropic_http:open_stream(Client, "/v1/messages", Params);
-create(Client, #{model := Model, max_tokens := _, messages := _} = Params) ->
-    warn_deprecated_model(Model),
-    anthropic_client:post(Client, #{path => <<"/v1/messages">>, body => #{json => Params}});
+create(Client, #{model := _, max_tokens := _, messages := _} = Params) ->
+    create(Client, Params, #{});
 create(_, _) ->
     {error,
         <<"Missed required fields for message API. Please provide model, max_tokens, messages.">>}.
@@ -130,8 +162,224 @@ Returns `{ok, Stream}` or an error of `create/2`.
     Client :: anthropic_client:client(),
     Params :: message_params()
 ) -> {ok, anthropic_message_stream:stream()} | {error, term()}.
+stream(Client, #{model := _, max_tokens := _, messages := _} = Params) ->
+    stream(Client, Params, #{});
 stream(Client, Params) ->
     case create(Client, Params#{stream => true}) of
         {ok, Raw} -> {ok, anthropic_message_stream:new(Raw)};
         {error, _} = Error -> Error
     end.
+
+-doc "Create buffered, SSE, raw response or lazy Body output with explicit resource options.".
+-spec create(anthropic_client:client(), message_params(), messages_create_options()) -> result().
+create(Client, #{model := _, max_tokens := _, messages := _} = Params, Options) ->
+    invoke(Client, create, Params, Options);
+create(_, _, _) ->
+    {error, {invalid_option, message_params}}.
+
+-doc "Count tokens using the default resource options.".
+-spec count_tokens(anthropic_client:client(), count_params()) -> result().
+count_tokens(Client, Params) ->
+    count_tokens(Client, Params, #{}).
+
+-doc "Count tokens through the Messages serializer and optional wire-format synthesis.".
+-spec count_tokens(anthropic_client:client(), count_params(), messages_count_options()) -> result().
+count_tokens(Client, #{model := _, messages := _} = Params, Options) ->
+    invoke(Client, count_tokens, Params, Options);
+count_tokens(_, _, _) ->
+    {error, {invalid_option, count_params}}.
+
+-doc "Create a structured response using the default local output selection.".
+-spec parse(anthropic_client:client(), message_params()) -> result().
+parse(Client, Params) ->
+    parse(Client, Params, #{}).
+
+-doc "Create a buffered response and project text blocks without mutating the wire Message.".
+-spec parse(anthropic_client:client(), message_params(), messages_parse_options()) -> result().
+parse(Client, #{model := _, max_tokens := _, messages := _} = Params, Options) ->
+    invoke(Client, parse, Params, Options);
+parse(_, _, _) ->
+    {error, {invalid_option, message_params}}.
+
+-doc "Eagerly open an owned typed stream with optional output format and snapshot limits.".
+-spec stream(anthropic_client:client(), message_params(), messages_stream_options()) -> result().
+stream(Client, #{model := _, max_tokens := _, messages := _} = Params, Options) ->
+    invoke(Client, stream, Params#{stream => true}, Options);
+stream(_, _, _) ->
+    {error, {invalid_option, message_params}}.
+
+-doc "Resolve the named consumer independently of the final wire stream flag.".
+-spec invoke(anthropic_client:client(), effect(), message_params() | count_params(), options()) ->
+    result().
+invoke(Client, Effect, Params, Options) when is_map(Options) ->
+    Mode = maps:get(mode, Options, parsed),
+    Streaming =
+        maps:get(stream, Params, false) =:= true andalso
+            (Effect =:= create orelse Effect =:= stream),
+    case validate_mode(Effect, Streaming, Mode, Options) of
+        ok ->
+            Target = target(Effect, Mode, Streaming),
+            case anthropic_resource_request:build(Client, Target, Params, Options) of
+                {ok, Request} ->
+                    _ = warn(
+                        Effect, maps:get(model, Params), maps:get(thinking, Params, undefined)
+                    ),
+                    dispatch_resource(Client, Request, #{
+                        effect => Effect, mode => Mode, streaming => Streaming, options => Options
+                    });
+                {error, _} = Error ->
+                    Error
+            end;
+        {error, _} = Error ->
+            Error
+    end;
+invoke(_, _, _, _) ->
+    {error, {invalid_option, resource_options}}.
+
+-doc "Reject representation and format options unsupported by the selected resource operation.".
+-spec validate_mode(effect(), boolean(), anthropic_resource_request:mode(), options()) ->
+    ok | {error, {invalid_option, atom()}}.
+validate_mode(Effect, Streaming, Mode, Options) ->
+    Modes =
+        case Effect of
+            stream -> [parsed];
+            parse -> [parsed, with_metadata];
+            create when Streaming -> [parsed, raw, lazy];
+            _ -> [parsed, with_metadata, raw, lazy]
+        end,
+    Keys = [
+        mode, headers, query, extra_json, timeout, max_retries, validation, inline_source_limits
+    ],
+    ModeKeys =
+        case lists:member(Mode, [raw, lazy]) of
+            true -> [limits];
+            false -> []
+        end,
+    Specific =
+        case Effect of
+            create -> [workspace_id, user_profile_id];
+            parse -> [output_format];
+            count_tokens -> [output_format, workspace_id, user_profile_id];
+            stream -> [output_format, workspace_id, user_profile_id, snapshot_limits]
+        end,
+    ValidLimits = anthropic_message_stream:valid_snapshot_limits(
+        maps:get(snapshot_limits, Options, #{})
+    ),
+    case
+        {
+            lists:member(Mode, Modes),
+            maps:keys(Options) -- (Keys ++ ModeKeys ++ Specific),
+            ValidLimits
+        }
+    of
+        {false, _, _} -> {error, {invalid_option, mode}};
+        {true, [Key | _], _} -> {error, {invalid_option, Key}};
+        {true, [], false} -> {error, {invalid_option, snapshot_limits}};
+        {true, [], true} -> ok
+    end.
+
+-doc "Select the pinned Messages path and named request descriptor.".
+-spec target(effect(), anthropic_resource_request:mode(), boolean()) ->
+    anthropic_resource_request:target().
+target(count_tokens, Mode, _) ->
+    #{
+        method => post,
+        path => <<"/v1/messages/count_tokens">>,
+        mode => Mode,
+        descriptor => <<"MessageCountTokensParams">>
+    };
+target(parse, _, _) ->
+    #{
+        method => post,
+        path => <<"/v1/messages">>,
+        mode => with_metadata,
+        headers => [#{name => <<"x-stainless-helper">>, value => <<"messages.parse">>}],
+        descriptor => <<"Messages.ParseWireParams">>
+    };
+target(stream, Mode, _) ->
+    #{
+        method => post,
+        path => <<"/v1/messages">>,
+        mode => Mode,
+        descriptor => <<"Messages.CreateWireParams">>,
+        headers => [
+            #{name => <<"x-stainless-helper-method">>, value => <<"stream">>},
+            #{name => <<"x-stainless-stream-helper">>, value => <<"messages">>}
+        ]
+    };
+target(_, Mode, _) ->
+    #{
+        method => post,
+        path => <<"/v1/messages">>,
+        mode => Mode,
+        descriptor => <<"Messages.CreateWireParams">>
+    }.
+
+-type dispatch_options() :: #{
+    effect := effect(),
+    mode := anthropic_resource_request:mode(),
+    streaming := boolean(),
+    options := options()
+}.
+
+-doc "Dispatch the prepared request through the selected resource consumer.".
+-spec dispatch_resource(
+    anthropic_client:client(), anthropic_http:api_request(), dispatch_options()
+) ->
+    result().
+dispatch_resource(Client, Request, #{effect := stream, options := Options}) ->
+    case anthropic_http:open_stream(Client, Request) of
+        {ok, Raw} ->
+            case
+                anthropic_message_stream:new(
+                    Raw,
+                    maps:get(snapshot_limits, Options, #{}),
+                    maps:get(output_format, Options, omit)
+                )
+            of
+                {ok, _} = Result ->
+                    Result;
+                {error, _} = Error ->
+                    _ = anthropic_stream:close(Raw),
+                    Error
+            end;
+        {error, _} = Error ->
+            Error
+    end;
+dispatch_resource(Client, Request, #{effect := create, mode := parsed, streaming := true}) ->
+    anthropic_http:open_stream(Client, Request);
+dispatch_resource(Client, Request, #{effect := parse, mode := Mode, options := Options}) ->
+    case anthropic_client:request(Client, Request) of
+        {ok, #{value := Message, metadata := Metadata}} ->
+            case
+                anthropic_structured_output:project(
+                    Message, maps:get(output_format, Options, omit), Metadata
+                )
+            of
+                {ok, Parsed} when Mode =:= with_metadata ->
+                    {ok, #{value => Parsed, metadata => Metadata}};
+                Result ->
+                    Result
+            end;
+        {error, _} = Error ->
+            Error
+    end;
+dispatch_resource(Client, Request, _) ->
+    anthropic_client:request(Client, Request).
+
+-doc "Emit pinned deprecation warnings for resource calls that generate a message.".
+-spec warn(effect(), binary(), term()) -> ok.
+warn(count_tokens, _, _) ->
+    ok;
+warn(_, Model, Thinking) ->
+    ok = warn_deprecated_model(Model),
+    case {lists:member(Model, [<<"claude-opus-4-6">>, <<"claude-mythos-preview">>]), Thinking} of
+        {true, #{type := <<"enabled">>}} -> warn_adaptive(Model);
+        {true, #{<<"type">> := <<"enabled">>}} -> warn_adaptive(Model);
+        _ -> ok
+    end.
+
+-doc "Warn about an allowlisted model's deprecated thinking mode without recording request data.".
+-spec warn_adaptive(binary()) -> ok.
+warn_adaptive(Model) ->
+    logger:warning(#{event => anthropic_thinking_adaptive_recommended, model => Model}).

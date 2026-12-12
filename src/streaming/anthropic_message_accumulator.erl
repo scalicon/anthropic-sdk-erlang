@@ -23,9 +23,11 @@ The accumulator is pure, so the snapshot of a stream that was cut short is
 still the message as far as it got.
 """.
 
--export([accumulate/2, build_events/2]).
+-export([accumulate/2, accumulate/3, build_events/2, build_events/3]).
 
--export_type([message/0, snapshot/0, derived_event/0]).
+-export_type([message/0, snapshot/0, derived_event/0, dialect/0]).
+
+-type dialect() :: stable | beta.
 
 -doc "An accumulated message, shaped like the body of a non-streaming answer.".
 -type message() :: #{binary() => json:decode_value()}.
@@ -43,9 +45,8 @@ keys are binaries. `type` says what it carries:
     everything the block holds so far;
   * `input_json` - the JSON fragment of a tool call, and `snapshot`, the JSON
     collected so far. That is text, not a decoded object: the arguments of a
-    call only parse once the call is complete. The Python SDK parses the
-    partial JSON here; this SDK does not, and decodes the input in
-    `content_block_stop` instead;
+    call are finalized in `content_block_stop`. The typed stream can attach a
+    separate `parsed_snapshot` while retaining the cumulative source bytes;
   * `citation` - the citation this event added, and `snapshot`, every citation
     of the block so far;
   * `signature` - the signature of a thinking block, which arrives whole;
@@ -105,6 +106,134 @@ accumulate(#{<<"type">> := <<"message_stop">>}, Snapshot) ->
 accumulate(_, Snapshot) ->
     {ok, Snapshot}.
 
+-doc "Use the common replay path with explicit beta-only content and message fields.".
+-spec accumulate(anthropic_stream:event(), snapshot(), dialect()) ->
+    {ok, message()} | {error, term()}.
+accumulate(Event, Snapshot, Dialect) ->
+    case valid_event(Event) of
+        true ->
+            case accumulate(Event, Snapshot) of
+                {ok, Updated} when Dialect =:= beta -> beta_update(Event, Updated);
+                Result -> Result
+            end;
+        false ->
+            {error, {invalid_stream_event, maps:get(<<"type">>, Event, undefined)}}
+    end.
+
+-doc "Validate the JSON fields the accumulator will read, leaving future event types available as raw items.".
+-spec valid_event(anthropic_stream:event()) -> boolean().
+valid_event(#{<<"type">> := <<"message_start">>} = Event) ->
+    case maps:get(<<"message">>, Event, undefined) of
+        Message when is_map(Message) ->
+            case maps:get(<<"content">>, Message, []) of
+                Blocks when is_list(Blocks) ->
+                    is_map(maps:get(<<"usage">>, Message, #{})) andalso
+                        lists:all(fun valid_block/1, Blocks);
+                _ ->
+                    false
+            end;
+        _ ->
+            false
+    end;
+valid_event(#{<<"type">> := <<"content_block_start">>} = Event) ->
+    valid_block_index(Event) andalso valid_block(maps:get(<<"content_block">>, Event, undefined));
+valid_event(#{<<"type">> := <<"content_block_stop">>} = Event) ->
+    valid_block_index(Event);
+valid_event(#{<<"type">> := <<"content_block_delta">>} = Event) ->
+    valid_block_index(Event) andalso valid_delta(maps:get(<<"delta">>, Event, undefined));
+valid_event(#{<<"type">> := <<"message_delta">>} = Event) ->
+    is_map(maps:get(<<"delta">>, Event, #{})) andalso is_map(maps:get(<<"usage">>, Event, #{}));
+valid_event(_) ->
+    true.
+
+-doc "Validate fields used by the text, thinking and citation folds before publishing a block.".
+-spec valid_block(json:decode_value() | undefined) -> boolean().
+valid_block(#{<<"type">> := <<"text">>} = Block) ->
+    is_binary(maps:get(<<"text">>, Block, <<>>)) andalso
+        case maps:get(<<"citations">>, Block, null) of
+            null -> true;
+            Citations when is_list(Citations) -> lists:all(fun is_map/1, Citations);
+            _ -> false
+        end;
+valid_block(#{<<"type">> := <<"thinking">>} = Block) ->
+    is_binary(maps:get(<<"thinking">>, Block, <<>>)) andalso
+        is_binary(maps:get(<<"signature">>, Block, <<>>));
+valid_block(Block) ->
+    is_map(Block).
+
+-doc "Check a wire block index before applying it to the current message.".
+-spec valid_block_index(anthropic_stream:event()) -> boolean().
+valid_block_index(Event) ->
+    Index = maps:get(<<"index">>, Event, undefined),
+    is_integer(Index) andalso Index >= 0.
+
+-doc "Guard known fold payloads and pass through well-formed unknown delta types.".
+-spec valid_delta(json:decode_value() | undefined) -> boolean().
+valid_delta(#{<<"type">> := Type} = Delta) when is_binary(Type) ->
+    case Type of
+        <<"text_delta">> -> is_binary(maps:get(<<"text">>, Delta, undefined));
+        <<"thinking_delta">> -> is_binary(maps:get(<<"thinking">>, Delta, undefined));
+        <<"input_json_delta">> -> is_binary(maps:get(<<"partial_json">>, Delta, undefined));
+        <<"signature_delta">> -> is_binary(maps:get(<<"signature">>, Delta, undefined));
+        <<"citations_delta">> -> is_map(maps:get(<<"citation">>, Delta, undefined));
+        _ -> true
+    end;
+valid_delta(_) ->
+    false.
+
+-doc "Apply pinned beta fallback, compaction, MCP input and top-level message updates.".
+-spec beta_update(anthropic_stream:event(), message()) -> {ok, message()} | {error, term()}.
+beta_update(
+    #{
+        <<"type">> := <<"content_block_start">>,
+        <<"content_block">> := #{<<"type">> := <<"fallback">>, <<"to">> := #{<<"model">> := Model}}
+    },
+    Snapshot
+) ->
+    {ok, Snapshot#{<<"model">> => Model}};
+beta_update(
+    #{
+        <<"type">> := <<"content_block_delta">>,
+        <<"index">> := Index,
+        <<"delta">> := #{<<"type">> := <<"compaction_delta">>} = Delta
+    },
+    Snapshot
+) ->
+    with_block(Index, Snapshot, fun
+        (#{<<"type">> := <<"compaction">>} = Block) ->
+            {ok, maps:merge(Block, maps:with([<<"content">>, <<"encrypted_content">>], Delta))};
+        (Block) ->
+            {ok, Block}
+    end);
+beta_update(
+    #{
+        <<"type">> := <<"content_block_delta">>,
+        <<"index">> := Index,
+        <<"delta">> := #{<<"type">> := <<"input_json_delta">>, <<"partial_json">> := Json}
+    },
+    Snapshot
+) ->
+    with_block(Index, Snapshot, fun
+        (#{<<"type">> := <<"mcp_tool_use">>} = Block) ->
+            {ok, Block#{
+                partial_json => <<(maps:get(partial_json, Block, <<>>))/binary, Json/binary>>
+            }};
+        (Block) ->
+            {ok, Block}
+    end);
+beta_update(#{<<"type">> := <<"message_delta">>} = Event, Snapshot) ->
+    {ok,
+        maps:merge(
+            Snapshot,
+            drop_nulls(
+                maps:with(
+                    [<<"context_management">>, <<"input_transformations">>], Event
+                )
+            )
+        )};
+beta_update(_, Snapshot) ->
+    {ok, Snapshot}.
+
 -doc """
 Builds the events `anthropic_message_stream:next/1` hands out for one raw event.
 
@@ -141,6 +270,44 @@ build_events(#{<<"type">> := <<"message_stop">>}, Snapshot) ->
     [#{type => message_stop, message => Snapshot}];
 build_events(Event, _) ->
     [Event].
+
+-doc "Append beta-specific derived events while keeping raw events in their observed order.".
+-spec build_events(anthropic_stream:event(), message(), dialect()) ->
+    [anthropic_stream:event() | derived_event()].
+build_events(Event, Snapshot, stable) ->
+    build_events(Event, Snapshot);
+build_events(
+    #{
+        <<"type">> := <<"content_block_delta">>,
+        <<"index">> := Index,
+        <<"delta">> := Delta
+    } = Event,
+    Snapshot,
+    beta
+) ->
+    case block_at(Index, Snapshot) of
+        {ok, #{<<"type">> := <<"compaction">>} = Block} ->
+            case maps:get(<<"type">>, Delta) of
+                <<"compaction_delta">> ->
+                    [
+                        Event,
+                        #{
+                            type => compaction,
+                            index => Index,
+                            content => maps:get(<<"content">>, Block, null),
+                            encrypted_content => maps:get(<<"encrypted_content">>, Block, null)
+                        }
+                    ];
+                _ ->
+                    [Event]
+            end;
+        {ok, #{<<"type">> := <<"mcp_tool_use">>} = Block} ->
+            [Event | delta_events(Delta, Index, Block#{<<"type">> := <<"tool_use">>})];
+        _ ->
+            build_events(Event, Snapshot)
+    end;
+build_events(Event, Snapshot, beta) ->
+    build_events(Event, Snapshot).
 
 %% ===================
 %% Internal functions

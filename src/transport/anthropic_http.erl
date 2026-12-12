@@ -17,7 +17,7 @@
 -export([
     dispatch/2,
     dispatch_raw/2,
-    open_stream/3,
+    open_stream/2,
     buffered_result/2,
     validate_request/1,
     valid_timeout/1,
@@ -387,13 +387,19 @@ dispatch_raw_config(Client, Path) ->
             Error
     end.
 
--doc "Authorize and open an SSE stream within the Client deadline. Stream reads have their own timeout.".
--spec open_stream(anthropic_client:client(), string(), #{atom() | binary() => json:encode_value()}) ->
+-doc "Open SSE for an explicit resource request with ordered options and its deadline.".
+-spec open_stream(anthropic_client:client(), api_request()) ->
     {ok, anthropic_stream:stream()} | {error, term()}.
-open_stream(Handle, Path, Body) ->
-    with_settings(Handle, deadline(anthropic_client:request_total(Handle, #{})), fun(Client) ->
-        open_stream_config(Client, Path, Body)
-    end).
+open_stream(Handle, Request) ->
+    case validate_request(Request) of
+        {ok, Valid} ->
+            Total = anthropic_client:request_total(Handle, maps:get(timeout, Valid, #{})),
+            with_settings(Handle, deadline(Total), fun(Client) ->
+                open_stream_config(Client, Valid)
+            end);
+        {error, _} = Error ->
+            Error
+    end.
 
 -doc "Read the verified view and keep settings acquisition within the request budget.".
 -spec with_settings(anthropic_client:client(), deadline(), fun(
@@ -414,24 +420,21 @@ deadline(infinity) -> infinity;
 deadline(Ms) -> erlang:monotonic_time(millisecond) + Ms.
 
 -doc "Open a stream using the built-in transport; buffered adapters cannot supply SSE.".
--spec open_stream_config(anthropic_client:config(), string(), #{
-    atom() | binary() => json:encode_value()
-}) -> {ok, anthropic_stream:stream()} | {error, term()}.
-open_stream_config(#{transport := _}, _, _) ->
+-spec open_stream_config(anthropic_client:config(), api_request()) ->
+    {ok, anthropic_stream:stream()} | {error, term()}.
+open_stream_config(#{transport := _}, _) ->
     {error, {invalid_option, transport}};
-open_stream_config(Client, Path, Body) ->
-    case resolve_url(maps:get(base_url, Client), Path) of
-        {ok, Url} -> open_stream_valid(Client, Url, Body);
+open_stream_config(Client, #{path := Path} = Request) ->
+    case resolve_url(maps:get(base_url, Client), binary_to_list(Path)) of
+        {ok, Url} -> open_stream_valid(Client, Request#{path := list_to_binary(Url)});
         {error, _} = Error -> Error
     end.
 
 -doc "Register an SSE opener so Client close can interrupt credential resolution and stream handoff.".
--spec open_stream_valid(anthropic_client:config(), string(), #{
-    atom() | binary() => json:encode_value()
-}) ->
+-spec open_stream_valid(anthropic_client:config(), api_request()) ->
     {ok, anthropic_stream:stream()} | {error, term()}.
-open_stream_valid(Client, Url, Body) ->
-    Timeout = maps:get(timeout, Client, #{}),
+open_stream_valid(Client, Request) ->
+    Timeout = maps:merge(maps:get(timeout, Client, #{}), maps:get(timeout, Request, #{})),
     Deadline =
         case maps:get(total_ms, Timeout, undefined) of
             undefined -> infinity;
@@ -440,8 +443,7 @@ open_stream_valid(Client, Url, Body) ->
     Run = fun(Ref) ->
         Clock = deadline_clock(Deadline),
         Rejected = atomics:new(1, []),
-        Request = #{method => post, path => list_to_binary(Url), body => #{json => Body}},
-        Retries = maps:get(max_retries, Client),
+        Retries = maps:get(max_retries, Request, maps:get(max_retries, Client)),
         Event = #{method => post, request_id => Ref},
         trace(Client, Event#{event => operation_start}, Deadline),
         Outcome = anthropic_retry:run(
@@ -505,7 +507,7 @@ discard_stream({error, _}) ->
 open_sse_attempt(Client, #{method := Method, path := Path} = Request, #{
     ref := Ref, deadline := Deadline, timeout := Timeout, sent := Sent
 }) ->
-    Headers = apply_request_headers(
+    Headers = anthropic_credentials:apply_request_headers(
         client_headers(Client, [{"accept", "text/event-stream"}]), maps:get(headers, Request, [])
     ),
     Wire = wire_body(binary_to_list(Path), Headers, Method, maps:get(body, Request, none)),
@@ -549,11 +551,15 @@ sse_fallback({ok, {{_, 200, _}, Headers, Bytes}}, Client, Ref) when is_binary(By
         undefined ->
             not_a_stream(Bytes);
         Type ->
-            case sse_content_type(Type) of
+            case anthropic_stream:validate_content_type(Type) of
                 ok ->
                     {ok,
                         anthropic_stream:from_bytes(Bytes, #{
-                            hook => maps:get(tracing, Client, disabled), ref => Ref
+                            hook => maps:get(tracing, Client, disabled),
+                            ref => Ref,
+                            metadata => anthropic_http_entity:observed_metadata(
+                                200, Headers, undefined
+                            )
                         })};
                 _ ->
                     not_a_stream(Bytes)
@@ -1019,7 +1025,7 @@ buffered_attempt(
 ) ->
     case anthropic_callback:check(Ref, Deadline) of
         ok ->
-            Initial = apply_request_headers(
+            Initial = anthropic_credentials:apply_request_headers(
                 client_headers(Client, []), maps:get(headers, Request, [])
             ),
             Headers =
@@ -1151,28 +1157,6 @@ send_attempt(Client, Method, Wire, Options, #{ref := Ref, deadline := Deadline, 
         {error, _} = Error ->
             Error
     end.
-
--doc "Replace case-insensitive inherited fields and retain repeated surviving call values.".
--spec apply_request_headers([{string(), string()}], [anthropic_client:header()]) ->
-    [{string(), string()}].
-apply_request_headers(Base, Headers) ->
-    Keys = [binary_to_list(string:lowercase(Name)) || #{name := Name} <- Headers],
-    Existing = [
-        {Name, Value}
-     || {Name, Value} <- Base, not lists:member(string:lowercase(Name), Keys)
-    ],
-    Effective = lists:foldl(
-        fun
-            (#{name := Name, value := omit}, Acc) ->
-                Lower = binary_to_list(string:lowercase(Name)),
-                [{Key, Value} || {Key, Value} <- Acc, Key =/= Lower];
-            (#{name := Name, value := Value}, Acc) ->
-                [{binary_to_list(string:lowercase(Name)), binary_to_list(Value)} | Acc]
-        end,
-        [],
-        Headers
-    ),
-    Existing ++ lists:reverse(Effective).
 
 -doc "Encode a body and move Content-Type into the HTTP client tuple.".
 -spec wire_body(string(), header_fields(), method(), body()) -> request().
@@ -1626,9 +1610,19 @@ open_sse_wire(
             End = min(deadline(maps:get(receive_ms, Options)), Deadline),
             case wire_event(Handle, End) of
                 {headers, nofin, 200, Headers} ->
-                    case sse_content_type(proplists:get_value("content-type", Headers)) of
+                    case
+                        anthropic_stream:validate_content_type(
+                            proplists:get_value("content-type", Headers)
+                        )
+                    of
                         ok ->
-                            Observer = #{hook => maps:get(tracing, Client, disabled), ref => Ref},
+                            Observer = #{
+                                hook => maps:get(tracing, Client, disabled),
+                                ref => Ref,
+                                metadata => anthropic_http_entity:observed_metadata(
+                                    200, Headers, maps:get(protocol, Handle)
+                                )
+                            },
                             Stream = anthropic_stream:from_wire(Handle, Read, Observer),
                             _ = put({sse_reader, Ref}, Stream),
                             {ok, {{"HTTP/1.1", 200, ""}, Headers, {stream, Stream}}};
@@ -1640,17 +1634,6 @@ open_sse_wire(
             end;
         {error, _} = Error ->
             Error
-    end.
-
--doc "Accept absent SSE content type or text/event-stream with optional parameters.".
--spec sse_content_type(string() | undefined) -> ok | {error, {invalid_content_type, string()}}.
-sse_content_type(undefined) ->
-    ok;
-sse_content_type(Value) ->
-    [Type | _] = string:split(Value, ";"),
-    case string:lowercase(string:trim(Type)) of
-        "text/event-stream" -> ok;
-        _ -> {error, {invalid_content_type, Value}}
     end.
 
 -doc "Read available SSE bytes and keep the connection lease until EOF or explicit close.".

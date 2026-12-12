@@ -32,23 +32,37 @@ and derived ones atom keys, so a clause can only match the kind it means.
 
 Like `anthropic_stream`, it must be read from the process that opened it.
 
-Unlike `MessageStream`, the stream is a value, not a mutable object: each
-`next/1` returns the stream to continue with, and the stream is read once.
-`text_stream/3`, `get_final_message/1` and `get_final_text/1` read it to the
-end, so it cannot be read again after them.
+Thread the continuation returned by `next/1` through the reader. The response
+bytes are consumed once. After confirmed EOF, the same owner can read the
+cached final message, local projections or text until it closes the stream.
 """.
 
 -export([
     new/1,
+    new/2,
+    new/3,
+    new/4,
     next/1,
     current_message_snapshot/1,
     get_final_message/1,
     get_final_text/1,
     text_stream/3,
-    close/1
+    close/1,
+    parsed_snapshot/1,
+    parsed_snapshot/2,
+    until_done/1,
+    metadata/1,
+    valid_snapshot_limits/1,
+    get_final_parsed_message/1
 ]).
 
--export_type([stream/0, item/0]).
+-export_type([stream/0, item/0, snapshot_limits/0, snapshot_error/0]).
+
+-define(DEFAULT_SNAPSHOT_BYTES, 1048576).
+
+-type snapshot_limits() :: #{max_parse_bytes => 0..4294967295 | undefined}.
+-type snapshot_error() ::
+    invalid_event | anthropic_partial_json:decode_error() | {invalid_option, snapshot_limits}.
 
 -doc "A raw event of the API, or an event derived from it.".
 -type item() :: anthropic_stream:event() | anthropic_message_accumulator:derived_event().
@@ -58,7 +72,13 @@ end, so it cannot be read again after them.
     raw := anthropic_stream:stream(),
     snapshot := anthropic_message_accumulator:snapshot(),
     pending := [item()],
-    stopped := boolean()
+    stopped := boolean(),
+    snapshot_limit := non_neg_integer(),
+    format := anthropic_structured_output:format(),
+    parsed := [anthropic_structured_output:projection()],
+    dialect := anthropic_message_accumulator:dialect(),
+    tool_mode := anthropic_partial_json:mode(),
+    terminal := ets:tid()
 }.
 
 -doc """
@@ -69,7 +89,115 @@ stream with.
 """.
 -spec new(Raw :: anthropic_stream:stream()) -> stream().
 new(Raw) ->
-    #{raw => Raw, snapshot => undefined, pending => [], stopped => false}.
+    #{
+        raw => Raw,
+        snapshot => undefined,
+        pending => [],
+        stopped => false,
+        snapshot_limit => ?DEFAULT_SNAPSHOT_BYTES,
+        format => omit,
+        parsed => [],
+        dialect => stable,
+        tool_mode => partial,
+        terminal => ets:new(?MODULE, [set, private])
+    }.
+
+-doc "Wrap an owned raw stream with a bound on automatic tool snapshot parsing.".
+-spec new(anthropic_stream:stream(), snapshot_limits()) ->
+    {ok, stream()} | {error, {invalid_option, snapshot_limits}}.
+new(Raw, Options) ->
+    new(Raw, Options, omit).
+
+-doc "Keep the selected local format independent of the wire schema override.".
+-spec new(anthropic_stream:stream(), snapshot_limits(), anthropic_structured_output:format()) ->
+    {ok, stream()} | {error, {invalid_option, snapshot_limits}}.
+new(Raw, Options, Format) ->
+    new(Raw, Options, Format, #{dialect => stable, tool_mode => partial}).
+
+-type replay_options() :: #{
+    dialect := anthropic_message_accumulator:dialect(), tool_mode := anthropic_partial_json:mode()
+}.
+
+-doc "Select a dialect explicitly for pinned beta event replay without opening a beta resource.".
+-spec new(
+    anthropic_stream:stream(),
+    snapshot_limits(),
+    anthropic_structured_output:format(),
+    replay_options()
+) -> {ok, stream()} | {error, {invalid_option, snapshot_limits}}.
+new(Raw, Options, Format, #{dialect := Dialect, tool_mode := ToolMode}) ->
+    case snapshot_limit(Options) of
+        {ok, Limit} ->
+            {ok, (new(Raw))#{
+                snapshot_limit := Limit, format := Format, dialect := Dialect, tool_mode := ToolMode
+            }};
+        {error, _} = Error ->
+            Error
+    end.
+
+-doc "Project a derived text event's JSON prefix with the default parser budget.".
+-spec parsed_snapshot(item()) -> {ok, json:decode_value()} | {error, snapshot_error()}.
+parsed_snapshot(Event) ->
+    parsed_snapshot(Event, #{}).
+
+-doc "Project a derived text event, including a trailing value string, within the supplied budget.".
+-spec parsed_snapshot(item(), snapshot_limits()) ->
+    {ok, json:decode_value()} | {error, snapshot_error()}.
+parsed_snapshot(#{type := text, snapshot := Bytes}, Options) when is_binary(Bytes) ->
+    case snapshot_limit(Options) of
+        {ok, Limit} -> anthropic_partial_json:decode(Bytes, trailing_strings, Limit);
+        {error, _} = Error -> Error
+    end;
+parsed_snapshot(_, _) ->
+    {error, invalid_event}.
+
+-doc "Resolve an optional byte bound and reject unexpected parser options.".
+-spec snapshot_limit(term()) ->
+    {ok, non_neg_integer()} | {error, {invalid_option, snapshot_limits}}.
+snapshot_limit(Options) when is_map(Options) ->
+    case maps:keys(Options) -- [max_parse_bytes] of
+        [] ->
+            case maps:get(max_parse_bytes, Options, undefined) of
+                undefined -> {ok, ?DEFAULT_SNAPSHOT_BYTES};
+                Limit when is_integer(Limit), Limit >= 0, Limit =< 4294967295 -> {ok, Limit};
+                _ -> {error, {invalid_option, snapshot_limits}}
+            end;
+        _ ->
+            {error, {invalid_option, snapshot_limits}}
+    end;
+snapshot_limit(_) ->
+    {error, {invalid_option, snapshot_limits}}.
+
+-doc "Check a stream snapshot budget before acquiring an HTTP response.".
+-spec valid_snapshot_limits(term()) -> boolean().
+valid_snapshot_limits(Options) ->
+    case snapshot_limit(Options) of
+        {ok, _} -> true;
+        {error, _} -> false
+    end.
+
+-doc "Drain the stream until the final message and transport cleanup are confirmed.".
+-spec until_done(stream()) -> ok | {error, term()}.
+until_done(Stream) ->
+    case get_final_message(Stream) of
+        {ok, _} -> ok;
+        {error, _} = Error -> Error
+    end.
+
+-doc "Add a projection to a tool delta without modifying its legacy binary snapshot.".
+-spec with_tool_snapshot(item(), non_neg_integer(), anthropic_partial_json:mode()) -> item().
+with_tool_snapshot(#{type := input_json, snapshot := Bytes} = Item, Limit, Mode) ->
+    case anthropic_partial_json:decode(Bytes, Mode, Limit) of
+        {ok, Value} -> Item#{parsed_snapshot => Value};
+        {error, _} -> Item
+    end;
+with_tool_snapshot(Item, _, _) ->
+    Item.
+
+-doc "Return the response observed when opening the underlying SSE stream.".
+-spec metadata(stream()) -> anthropic_http:metadata().
+metadata(#{raw := Raw}) ->
+    anthropic_stream:metadata(Raw).
 
 -doc """
 Returns the next item of the stream.
@@ -87,30 +215,152 @@ far as it got. A body without any event is `eos`, which
 `get_final_message/1` reports as `{error, empty_stream}`.
 """.
 -spec next(Stream :: stream()) -> {ok, item(), stream()} | eos | {error, term()}.
-next(#{pending := [Item | Rest]} = Stream) ->
+next(#{terminal := Table} = Stream) ->
+    case ets:info(Table, owner) of
+        Owner when Owner =:= self() -> next_owned(Stream);
+        undefined -> {error, stream_closed};
+        _ -> {error, invalid_stream_owner}
+    end.
+
+-doc "Deliver pending items or consume the raw stream without replaying cached terminal bytes.".
+-spec next_owned(stream()) -> {ok, item(), stream()} | eos | {error, term()}.
+next_owned(#{terminal := Table} = Stream) ->
+    case ets:lookup(Table, final) of
+        [{final, {ok, _}}] -> eos;
+        [{final, {error, empty_stream}}] -> eos;
+        [{final, {error, _} = Error}] -> Error;
+        [] -> read_next(Stream)
+    end.
+
+-doc "Deliver a pending item, read a raw item or store the confirmed terminal outcome.".
+-spec read_next(stream()) -> {ok, item(), stream()} | eos | {error, term()}.
+read_next(#{pending := [Item | Rest]} = Stream) ->
     {ok, Item, Stream#{pending := Rest}};
-next(#{raw := Raw, snapshot := Snapshot, stopped := Stopped} = Stream) ->
-    case anthropic_stream:next(Raw) of
+read_next(#{raw := Raw, snapshot := Snapshot, stopped := Stopped, dialect := Dialect} = Stream) ->
+    Read =
+        try
+            anthropic_stream:next(Raw)
+        catch
+            _:_ -> invalid_decoder
+        end,
+    case Read of
         {ok, Event, NewRaw} ->
-            case anthropic_message_accumulator:accumulate(Event, Snapshot) of
-                {ok, Updated} ->
-                    Items = anthropic_message_accumulator:build_events(Event, Updated),
-                    next(Stream#{
-                        raw := NewRaw,
-                        snapshot := Updated,
-                        pending := Items,
-                        stopped := Stopped orelse is_message_stop(Event)
-                    });
-                {error, _} = Error ->
-                    _ = anthropic_stream:close(NewRaw),
-                    Error
+            try
+                case anthropic_message_accumulator:accumulate(Event, Snapshot, Dialect) of
+                    {ok, Updated} ->
+                        Limit = maps:get(snapshot_limit, Stream),
+                        Items = [
+                            with_tool_snapshot(Item, Limit, maps:get(tool_mode, Stream))
+                         || Item <- anthropic_message_accumulator:build_events(
+                                Event, Updated, Dialect
+                            )
+                        ],
+                        advance(Event, Stream#{
+                            raw := NewRaw,
+                            snapshot := Updated,
+                            pending := Items,
+                            stopped := Stopped orelse is_message_stop(Event)
+                        });
+                    {error, _} = Error ->
+                        processing_failure(Stream#{raw := NewRaw}, Error)
+                end
+            catch
+                _:_ -> processing_failure(Stream#{raw := NewRaw}, {error, stream_projection_failed})
             end;
+        invalid_decoder ->
+            processing_failure(Stream, {error, stream_decoding_failed});
         eos when Stopped; Snapshot =:= undefined ->
+            remember(Stream, final_result(Stream)),
             eos;
         eos ->
-            {error, {incomplete_message, Snapshot}};
-        Other ->
-            Other
+            Error = {error, {incomplete_message, Snapshot}},
+            remember(Stream, Error),
+            Error;
+        {error, _} = Error ->
+            remember(Stream, Error),
+            Error
+    end.
+
+-doc "Release the lease and cache the primary error with its cleanup outcome when required.".
+-spec processing_failure(stream(), {error, term()}) -> {error, term()}.
+processing_failure(#{raw := Raw} = Stream, {error, Reason} = Error) ->
+    Cleanup =
+        case anthropic_stream:close(Raw) of
+            ok -> confirmed;
+            {error, _} -> unconfirmed
+        end,
+    WithCleanup = {error, {stream_error, #{reason => Reason, cleanup => Cleanup}}},
+    Result =
+        case {Reason, Cleanup} of
+            {{invalid_stream_event, _}, _} -> WithCleanup;
+            {stream_projection_failed, _} -> WithCleanup;
+            {stream_decoding_failed, _} -> WithCleanup;
+            {_, confirmed} -> Error;
+            {_, unconfirmed} -> WithCleanup
+        end,
+    remember(Stream, Result),
+    Result.
+
+-doc "Attach validated local projections to derived stop events while preserving the wire snapshot.".
+-spec advance(anthropic_stream:event(), stream()) -> {ok, item(), stream()} | eos | {error, term()}.
+advance(
+    #{<<"type">> := <<"content_block_stop">>, <<"index">> := Index},
+    #{
+        pending := [#{content_block := #{<<"type">> := <<"text">>, <<"text">> := Text}} = Stop],
+        format := Format,
+        parsed := Earlier
+    } = Stream
+) when Format =/= omit ->
+    case anthropic_structured_output:value(Text, Format) of
+        {ok, Value} ->
+            Projection = #{index => Index, value => Value},
+            next(Stream#{
+                parsed := [Projection | Earlier], pending := [Stop#{parsed_output => Value}]
+            });
+        {error, Reason} ->
+            structured_failure(Stream, Index, Reason)
+    end;
+advance(
+    #{<<"type">> := <<"message_stop">>},
+    #{pending := [Stop], format := Format, parsed := Earlier} = Stream
+) when Format =/= omit ->
+    next(Stream#{pending := [Stop#{parsed_output => lists:reverse(Earlier)}]});
+advance(_, Stream) ->
+    next(Stream).
+
+-doc "Preserve the observed snapshot and prior projections when a block fails validation.".
+-spec structured_failure(stream(), non_neg_integer(), anthropic_structured_output:reason()) ->
+    {error, anthropic_structured_output:failure()}.
+structured_failure(#{raw := Raw, snapshot := Message, parsed := Earlier} = Stream, Index, Reason) ->
+    Cleanup =
+        case anthropic_stream:close(Raw) of
+            ok -> confirmed;
+            {error, _} -> unconfirmed
+        end,
+    Error =
+        {error,
+            {structured_output_error, #{
+                index => Index,
+                reason => Reason,
+                metadata => metadata(Stream),
+                cleanup => Cleanup,
+                partial => #{message => Message, parsed_output => lists:reverse(Earlier)}
+            }}},
+    remember(Stream, Error),
+    Error.
+
+-doc "Read to the confirmed terminal message and return its separate local projections.".
+-spec get_final_parsed_message(stream()) ->
+    {ok, anthropic_structured_output:parsed_message()} | {error, term()}.
+get_final_parsed_message(#{terminal := Table} = Stream) ->
+    case next(Stream) of
+        {ok, _, Next} ->
+            get_final_parsed_message(Next);
+        eos ->
+            [{final, Result}] = ets:lookup(Table, final),
+            Result;
+        {error, _} = Error ->
+            Error
     end.
 
 -doc """
@@ -132,9 +382,8 @@ when `message_stop` arrived, an error of `next/1` such as
 -spec get_final_message(Stream :: stream()) ->
     {ok, anthropic_message_accumulator:message()} | {error, term()}.
 get_final_message(Stream) ->
-    case next(Stream) of
-        {ok, _, NewStream} -> get_final_message(NewStream);
-        eos -> final_snapshot(current_message_snapshot(Stream));
+    case get_final_parsed_message(Stream) of
+        {ok, #{message := Message}} -> {ok, Message};
         {error, _} = Error -> Error
     end.
 
@@ -202,8 +451,13 @@ text_stream(Fun, Acc, Stream) ->
 
 -doc "Closes the stream before it has ended, see `anthropic_stream:close/1`.".
 -spec close(Stream :: stream()) -> ok | {error, cleanup_timeout | invalid_stream_owner}.
-close(#{raw := Raw}) ->
-    anthropic_stream:close(Raw).
+close(#{raw := Raw, terminal := Table}) ->
+    Result = anthropic_stream:close(Raw),
+    case ets:info(Table, owner) of
+        Owner when Owner =:= self() -> true = ets:delete(Table);
+        _ -> ok
+    end,
+    Result.
 
 %% ===================
 %% Internal functions
@@ -216,10 +470,17 @@ is_message_stop(#{<<"type">> := <<"message_stop">>}) ->
 is_message_stop(_) ->
     false.
 
--doc "The snapshot of an ended stream as its result.".
--spec final_snapshot(anthropic_message_accumulator:snapshot()) ->
-    {ok, anthropic_message_accumulator:message()} | {error, empty_stream}.
-final_snapshot(undefined) ->
+-doc "Return the observed terminal snapshot and projections after confirmed raw EOF.".
+-spec final_result(stream()) ->
+    {ok, anthropic_structured_output:parsed_message()} | {error, empty_stream}.
+final_result(#{snapshot := undefined}) ->
     {error, empty_stream};
-final_snapshot(Message) ->
-    {ok, Message}.
+final_result(#{snapshot := Message, parsed := Parsed}) ->
+    {ok, #{message => Message, parsed_output => lists:reverse(Parsed)}}.
+
+-doc "Retain one terminal outcome until explicit close or owner death.".
+-spec remember(stream(), {ok, anthropic_structured_output:parsed_message()} | {error, term()}) ->
+    ok.
+remember(#{terminal := Table}, Result) ->
+    true = ets:insert(Table, {final, Result}),
+    ok.

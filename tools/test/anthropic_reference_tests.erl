@@ -40,6 +40,7 @@ run() ->
     } =
         anthropic_reference:audit(Old, [Good, Good, Bad], "."),
     owner_checks(Old, Good, binary:copy(<<"b">>, 40)),
+    wrapper_mapping(),
     package_mapping_checks(),
     scoped_descriptor_checks(),
     binding_diffs(),
@@ -54,6 +55,35 @@ run() ->
         inventory_sha256 := ExpectedHash
     } = anthropic_reference:manifest(Catalog, Tag, Pin, <<"fixture-url">>),
     io:put_chars("reference regressions passed\n").
+
+-doc "Require a real wrapper assignment, owner and source line for each mode binding.".
+-spec wrapper_mapping() -> ok.
+wrapper_mapping() ->
+    File = <<"fixture.py">>,
+    Class = <<"MessagesWithRawResponse">>,
+    Pin = binary:copy(<<"a">>, 40),
+    Row = #{<<"file">> => File, <<"class">> => Class, <<"line">> => 4},
+    Anchor = Row#{<<"name">> => <<"create">>},
+    Owner = #{
+        <<"id">> => <<"RAW-0001">>,
+        <<"key">> => <<"fixture.py:Messages.create:RAW">>,
+        <<"source">> => [
+            Row#{<<"assignment">> => <<"self.create = to_raw_response_wrapper(messages.create)">>}
+        ]
+    },
+    Catalog = #{<<"pin">> => Pin, <<"resources">> => [], <<"stable_wrappers">> => [Anchor]},
+    Registry = #{<<"reference">> => Pin, <<"tasks">> => [Owner]},
+    Binding = #{
+        <<"source">> => <<"fixture.py:MessagesWithRawResponse.create">>,
+        <<"line">> => 4,
+        <<"mfas">> => [<<"anthropic_client:new/1">>],
+        <<"owner">> => <<"RAW-0001">>
+    },
+    #{<<"invalid">> := [], <<"stale">> := [], <<"ownership">> := #{<<"failures">> := []}} =
+        anthropic_reference:audit(Catalog, [Binding], ".", Registry),
+    #{<<"ownership">> := #{<<"failures">> := [#{<<"reason">> := <<"owner_source_mismatch">>}]}} =
+        anthropic_reference:audit(Catalog, [Binding#{<<"line">> := 5}], ".", Registry),
+    ok.
 
 -spec owner_checks(map(), map(), binary()) -> ok.
 owner_checks(Catalog, Good, Pin) ->

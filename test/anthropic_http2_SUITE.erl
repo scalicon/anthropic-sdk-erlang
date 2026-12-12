@@ -10,7 +10,10 @@
     protocol_modes/1,
     concurrent_streams/1,
     owner_death_neighbor/1,
+    malformed_block_neighbor/1,
     lazy_owner_death_neighbor/1,
+    batch_owner_death_neighbor/1,
+    batch_fragmented_jsonl/1,
     bounded_entities/1,
     early_upload_neighbor/1,
     early_upload_http1/1,
@@ -24,7 +27,10 @@
         protocol_modes
         | concurrent_streams
         | owner_death_neighbor
+        | malformed_block_neighbor
         | lazy_owner_death_neighbor
+        | batch_owner_death_neighbor
+        | batch_fragmented_jsonl
         | bounded_entities
         | early_upload_neighbor
         | early_upload_http1
@@ -37,7 +43,10 @@ all() ->
         protocol_modes,
         concurrent_streams,
         owner_death_neighbor,
+        malformed_block_neighbor,
         lazy_owner_death_neighbor,
+        batch_owner_death_neighbor,
+        batch_fragmented_jsonl,
         bounded_entities,
         early_upload_neighbor,
         early_upload_http1,
@@ -106,6 +115,77 @@ owner_death_neighbor(Config) ->
         ok
     end).
 
+-doc "Release malformed typed SSE on the same H2 connection as a live neighboring request.".
+-spec malformed_block_neighbor(list()) -> ok.
+malformed_block_neighbor(Config) ->
+    with_fixture(Config, fun(Client) ->
+        Neighbor = request(Client, <<"/hold">>),
+        {Peer, Connection} = observed(<<"/v1/hold">>, 'HTTP/2'),
+        #{base_url := Base} = anthropic_client:config(Client),
+        {ok, View} = anthropic_client:copy(Client, #{
+            base_url => lists:sublist(Base, length(Base) - 2)
+        }),
+        lists:foreach(
+            fun(Block) -> malformed_h2_block(View, Connection, Block) end,
+            [
+                #{type => <<"text">>, text => 42},
+                #{type => <<"thinking">>, thinking => null},
+                #{type => <<"text">>, text => <<>>, citations => 42}
+            ]
+        ),
+        true = is_process_alive(Connection),
+        Peer ! release,
+        {error, {invalid_response, <<"released">>}} = result(Neighbor),
+        ok
+    end).
+
+-doc "Feed one malformed block and verify cancellation while the reader remains alive.".
+-spec malformed_h2_block(anthropic_client:client(), pid(), #{atom() => json:encode_value()}) -> ok.
+malformed_h2_block(Client, Connection, Block) ->
+    Parent = self(),
+    {Owner, Monitor} = spawn_monitor(fun() ->
+        {ok, Stream} = anthropic_client_messages:stream(Client, #{
+            model => <<"fixture">>, max_tokens => 1, messages => []
+        }),
+        Failure =
+            {error,
+                {stream_error, #{
+                    reason := {invalid_stream_event, <<"content_block_start">>},
+                    cleanup := confirmed
+                }}} = anthropic_message_stream:get_final_message(Stream),
+        Failure = anthropic_message_stream:next(Stream),
+        Parent ! {malformed_released, self()},
+        receive
+            stop -> ok
+        end
+    end),
+    try
+        {Handler, Connection} = observed(<<"/v1/messages">>, 'HTTP/2'),
+        HandlerMonitor = monitor(process, Handler),
+        Start = #{type => <<"message_start">>, message => #{content => []}},
+        Bad = #{type => <<"content_block_start">>, index => 0, content_block => Block},
+        Handler !
+            {chunk, [
+                <<"data: ">>, json:encode(Start), <<"\n\ndata: ">>, json:encode(Bad), <<"\n\n">>
+            ]},
+        receive
+            {malformed_released, Owner} -> ok
+        after 3000 -> error(no_malformed_error)
+        end,
+        receive
+            {'DOWN', HandlerMonitor, process, Handler, _} -> ok
+        after 3000 -> error(no_release)
+        end,
+        Owner ! stop,
+        receive
+            {'DOWN', Monitor, process, Owner, normal} -> ok
+        after 3000 -> error(owner_alive)
+        end
+    after
+        exit(Owner, kill),
+        _ = demonitor(Monitor, [flush])
+    end.
+
 -doc "Cancel a handed-off lazy Body on owner DOWN and preserve a neighboring H2 request.".
 -spec lazy_owner_death_neighbor(list()) -> ok.
 lazy_owner_death_neighbor(Config) ->
@@ -115,6 +195,78 @@ lazy_owner_death_neighbor(Config) ->
         }),
         #{status := 200, protocol := http2} = anthropic_body:metadata(Body),
         ok
+    end).
+
+-doc "Open both Batches results exchanges over H2 and cancel the download while another stream lives.".
+-spec batch_owner_death_neighbor(list()) -> ok.
+batch_owner_death_neighbor(Config) ->
+    owner_death_neighbor(Config, <<"/v1/chunks">>, fun(Client) ->
+        {ok, Body} = anthropic_client_messages_batches:results(Client, <<"b">>, #{mode => lazy}),
+        #{status := 200, protocol := http2} = Metadata = anthropic_body:metadata(Body),
+        false = maps:is_key(request_id, Metadata),
+        ok
+    end).
+
+-doc "Fold JSONL across H2 frames, preserving split UTF-8 and the first records on malformed input.".
+-spec batch_fragmented_jsonl(list()) -> ok.
+batch_fragmented_jsonl(Config) ->
+    with_fixture(Config, fun(Client) ->
+        #{base_url := Base} = anthropic_client:config(Client),
+        {ok, View} = anthropic_client:with_options(Client, #{
+            base_url => lists:sublist(Base, length(Base) - 2)
+        }),
+        Parent = self(),
+        Tag = make_ref(),
+        {Owner, Monitor} = spawn_monitor(fun() ->
+            {ok, Body} = anthropic_client_messages_batches:results(View, <<"b">>, #{mode => lazy}),
+            Fold = fun(#{<<"custom_id">> := Id}, Acc) ->
+                Parent ! {Tag, Id},
+                {cont, [Id | Acc]}
+            end,
+            try
+                Parent ! {Tag, anthropic_body:fold_jsonl(Body, Fold, [])}
+            after
+                ok = anthropic_body:close(Body)
+            end
+        end),
+        try
+            {_, Connection} = observed(<<"/v1/messages/batches/b">>, 'HTTP/2'),
+            {Handler, Connection} = observed(<<"/v1/chunks">>, 'HTTP/2'),
+            Handler ! {chunk, <<"{\"custom_id\":\"first\"}\r\n{\"custom_id\":\"", 195>>},
+            receive
+                {Tag, <<"first">>} -> ok
+            after 3000 -> error(jsonl_first_record_not_incremental)
+            end,
+            Handler ! {finish, <<169, "\"}\nbroken\n">>},
+            Unicode = <<195, 169>>,
+            receive
+                {Tag, Unicode} -> ok
+            after 3000 -> error(jsonl_second_record_missing)
+            end,
+            receive
+                {Tag,
+                    {error,
+                        {jsonl_error, #{
+                            reason := invalid_json,
+                            line := 3,
+                            cleanup := confirmed,
+                            partial := #{
+                                acc := [Unicode, <<"first">>],
+                                records_delivered := 2,
+                                bytes := <<"broken">>
+                            }
+                        }}}} ->
+                    ok
+            after 3000 -> error(jsonl_partial_error_missing)
+            end,
+            receive
+                {'DOWN', Monitor, process, Owner, normal} -> ok
+            after 3000 -> error(jsonl_owner_not_released)
+            end
+        after
+            exit(Owner, kill),
+            _ = demonitor(Monitor, [flush])
+        end
     end).
 
 -doc "Check raw buffering and lazy pulls on both negotiated TLS protocols.".
@@ -171,6 +323,11 @@ count_body(Body, Total) ->
 -doc "Observe two requests sharing a connection and await cancellation after the stream owner exits.".
 -spec owner_death_neighbor(list(), fun((anthropic_client:client()) -> ok)) -> ok.
 owner_death_neighbor(Config, Open) ->
+    owner_death_neighbor(Config, <<"/v1/messages">>, Open).
+
+-doc "Wait for a selected public stream, then prove cancellation stays local to its H2 request.".
+-spec owner_death_neighbor(list(), binary(), fun((anthropic_client:client()) -> ok)) -> ok.
+owner_death_neighbor(Config, Path, Open) ->
     with_fixture(Config, fun(Client) ->
         Parent = self(),
         #{base_url := Base} = anthropic_client:config(Client),
@@ -184,7 +341,7 @@ owner_death_neighbor(Config, Open) ->
                 wait -> ok
             end
         end),
-        {Handler, Connection} = observed(<<"/v1/messages">>, 'HTTP/2'),
+        {Handler, Connection} = observed(Path, 'HTTP/2'),
         receive
             {stream_ready, Owner} -> ok
         after 3000 -> error(no_stream_handoff)

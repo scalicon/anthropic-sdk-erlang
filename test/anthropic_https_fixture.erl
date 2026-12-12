@@ -21,7 +21,9 @@
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, format_status/1]).
 
 -type headers() :: #{binary() => binary()}.
--type response() :: #{status := 200..599, headers := headers(), body := binary()}.
+-type response() :: #{
+    status := 200..599, headers := headers(), body := binary(), cookies => [binary()]
+}.
 -type expectation() :: #{
     method => binary(), query => binary(), headers => headers(), body => binary()
 }.
@@ -270,15 +272,7 @@ respond(_, Req, Info, #{capture := Table, replies := Replies}) ->
     {Cookies, Other} = maps:take(<<"set-cookie">>, Headers#{
         <<"set-cookie">> => maps:get(<<"set-cookie">>, Headers, [])
     }),
-    WithCookies = lists:foldl(
-        fun(Cookie, Acc) ->
-            [Name, Value] = binary:split(Cookie, <<"=">>),
-            cowboy_req:set_resp_cookie(Name, Value, Acc)
-        end,
-        Req,
-        Cookies
-    ),
-    cowboy_req:reply(Status, Other, Body, WithCookies);
+    cowboy_req:reply(Status, Other, Body, add_cookies(Cookies, Req));
 respond(_, Req, Info, #{capture := Table, script := Script, owner := Owner}) ->
     _ = capture(Table, Info),
     _ =
@@ -298,8 +292,10 @@ respond(_, Req, Info, #{capture := Table, script := Script, owner := Owner}) ->
     stream_script(Script, Req, false);
 respond(_, Req, Info, #{scenario := Pid}) ->
     case gen_server:call(Pid, {request, Info}) of
-        {ok, #{status := Status, headers := Headers, body := Body}} ->
-            cowboy_req:reply(Status, Headers, Body, Req);
+        {ok, #{status := Status, headers := Headers, body := Body} = Response} ->
+            cowboy_req:reply(
+                Status, Headers, Body, add_cookies(maps:get(cookies, Response, []), Req)
+            );
         {error, Diagnostic} ->
             Body = iolist_to_binary(io_lib:format("Fixture scenario: ~p", [Diagnostic])),
             cowboy_req:reply(500, #{<<"content-type">> => <<"text/plain">>}, Body, Req)
@@ -314,12 +310,31 @@ respond(<<"/v1/hold">>, Req, _, Settings) ->
 respond(<<"/v1/messages">>, Req, _, Settings) ->
     Stream = cowboy_req:stream_reply(200, #{<<"content-type">> => <<"text/event-stream">>}, Req),
     chunks(Stream, Settings);
+respond(<<"/v1/messages/batches/b">>, Req, _, _) ->
+    cowboy_req:reply(
+        200,
+        #{<<"content-type">> => <<"application/json">>, <<"request-id">> => <<"batch-retrieve">>},
+        <<"{\"id\":\"b\",\"results_url\":\"/v1/chunks\"}">>,
+        Req
+    );
 respond(<<"/v1/chunks">>, Req, _, Settings) ->
     Stream = cowboy_req:stream_reply(200, #{}, Req),
     notify(Settings, {fixture_stream, self()}),
     chunks(Stream, Settings);
 respond(_, Req, _, _) ->
     cowboy_req:reply(404, #{}, <<>>, Req).
+
+-doc "Emit separate Set-Cookie fields through the same Cowboy reply path for route and canned fixtures.".
+-spec add_cookies([binary()], cowboy_req:req()) -> cowboy_req:req().
+add_cookies(Cookies, Req) ->
+    lists:foldl(
+        fun(Cookie, Acc) ->
+            [Name, Value] = binary:split(Cookie, <<"=">>),
+            cowboy_req:set_resp_cookie(Name, Value, Acc)
+        end,
+        Req,
+        Cookies
+    ).
 
 read_body(Req, Acc) ->
     case cowboy_req:read_body(Req) of
@@ -456,10 +471,29 @@ valid_step(#{response := #{status := Status, headers := Headers, body := Body} =
         end,
         maps:keys(Step)
     ) andalso
-        map_size(Response) =:= 3 andalso is_integer(Status) andalso
+        (maps:keys(Response) -- [status, headers, body, cookies]) =:= [] andalso
+        valid_cookies(maps:get(cookies, Response, [])) andalso is_integer(Status) andalso
         Status >= 200 andalso Status =< 599 andalso is_binary(Body) andalso
         valid_headers(Headers) andalso valid_expectation(maps:get(expect, Step, #{}));
 valid_step(_) ->
+    false.
+
+-doc "Validate the small test fixture cookie representation before starting a listener.".
+-spec valid_cookies(term()) -> boolean().
+valid_cookies(Cookies) when is_list(Cookies) ->
+    lists:all(
+        fun
+            (Cookie) when is_binary(Cookie) ->
+                case binary:split(Cookie, <<"=">>) of
+                    [<<_, _/binary>>, _] -> true;
+                    _ -> false
+                end;
+            (_) ->
+                false
+        end,
+        Cookies
+    );
+valid_cookies(_) ->
     false.
 
 -spec valid_expectation(term()) -> boolean().

@@ -78,6 +78,7 @@ Client configuration for the Anthropic API.
     protocols => [http | http2, ...],
     transport_limits => anthropic_limits:settings(),
     body_limits => anthropic_body:limits(),
+    inline_source_limits => anthropic_inline_source:limits(),
     transport => anthropic_transport_adapter:adapter(),
     tracing => anthropic_http:tracing(),
     middleware => [anthropic_http:middleware()],
@@ -107,6 +108,7 @@ Client configuration for the Anthropic API.
     protocols => [http | http2, ...],
     transport_limits => anthropic_limits:options(),
     body_limits => anthropic_body:limits(),
+    inline_source_limits => anthropic_inline_source:limits(),
     transport => anthropic_transport_adapter:adapter(),
     tracing => anthropic_http:tracing(),
     middleware => [anthropic_http:middleware()],
@@ -337,14 +339,16 @@ copy_configuration(Settings, Input) ->
             maps:is_key(transport, Options),
             maps:is_key(transport_limits, Options),
             anthropic_body:valid_limits(maps:get(body_limits, Options, #{})),
+            anthropic_inline_source:valid_limits(maps:get(inline_source_limits, Options, #{})),
             anthropic_credentials:credential_sources(Options)
         }
     of
-        {true, _, _, _} -> {error, <<"Transport belongs to the shared Client context">>};
-        {_, true, _, _} -> {error, <<"Transport limits belong to the shared Client context">>};
-        {false, false, false, _} -> {error, <<"Invalid body_limits">>};
-        {false, false, true, []} -> copy_resolved(merge_view(Settings, Options));
-        {false, false, true, _} -> copy_auth(Settings, Options)
+        {true, _, _, _, _} -> {error, <<"Transport belongs to the shared Client context">>};
+        {_, true, _, _, _} -> {error, <<"Transport limits belong to the shared Client context">>};
+        {false, false, false, _, _} -> {error, <<"Invalid body_limits">>};
+        {false, false, true, false, _} -> {error, <<"Invalid inline_source_limits">>};
+        {false, false, true, true, []} -> copy_resolved(merge_view(Settings, Options));
+        {false, false, true, true, _} -> copy_auth(Settings, Options)
     end.
 
 -doc "An explicit view override replaces any provenance inherited from the credential.".
@@ -356,6 +360,10 @@ merge_view(Settings, Options) ->
         body_limits => maps:merge(
             maps:get(body_limits, Settings, #{}),
             maps:get(body_limits, Options, #{})
+        ),
+        inline_source_limits => anthropic_inline_source:merge_limits(
+            maps:get(inline_source_limits, Settings, #{}),
+            maps:get(inline_source_limits, Options, #{})
         ),
         base_url_source :=
             case maps:is_key(base_url, Options) of
@@ -752,6 +760,7 @@ check_opts(
         default_query := Query
     } = Client
 ) ->
+    Tracing = maps:get(tracing, Client, disabled),
     Errors = [
         Error
      || {false, Error} <- [
@@ -760,10 +769,20 @@ check_opts(
                 anthropic_body:valid_limits(maps:get(body_limits, Client, #{})),
                 <<"Invalid body_limits">>
             },
-            {valid_tracing(Client), <<"Invalid tracing callback">>},
-            {valid_middleware(Client), <<"Invalid middleware callbacks">>},
             {
-                valid_webhook_key(maps:get(webhook_key, Client, undefined)),
+                Tracing =:= disabled orelse is_function(Tracing, 1),
+                <<"Invalid tracing callback">>
+            },
+            {
+                anthropic_inline_source:valid_limits(maps:get(inline_source_limits, Client, #{})),
+                <<"Invalid inline_source_limits">>
+            },
+            {
+                anthropic_http:valid_middleware(maps:get(middleware, Client, [])),
+                <<"Invalid middleware callbacks">>
+            },
+            {
+                anthropic_credentials:valid_webhook_key(maps:get(webhook_key, Client, undefined)),
                 <<"Invalid webhook signing key">>
             },
             {lists:member(AuthMode, [bearer, legacy_x_api_key]), <<"Invalid auth_mode">>},
@@ -793,30 +812,6 @@ check_opts(
 -spec valid_transport(config()) -> boolean().
 valid_transport(#{transport := Adapter}) -> anthropic_transport_adapter:valid(Adapter);
 valid_transport(_) -> true.
-
--doc "Accept disabled tracing or a unary event callback.".
--spec valid_tracing(config()) -> boolean().
-valid_tracing(#{tracing := Tracing}) -> Tracing =:= disabled orelse is_function(Tracing, 1);
-valid_tracing(_) -> true.
-
--doc "Validate the middleware list without invoking any callback.".
--spec valid_middleware(config()) -> boolean().
-valid_middleware(#{middleware := Hooks}) -> anthropic_http:valid_middleware(Hooks);
-valid_middleware(_) -> true.
-
--doc "Validate the configured key's string shape without exposing its value or performing verification.".
--spec valid_webhook_key(term()) -> boolean().
-valid_webhook_key(undefined) ->
-    true;
-valid_webhook_key(Key) when is_list(Key) ->
-    try unicode:characters_to_list(Key) of
-        Key -> true;
-        _ -> false
-    catch
-        error:badarg -> false
-    end;
-valid_webhook_key(_) ->
-    false.
 
 -doc "Check an Erlang timeout input before passing it to the transport.".
 -spec is_timeout(non_neg_integer()) -> boolean().
@@ -1078,8 +1073,12 @@ run_owned(
             try Work(Ref) of
                 Result ->
                     Failed =
-                        Result =:= {error, {callback_failed, transport_cleanup}} orelse
-                            Result =:= {error, cleanup_timeout},
+                        case Result of
+                            {error, {body_preparation_error, #{cleanup := unconfirmed}}} -> true;
+                            {error, {callback_failed, transport_cleanup}} -> true;
+                            {error, cleanup_timeout} -> true;
+                            _ -> false
+                        end,
                     case control(Identity, {release, Ref, Failed}, infinity) of
                         ok ->
                             deliver(Ref, Result, Discard);
