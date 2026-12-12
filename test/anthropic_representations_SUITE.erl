@@ -1737,7 +1737,10 @@ strict_messages_consumer(_) ->
         }
     },
     try
-        with_fixture(#{<<"/v1/messages">> => [response(<<"{}">>), Sse]}, fun(Client, Fixture) ->
+        Buffered = response(<<"{\"id\":\"msg_strict_buffered\",\"type\":\"message\"}">>),
+        with_fixture(#{<<"/v1/messages">> => [response(<<"{}">>), Buffered, Sse]}, fun(
+            Client, Fixture
+        ) ->
             {error, {model_error, #{reason := null_not_allowed, path := [<<"max_tokens">>]}}} =
                 call_untyped(anthropic_client_messages, create, [
                     Client, Message#{max_tokens := null}, Options
@@ -1754,6 +1757,11 @@ strict_messages_consumer(_) ->
                 {stage4_warning, Event, Model} -> ct:fail({duplicate_model_warning, Event})
             after 0 -> ok
             end,
+            {ok, #{<<"id">> := <<"msg_strict_buffered">>, <<"type">> := <<"message">>}} =
+                anthropic_client_messages:create(
+                    Client, Message#{model := <<"fixture">>, stream => false}, Options
+                ),
+            #{<<"stream">> := false, <<"speed">> := null} = json:decode(uploaded_payload()),
             {ok, Stream} = anthropic_client_messages:create(
                 Client, Message#{model := <<"fixture">>, stream => true}, Options
             ),
