@@ -6,6 +6,7 @@
 -moduledoc "Explicit native projections of pinned schema descriptors.".
 
 -export([construct/3, fields_set/1, model_dump/2, model_dump_json/2, to_map/2, to_json/2]).
+-export([construct_fragment/4]).
 -export_type([model/0, construct_options/0, dump_options/0, model_error/0]).
 
 -type value() :: json:decode_value().
@@ -44,7 +45,8 @@
     descriptor := id(),
     path := path(),
     validation := validation(),
-    active_refs := #{id() => path()}
+    active_refs := #{id() => path()},
+    request_part => body | query
 }.
 -type projection() :: {value(), index()}.
 
@@ -53,23 +55,33 @@
 construct(Id, Input, Options) when is_map(Options) ->
     Mode = maps:get(validation, Options, tolerant),
     Context = #{descriptor => Id, path => [], validation => Mode, active_refs => #{}},
-    try
-        case
-            lists:member(Mode, [strict, tolerant]) andalso maps:keys(Options) -- [validation] =:= []
-        of
-            true ->
-                _ = check_tree(Input, 128, 262144, Context),
-                {Value, Presence} = project_ref(Id, Input, Context),
-                {ok, #{descriptor => Id, value => Value, presence => Presence}};
-            false ->
-                reject(Context, invalid_option)
-        end
-    catch
-        throw:{model_error, _} = Error -> {error, Error};
-        throw:{schema_error, _} = Error -> {error, Error}
+    case lists:member(Mode, [strict, tolerant]) andalso maps:keys(Options) -- [validation] =:= [] of
+        true -> construct_with(Input, Context);
+        false -> invalid_option(Id)
     end;
 construct(Id, _, _) ->
     invalid_option(Id).
+
+-doc false.
+-spec construct_fragment(id(), term(), validation(), body | query) ->
+    {ok, model()} | {error, model_error()}.
+construct_fragment(Id, Input, Mode, Part) ->
+    Context = #{
+        descriptor => Id, path => [], validation => Mode, active_refs => #{}, request_part => Part
+    },
+    construct_with(Input, Context).
+
+-doc "Run descriptor projection under the given root validation context.".
+-spec construct_with(term(), context()) -> {ok, model()} | {error, model_error()}.
+construct_with(Input, #{descriptor := Id} = Context) ->
+    try
+        _ = check_tree(Input, 128, 262144, Context),
+        {Value, Presence} = project_ref(Id, Input, Context),
+        {ok, #{descriptor => Id, value => Value, presence => Presence}}
+    catch
+        throw:{model_error, _} = Error -> {error, Error};
+        throw:{schema_error, _} = Error -> {error, Error}
+    end.
 
 -doc "Return the root object's canonical fields that were actually present in the input.".
 -spec fields_set(model()) -> [binary()].
@@ -170,13 +182,37 @@ project_ref(Id, Input, #{path := Path, active_refs := Refs} = Context) ->
                 {ok, #{direction := multipart}} ->
                     reject(Context, invalid_option);
                 {ok, #{shape := Shape}} ->
-                    project_shape(Shape, Input, Context#{active_refs := Refs#{Canonical => Path}});
+                    LocalContext = maps:remove(request_part, Context),
+                    project_shape(
+                        request_shape(Shape, Context),
+                        Input,
+                        LocalContext#{active_refs := Refs#{Canonical => Path}}
+                    );
                 {error, Error} ->
                     throw(Error)
             end;
         {error, Error} ->
             throw(Error)
     end.
+
+-doc "Filter only the root fields for a request fragment, keeping nested validation intact.".
+-spec request_shape(anthropic_schema:shape(), context()) -> anthropic_schema:shape().
+request_shape(#{kind := object, fields := Fields} = Shape, #{request_part := Part}) ->
+    Located = [Field || #{location := _} = Field <- Fields],
+    case Located of
+        [] ->
+            Shape;
+        _ ->
+            Shape#{
+                fields := [
+                    Field
+                 || #{location := Location} = Field <- Located,
+                    Location =:= Part orelse (Part =:= body andalso Location =:= body_value)
+                ]
+            }
+    end;
+request_shape(Shape, _) ->
+    Shape.
 
 -doc "Apply object presence, value validation or discriminated selection.".
 -spec project_shape(#{kind := atom(), _ => _}, term(), context()) -> projection().
@@ -371,11 +407,12 @@ project(boolean, Value, _) when is_boolean(Value) -> {Value, #{}};
 project(_, Value, Context) ->
     mismatch(Value, Context, invalid_type).
 
--doc "Translate OpenAPI Unicode line separators for PCRE while retaining the wire pattern.".
+-doc "Escape literal NUL and OpenAPI Unicode line separators for PCRE while retaining the wire pattern.".
 -spec unicode_wire_pattern(binary()) -> binary().
 unicode_wire_pattern(Pattern) ->
-    First = binary:replace(Pattern, <<"\\u2028">>, <<"\\x{2028}">>, [global]),
-    binary:replace(First, <<"\\u2029">>, <<"\\x{2029}">>, [global]).
+    NullEscaped = binary:replace(Pattern, <<0>>, <<"\\x{0}">>, [global]),
+    LineEscaped = binary:replace(NullEscaped, <<"\\u2028">>, <<"\\x{2028}">>, [global]),
+    binary:replace(LineEscaped, <<"\\u2029">>, <<"\\x{2029}">>, [global]).
 
 -doc "Project dictionary values while retaining presence information at each dynamic key.".
 -spec project_dictionary(anthropic_schema:value_type(), map(), context()) -> projection().

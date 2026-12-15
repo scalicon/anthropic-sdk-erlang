@@ -5,7 +5,9 @@
 
 -moduledoc "Prepare Messages and Batches resource inputs for the shared Client dispatcher.".
 
--export([build/4, deadline/2, remaining/2, normalize/1]).
+-export([build/4, deadline/2, remaining/2, normalize/1, with_betas/2, dispatch/5]).
+-export([query_fields/2, form_parts/1, member/5, list_endpoint/4, with_endpoint/4]).
+-export([request_endpoint/4, with_betas/3, sse_endpoint/4]).
 -export_type([
     options/0,
     mode/0,
@@ -114,10 +116,11 @@
     snapshot_limits => anthropic_message_stream:snapshot_limits()
 }.
 -type target() :: #{
-    method := get | post | delete,
+    method := anthropic_http:method(),
     path := binary(),
     mode := mode(),
     descriptor => anthropic_schema:descriptor_id(),
+    fragment => true,
     deadline => integer() | infinity,
     query => anthropic_http:query(),
     headers => [anthropic_client:header()]
@@ -125,6 +128,333 @@
 -type json_object() :: #{binary() => json:decode_value()}.
 -type request_body() :: none | map().
 -type deadline() :: integer() | infinity.
+-type projection() :: anthropic_http:dispatch_result() | {ok, anthropic_page:page()}.
+-type resource_body() :: request_body() | #{multipart := [anthropic_multipart:part(), ...]}.
+-type member_target() :: #{
+    method := anthropic_http:method(),
+    template := binary(),
+    descriptor => anthropic_schema:descriptor_id()
+}.
+-type list_target() :: #{
+    path := binary(),
+    query_descriptor := anthropic_schema:descriptor_id(),
+    page := anthropic_page:kind()
+}.
+-type endpoint() :: #{
+    template := binary(),
+    bindings => anthropic_path:bindings(),
+    betas => [binary()] | omit,
+    required_beta => binary()
+}.
+-type endpoint_dispatch(Result) ::
+    fun((anthropic_client:client(), binary(), options()) -> Result).
+-type endpoint_target() :: #{
+    template := binary(),
+    method := anthropic_http:method(),
+    required_beta => binary(),
+    headers => [anthropic_client:header()],
+    page => anthropic_page:kind(),
+    query_descriptor => anthropic_schema:descriptor_id(),
+    body_descriptor => anthropic_schema:descriptor_id()
+}.
+-type endpoint_input() :: #{
+    bindings => anthropic_path:bindings(),
+    betas => [binary()] | omit,
+    query_params => #{atom() | binary() => json:decode_value() | omit},
+    body => request_body()
+}.
+
+-doc "Bind the declared path, query and JSON locations and dispatch through the existing Client.".
+-spec request_endpoint(anthropic_client:client(), endpoint_target(), endpoint_input(), options()) ->
+    projection().
+request_endpoint(Client, #{template := Template} = Target, Input, Options) ->
+    Endpoint = maps:merge(
+        (maps:with([bindings, betas], Input))#{template => Template},
+        maps:with([required_beta], Target)
+    ),
+    Invoke = fun(View, Path, Resolved) ->
+        dispatch_endpoint(View, Path, Target, Input, Resolved)
+    end,
+    with_endpoint(Client, Endpoint, Options, Invoke).
+
+-doc "Serialize declared query parameters before handing off the body and response representation.".
+-spec dispatch_endpoint(
+    anthropic_client:client(), binary(), endpoint_target(), endpoint_input(), options()
+) -> projection().
+dispatch_endpoint(Client, Path, #{method := Method} = Target, Input, Options) ->
+    case resource_query(Target, Input) of
+        {ok, Query} ->
+            Head = #{
+                method => Method,
+                path => Path,
+                mode => parsed,
+                query => Query,
+                headers => maps:get(headers, Target, [])
+            },
+            Request =
+                case maps:find(body_descriptor, Target) of
+                    {ok, Id} -> Head#{descriptor => Id, fragment => true};
+                    error -> Head
+                end,
+            dispatch(
+                Client, Request, maps:get(body, Input, none), Options, maps:get(page, Target, none)
+            );
+        {error, _} = Error ->
+            Error
+    end.
+
+-doc "Use the complete query descriptor, including required fields and wire names.".
+-spec resource_query(endpoint_target(), endpoint_input()) ->
+    {ok, anthropic_http:query()} | {error, anthropic_model:model_error()}.
+resource_query(#{query_descriptor := Id}, Input) ->
+    wire_query(
+        anthropic_serialization:serialize_fragment(Id, maps:get(query_params, Input, #{}), query)
+    );
+resource_query(_, _) ->
+    {ok, []}.
+
+-doc "Open a beta event stream or expose the same HTTP entity as raw Response or Body.".
+-spec sse_endpoint(
+    anthropic_client:client(), endpoint_target(), endpoint_input(), batch_id_options()
+) ->
+    anthropic_http:dispatch_result() | {ok, anthropic_stream:stream()}.
+sse_endpoint(Client, #{template := Template} = Target, Input, Options) ->
+    Endpoint = maps:merge(
+        (maps:with([bindings, betas], Input))#{template => Template},
+        maps:with([required_beta], Target)
+    ),
+    Invoke = fun(View, Path, Resolved) ->
+        dispatch_sse_endpoint(View, Path, Target, Input, Resolved)
+    end,
+    with_endpoint(Client, Endpoint, Options, Invoke).
+
+-doc "Use one query and header policy for SSE and both HTTP representations.".
+-spec dispatch_sse_endpoint(
+    anthropic_client:client(), binary(), endpoint_target(), endpoint_input(), batch_id_options()
+) -> anthropic_http:dispatch_result() | {ok, anthropic_stream:stream()}.
+dispatch_sse_endpoint(Client, Path, Target, Input, Options) ->
+    case resource_query(Target, Input) of
+        {ok, Query} ->
+            Request = #{
+                method => get,
+                path => Path,
+                mode => parsed,
+                query => Query,
+                headers => [#{name => <<"accept">>, value => <<"text/event-stream">>}]
+            },
+            case maps:get(mode, Options, parsed) of
+                parsed ->
+                    case build(Client, Request, none, maps:remove(extra_json, Options)) of
+                        {ok, Head} -> anthropic_http:open_stream(Client, Head);
+                        {error, _} = Error -> Error
+                    end;
+                Mode when Mode =:= raw; Mode =:= lazy ->
+                    dispatch(Client, Request, none, Options, none);
+                _ ->
+                    {error, {invalid_option, mode}}
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+-doc "Resolve the beta headers and path before invoking the endpoint's chosen representation.".
+-spec with_endpoint(
+    anthropic_client:client(), endpoint(), options(), endpoint_dispatch(Result)
+) -> Result | {error, anthropic_path:path_error() | {invalid_option, atom()}}.
+with_endpoint(Client, #{template := Template} = Endpoint, Options, Invoke) ->
+    Betas = maps:get(betas, Endpoint, omit),
+    Required = maps:get(required_beta, Endpoint, undefined),
+    case with_betas(Betas, Required, Options) of
+        {ok, Resolved} ->
+            case anthropic_path:path_template(Template, maps:get(bindings, Endpoint, #{})) of
+                {ok, Path} -> Invoke(Client, Path, Resolved);
+                {error, _} = Error -> Error
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+-doc "Append a resource's default beta flag unless an explicit header overrides the final value.".
+-spec with_betas([binary()] | omit, binary() | undefined, options()) ->
+    {ok, options()} | {error, {invalid_option, betas | headers | resource_options}}.
+with_betas(Betas, undefined, Options) ->
+    with_betas(Betas, Options);
+with_betas(omit, Required, Options) ->
+    with_betas([Required], Options);
+with_betas(Betas, Required, Options) when is_list(Betas) ->
+    with_betas(Betas ++ [Required], Options);
+with_betas(Betas, _, Options) ->
+    with_betas(Betas, Options).
+
+-doc "Serialize query parameters and dispatch a paginated GET with the declared cursor policy.".
+-spec list_endpoint(anthropic_client:client(), list_target(), map(), batch_list_options()) ->
+    projection().
+list_endpoint(
+    Client, #{path := Path, query_descriptor := Descriptor, page := Kind}, Params, Options
+) ->
+    case query_fields(Descriptor, Params) of
+        {ok, Query} ->
+            Target = #{method => get, path => Path, mode => parsed, query => Query},
+            dispatch(Client, Target, none, Options, Kind);
+        {error, _} = Error ->
+            Error
+    end.
+
+-doc "Bind path identifiers once before dispatching a member request.".
+-spec member(
+    anthropic_client:client(), member_target(), anthropic_path:bindings(), request_body(), options()
+) -> anthropic_http:dispatch_result().
+member(Client, #{template := Template} = Target, Bindings, Body, Options) ->
+    case anthropic_path:path_template(Template, Bindings) of
+        {ok, Path} ->
+            dispatch(
+                Client,
+                (maps:remove(template, Target))#{path => Path, mode => parsed},
+                Body,
+                Options,
+                none
+            );
+        {error, _} = Error ->
+            Error
+    end.
+
+-doc "Turn declared query fields into ordered scalar pairs, retaining repetitions for arrays.".
+-spec query_fields(anthropic_schema:descriptor_id(), map()) ->
+    {ok, anthropic_http:query()} | {error, anthropic_model:model_error()}.
+query_fields(Descriptor, Params) ->
+    wire_query(anthropic_serialization:serialize(Descriptor, Params, #{location => query})).
+
+-doc "Expand a wire query projection into scalar pairs or return its validation failure.".
+-spec wire_query({ok, json:decode_value()} | {error, anthropic_model:model_error()}) ->
+    {ok, anthropic_http:query()} | {error, anthropic_model:model_error()}.
+wire_query({ok, Fields}) when is_map(Fields) ->
+    {ok, lists:flatmap(fun query_field/1, maps:to_list(Fields))};
+wire_query({error, _} = Error) ->
+    Error.
+
+-doc "Expand arrays using the descriptor wire key and render scalar query values.".
+-spec query_field({binary(), json:decode_value()}) -> anthropic_http:query().
+query_field({_, null}) ->
+    [];
+query_field({Name, Values}) when is_list(Values) ->
+    lists:flatmap(fun(Value) -> query_field({Name, Value}) end, Values);
+query_field({Name, Value}) when is_binary(Value) ->
+    [#{name => Name, value => Value}];
+query_field({Name, Value}) when is_integer(Value) ->
+    [#{name => Name, value => integer_to_binary(Value)}];
+query_field({Name, Value}) when is_boolean(Value) ->
+    [#{name => Name, value => atom_to_binary(Value)}];
+query_field({Name, Value}) when is_float(Value) ->
+    [#{name => Name, value => float_to_binary(Value, [short])}];
+query_field({Name, Object}) when is_map(Object) ->
+    lists:flatmap(
+        fun({Key, Value}) -> query_field({<<Name/binary, "[", Key/binary, "]">>, Value}) end,
+        maps:to_list(Object)
+    ).
+
+-doc "Serialize extra multipart fields as ordered text parts using bracketed array keys.".
+-spec form_parts(#{binary() => json:decode_value() | omit}) -> [anthropic_multipart:part()].
+form_parts(Fields) ->
+    [
+        #{name => Name, source => #{bytes => Value}}
+     || #{name := Name, value := Value} <- lists:flatmap(
+            fun({Key, Item}) -> form_field(Key, Item) end, maps:to_list(Fields)
+        )
+    ].
+
+-doc "Expand form fields before rendering primitive values; omit null and omitted fields.".
+-spec form_field(binary(), json:decode_value() | omit) -> anthropic_http:query().
+form_field(_, omit) ->
+    [];
+form_field(Name, Items) when is_list(Items) ->
+    lists:flatmap(fun(Item) -> form_field(<<Name/binary, "[]">>, Item) end, Items);
+form_field(Name, Fields) when is_map(Fields) ->
+    lists:flatmap(
+        fun({Key, Value}) -> form_field(<<Name/binary, "[", Key/binary, "]">>, Value) end,
+        maps:to_list(Fields)
+    );
+form_field(Name, Value) ->
+    query_field({Name, Value}).
+
+-doc "Build and dispatch a resource request with explicit cursor policy and payload.".
+-spec dispatch
+    (
+        anthropic_client:client(), target(), resource_body(), options(), none
+    ) -> anthropic_http:dispatch_result();
+    (
+        anthropic_client:client(), target(), resource_body(), options(), anthropic_page:kind()
+    ) -> projection().
+dispatch(Client, #{method := Method} = Target, Body, Options, Kind) when is_map(Options) ->
+    Mode = maps:get(mode, Options, parsed),
+    Extra = maps:get(extra_json, Options, #{}),
+    Known = [
+        mode, headers, query, extra_json, timeout, max_retries, validation, workspace_id, limits
+    ],
+    case {maps:keys(Options) -- Known, Mode, is_map(Extra)} of
+        {[Key | _], _, _} ->
+            {error, {invalid_option, Key}};
+        {[], page, _} when Kind =:= none ->
+            {error, {invalid_option, mode}};
+        {[], _, false} ->
+            {error, {invalid_option, extra_json}};
+        {[], _, true} ->
+            View = anthropic_client:without_profile_header(Client),
+            Effective =
+                case Method of
+                    get -> maps:remove(extra_json, Options);
+                    _ -> Options
+                end,
+            case build_resource(View, Target#{mode := Mode}, Body, Effective) of
+                {ok, Request} when Mode =:= page, Kind =/= none ->
+                    anthropic_client:get_api_list(View, #{kind => Kind, request => Request});
+                {ok, Request} ->
+                    anthropic_client:request(View, Request);
+                {error, _} = Error ->
+                    Error
+            end
+    end;
+dispatch(_, _, _, _, _) ->
+    {error, {invalid_option, resource_options}}.
+
+-doc "Attach pre-encoded multipart descriptors before transport validation and source preparation.".
+-spec build_resource(anthropic_client:client(), target(), resource_body(), options()) ->
+    {ok, anthropic_http:api_request()} | {error, term()}.
+build_resource(Client, Target, #{multipart := _} = Body, Options) ->
+    case build(Client, Target, none, maps:without([limits, extra_json], Options)) of
+        {ok, Head} ->
+            anthropic_http:validate_request(
+                maps:merge(Head#{body => Body}, maps:with([limits], Options))
+            );
+        {error, _} = Error ->
+            Error
+    end;
+build_resource(Client, Target, Body, Options) ->
+    build(Client, Target, Body, Options).
+
+-doc """
+Join named beta identifiers into the request header. Explicit headers take
+precedence over the joined value. Omission leaves existing defaults alone.
+""".
+-spec with_betas([binary()] | omit, options()) ->
+    {ok, options()} | {error, {invalid_option, betas | headers | resource_options}}.
+with_betas(omit, Options) when is_map(Options) ->
+    {ok, Options};
+with_betas(Betas, Options) when is_list(Betas), is_map(Options) ->
+    Headers = maps:get(headers, Options, []),
+    case {lists:all(fun erlang:is_binary/1, Betas), anthropic_http:valid_headers(Headers)} of
+        {true, true} ->
+            Beta = #{
+                name => <<"anthropic-beta">>, value => iolist_to_binary(lists:join($,, Betas))
+            },
+            {ok, Options#{headers => merge_pairs([Beta], Headers, header)}};
+        {false, _} ->
+            {error, {invalid_option, betas}};
+        {_, false} ->
+            {error, {invalid_option, headers}}
+    end;
+with_betas(_, Options) when not is_map(Options) ->
+    {error, {invalid_option, resource_options}};
+with_betas(_, _) ->
+    {error, {invalid_option, betas}}.
 
 -doc "Build a request with validated resource options and prepare new sources before dispatch.".
 -spec build(anthropic_client:client(), target(), request_body(), options()) ->
@@ -331,6 +661,8 @@ prepare_body(Client, Request, JSON, #{deadline := Stop} = Target, Options) ->
 wire_body(Request, JSON, #{deadline := Stop} = Target, Validation) ->
     Wire =
         case {Validation, Target} of
+            {strict, #{descriptor := Id, fragment := true}} ->
+                anthropic_serialization:serialize_fragment(Id, JSON, body);
             {strict, #{descriptor := Id}} ->
                 anthropic_serialization:serialize(Id, JSON, #{location => body});
             {strict, _} ->

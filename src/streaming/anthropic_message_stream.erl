@@ -57,6 +57,7 @@ cached final message, local projections or text until it closes the stream.
 ]).
 
 -export_type([stream/0, item/0, snapshot_limits/0, snapshot_error/0]).
+-export([with_item_hook/2]).
 
 -define(DEFAULT_SNAPSHOT_BYTES, 1048576).
 
@@ -78,6 +79,7 @@ cached final message, local projections or text until it closes the stream.
     parsed := [anthropic_structured_output:projection()],
     dialect := anthropic_message_accumulator:dialect(),
     tool_mode := anthropic_partial_json:mode(),
+    item_hook => fun((item()) -> ok | {error, term()}),
     terminal := ets:tid()
 }.
 
@@ -232,10 +234,23 @@ next_owned(#{terminal := Table} = Stream) ->
         [] -> read_next(Stream)
     end.
 
+-doc false.
+-spec with_item_hook(stream(), fun((item()) -> ok | {error, term()})) -> stream().
+with_item_hook(Stream, Hook) ->
+    Stream#{item_hook => Hook}.
+
 -doc "Deliver a pending item, read a raw item or store the confirmed terminal outcome.".
 -spec read_next(stream()) -> {ok, item(), stream()} | eos | {error, term()}.
 read_next(#{pending := [Item | Rest]} = Stream) ->
-    {ok, Item, Stream#{pending := Rest}};
+    case maps:get(item_hook, Stream, undefined) of
+        undefined ->
+            {ok, Item, Stream#{pending := Rest}};
+        Hook ->
+            case Hook(Item) of
+                ok -> {ok, Item, Stream#{pending := Rest}};
+                {error, _} = Error -> processing_failure(Stream, Error)
+            end
+    end;
 read_next(#{raw := Raw, snapshot := Snapshot, stopped := Stopped, dialect := Dialect} = Stream) ->
     Read =
         try

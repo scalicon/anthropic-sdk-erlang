@@ -25,11 +25,15 @@ process. Each Gun lease is retained until end of body, close, or owner exit.
     from_wire/3, from_bytes/2, next/1, next_raw/1, close/1, metadata/1, validate_content_type/1
 ]).
 -export_type([stream/0, event/0]).
+-export([tool_mode/1, request_tool_mode/1]).
 
 -type error() :: {api_error, json:decode_value() | binary()} | {invalid_event, binary()}.
 -type event() :: #{binary() => json:decode_value()}.
 -type observer_options() :: #{
-    hook := anthropic_http:tracing(), ref := reference(), metadata => anthropic_http:metadata()
+    hook := anthropic_http:tracing(),
+    ref := reference(),
+    metadata => anthropic_http:metadata(),
+    tool_mode => anthropic_partial_json:mode()
 }.
 -type enabled_observer() :: #{
     hook := fun((anthropic_http:trace_event()) -> ok),
@@ -44,6 +48,7 @@ process. Each Gun lease is retained until end of body, close, or owner exit.
     pending := [anthropic_sse:frame()],
     ended := boolean(),
     owner := pid(),
+    tool_mode := anthropic_partial_json:mode(),
     observer := observer(),
     metadata := anthropic_http:metadata()
 }.
@@ -58,7 +63,8 @@ from_wire(Handle, Timeout, Options) ->
         pending => [],
         ended => false,
         owner => self(),
-        observer => observer(maps:remove(metadata, Options)),
+        observer => observer(maps:without([metadata, tool_mode], Options)),
+        tool_mode => maps:get(tool_mode, Options, partial),
         metadata => maps:get(metadata, Options, #{status => 200, headers => []}),
         sse => anthropic_sse:new()
     }.
@@ -67,6 +73,29 @@ from_wire(Handle, Timeout, Options) ->
 -spec metadata(stream()) -> anthropic_http:metadata().
 metadata(#{metadata := Metadata}) ->
     Metadata.
+
+-doc false.
+-spec tool_mode(stream()) -> anthropic_partial_json:mode().
+tool_mode(#{tool_mode := Mode}) ->
+    Mode.
+
+-doc "Choose the beta tool input JSON parser from the final request header values.".
+-spec request_tool_mode([{string(), string()}]) -> anthropic_partial_json:mode().
+request_tool_mode(Headers) ->
+    case
+        lists:any(
+            fun({Name, Value}) ->
+                string:lowercase(Name) =:= "anthropic-beta" andalso
+                    lists:member(
+                        "fine-grained-tool-streaming-2025-05-14", string:lexemes(Value, ", ")
+                    )
+            end,
+            Headers
+        )
+    of
+        true -> trailing_strings;
+        false -> partial
+    end.
 
 -doc "Create an owned reader for the finite SSE body supplied by a middleware short-circuit.".
 -spec from_bytes(binary(), observer_options()) -> stream().

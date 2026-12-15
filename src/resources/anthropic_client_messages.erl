@@ -11,6 +11,7 @@ argument.
 """.
 
 -export([create/2, create/3, count_tokens/2, count_tokens/3, parse/2, parse/3, stream/2, stream/3]).
+-export([invoke_beta/4]).
 
 -export_type([
     message_params/0,
@@ -19,7 +20,9 @@ argument.
     messages_create_options/0,
     messages_count_options/0,
     messages_parse_options/0,
-    messages_stream_options/0
+    messages_stream_options/0,
+    message_param/0,
+    result/0
 ]).
 
 -type options() :: anthropic_resource_request:options().
@@ -39,6 +42,8 @@ argument.
     tools => [map()]
 }.
 -type effect() :: create | count_tokens | parse | stream.
+-type variant() :: stable | beta.
+-type wire_params() :: #{model := binary(), messages := [message_param()], atom() => term()}.
 -type result() ::
     anthropic_http:dispatch_result()
     | {ok,
@@ -211,21 +216,36 @@ stream(_, _, _) ->
 -doc "Resolve the named consumer independently of the final wire stream flag.".
 -spec invoke(anthropic_client:client(), effect(), message_params() | count_params(), options()) ->
     result().
-invoke(Client, Effect, Params, Options) when is_map(Options) ->
+invoke(Client, Effect, Params, Options) ->
+    invoke_variant(Client, stable, Effect, Params, Options).
+
+-doc false.
+-spec invoke_beta(anthropic_client:client(), effect(), wire_params(), options()) -> result().
+invoke_beta(Client, Effect, Params, Options) ->
+    invoke_variant(Client, beta, Effect, Params, Options).
+
+-doc "Run shared Messages preprocessing and bind version-specific request descriptors and headers.".
+-spec invoke_variant(anthropic_client:client(), variant(), effect(), wire_params(), options()) ->
+    result().
+invoke_variant(Client, Variant, Effect, Params, Options) when is_map(Options) ->
     Mode = maps:get(mode, Options, parsed),
     Streaming =
         maps:get(stream, Params, false) =:= true andalso
             (Effect =:= create orelse Effect =:= stream),
-    case validate_mode(Effect, Streaming, Mode, Options) of
+    case validate_mode(Variant, Effect, Streaming, Mode, Options) of
         ok ->
-            Target = target(Effect, Mode, Streaming),
+            Target = target_variant(Variant, Effect, Mode, Streaming),
             case anthropic_resource_request:build(Client, Target, Params, Options) of
                 {ok, Request} ->
                     _ = warn(
                         Effect, maps:get(model, Params), maps:get(thinking, Params, undefined)
                     ),
                     dispatch_resource(Client, Request, #{
-                        effect => Effect, mode => Mode, streaming => Streaming, options => Options
+                        effect => Effect,
+                        mode => Mode,
+                        streaming => Streaming,
+                        options => Options,
+                        variant => Variant
                     });
                 {error, _} = Error ->
                     Error
@@ -233,16 +253,17 @@ invoke(Client, Effect, Params, Options) when is_map(Options) ->
         {error, _} = Error ->
             Error
     end;
-invoke(_, _, _, _) ->
+invoke_variant(_, _, _, _, _) ->
     {error, {invalid_option, resource_options}}.
 
 -doc "Reject representation and format options unsupported by the selected resource operation.".
--spec validate_mode(effect(), boolean(), anthropic_resource_request:mode(), options()) ->
+-spec validate_mode(variant(), effect(), boolean(), anthropic_resource_request:mode(), options()) ->
     ok | {error, {invalid_option, atom()}}.
-validate_mode(Effect, Streaming, Mode, Options) ->
+validate_mode(Variant, Effect, Streaming, Mode, Options) ->
     Modes =
         case Effect of
             stream -> [parsed];
+            parse when Variant =:= beta -> [parsed, with_metadata, raw];
             parse -> [parsed, with_metadata];
             create when Streaming -> [parsed, raw, lazy];
             _ -> [parsed, with_metadata, raw, lazy]
@@ -256,11 +277,13 @@ validate_mode(Effect, Streaming, Mode, Options) ->
             false -> []
         end,
     Specific =
-        case Effect of
-            create -> [workspace_id, user_profile_id];
-            parse -> [output_format];
-            count_tokens -> [output_format, workspace_id, user_profile_id];
-            stream -> [output_format, workspace_id, user_profile_id, snapshot_limits]
+        case {Variant, Effect} of
+            {_, create} -> [workspace_id, user_profile_id];
+            {stable, parse} -> [output_format];
+            {beta, parse} -> [output_format, workspace_id, user_profile_id];
+            {stable, count_tokens} -> [output_format, workspace_id, user_profile_id];
+            {beta, count_tokens} -> [workspace_id, user_profile_id];
+            {_, stream} -> [output_format, workspace_id, user_profile_id, snapshot_limits]
         end,
     ValidLimits = anthropic_message_stream:valid_snapshot_limits(
         maps:get(snapshot_limits, Options, #{})
@@ -277,6 +300,35 @@ validate_mode(Effect, Streaming, Mode, Options) ->
         {true, [], false} -> {error, {invalid_option, snapshot_limits}};
         {true, [], true} -> ok
     end.
+
+-doc "Apply beta-only descriptors and helper headers while reusing the stable HTTP targets.".
+-spec target_variant(variant(), effect(), anthropic_resource_request:mode(), boolean()) ->
+    anthropic_resource_request:target().
+target_variant(stable, Effect, Mode, Streaming) ->
+    target(Effect, Mode, Streaming);
+target_variant(beta, count_tokens, Mode, Streaming) ->
+    (target(count_tokens, Mode, Streaming))#{descriptor := <<"Beta.MessageCountTokensParams">>};
+target_variant(beta, parse, Mode, Streaming) ->
+    WireMode =
+        case Mode of
+            raw -> raw;
+            _ -> with_metadata
+        end,
+    (target(parse, Mode, Streaming))#{
+        mode := WireMode,
+        descriptor := <<"Beta.ParseMessageCreateParamsBase">>,
+        headers := [#{name => <<"x-stainless-helper">>, value => <<"beta.messages.parse">>}]
+    };
+target_variant(beta, stream, Mode, Streaming) ->
+    (target(stream, Mode, Streaming))#{
+        descriptor := <<"Beta.Messages.CreateWireParams">>,
+        headers := [
+            #{name => <<"x-stainless-helper-method">>, value => <<"stream">>},
+            #{name => <<"x-stainless-stream-helper">>, value => <<"beta.messages">>}
+        ]
+    };
+target_variant(beta, create, Mode, Streaming) ->
+    (target(create, Mode, Streaming))#{descriptor := <<"Beta.Messages.CreateWireParams">>}.
 
 -doc "Select the pinned Messages path and named request descriptor.".
 -spec target(effect(), anthropic_resource_request:mode(), boolean()) ->
@@ -317,6 +369,7 @@ target(_, Mode, _) ->
 
 -type dispatch_options() :: #{
     effect := effect(),
+    variant := variant(),
     mode := anthropic_resource_request:mode(),
     streaming := boolean(),
     options := options()
@@ -327,14 +380,15 @@ target(_, Mode, _) ->
     anthropic_client:client(), anthropic_http:api_request(), dispatch_options()
 ) ->
     result().
-dispatch_resource(Client, Request, #{effect := stream, options := Options}) ->
+dispatch_resource(Client, Request, #{effect := stream, options := Options, variant := Variant}) ->
     case anthropic_http:open_stream(Client, Request) of
         {ok, Raw} ->
             case
                 anthropic_message_stream:new(
                     Raw,
                     maps:get(snapshot_limits, Options, #{}),
-                    maps:get(output_format, Options, omit)
+                    maps:get(output_format, Options, omit),
+                    stream_dialect(Variant, Raw)
                 )
             of
                 {ok, _} = Result ->
@@ -348,6 +402,16 @@ dispatch_resource(Client, Request, #{effect := stream, options := Options}) ->
     end;
 dispatch_resource(Client, Request, #{effect := create, mode := parsed, streaming := true}) ->
     anthropic_http:open_stream(Client, Request);
+dispatch_resource(Client, Request, #{effect := parse, mode := raw, options := Options}) ->
+    case anthropic_client:request(Client, Request) of
+        {ok, Response} ->
+            {ok,
+                anthropic_response:with_output_format(
+                    Response, maps:get(output_format, Options, omit)
+                )};
+        {error, _} = Error ->
+            Error
+    end;
 dispatch_resource(Client, Request, #{effect := parse, mode := Mode, options := Options}) ->
     case anthropic_client:request(Client, Request) of
         {ok, #{value := Message, metadata := Metadata}} ->
@@ -366,6 +430,14 @@ dispatch_resource(Client, Request, #{effect := parse, mode := Mode, options := O
     end;
 dispatch_resource(Client, Request, _) ->
     anthropic_client:request(Client, Request).
+
+-doc "Bind the beta event accumulator and the mode negotiated by the request's beta option.".
+-spec stream_dialect(variant(), anthropic_stream:stream()) ->
+    #{dialect := variant(), tool_mode := anthropic_partial_json:mode()}.
+stream_dialect(stable, _) ->
+    #{dialect => stable, tool_mode => partial};
+stream_dialect(beta, Raw) ->
+    #{dialect => beta, tool_mode => anthropic_stream:tool_mode(Raw)}.
 
 -doc "Emit pinned deprecation warnings for resource calls that generate a message.".
 -spec warn(effect(), binary(), term()) -> ok.

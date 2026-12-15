@@ -41,6 +41,7 @@ run() ->
         anthropic_reference:audit(Old, [Good, Good, Bad], "."),
     owner_checks(Old, Good, binary:copy(<<"b">>, 40)),
     wrapper_mapping(),
+    package_wrapper_mapping(),
     package_mapping_checks(),
     scoped_descriptor_checks(),
     binding_diffs(),
@@ -84,6 +85,42 @@ wrapper_mapping() ->
     #{<<"ownership">> := #{<<"failures">> := [#{<<"reason">> := <<"owner_source_mismatch">>}]}} =
         anthropic_reference:audit(Catalog, [Binding#{<<"line">> := 5}], ".", Registry),
     ok.
+
+-doc "Resolve package-wide custom wrappers while rejecting incorrect targets, receivers and modes.".
+-spec package_wrapper_mapping() -> ok.
+package_wrapper_mapping() ->
+    File = <<"downloads.py">>,
+    Prefix = <<
+        "class Files:\n"
+        "    def download(self):\n"
+        "        return None\n"
+        "class FilesWithRawResponse:\n"
+        "    def __init__(self, files: Files):\n"
+    >>,
+    Source = <<"downloads.py:FilesWithRawResponse.download">>,
+    Binding = #{
+        <<"source">> => Source,
+        <<"line">> => 6,
+        <<"owner">> => <<"RAW-0001">>,
+        <<"mfas">> => [<<"anthropic_client:get/2">>]
+    },
+    Cases = [
+        {<<"to_custom_raw_response_wrapper(files.download, Response)">>, []},
+        {<<"to_raw_response_wrapper(files.other)">>, [Source]},
+        {<<"to_raw_response_wrapper(unrelated.download)">>, [Source]},
+        {<<"to_streamed_response_wrapper(files.download)">>, [Source]},
+        {<<"async_to_raw_response_wrapper(files.download)">>, [Source]}
+    ],
+    lists:foreach(
+        fun({Expression, Expected}) ->
+            Bytes = <<Prefix/binary, "        self.download = ", Expression/binary, "\n">>,
+            Surface = #{<<"bindings">> => anthropic_python_surface:bindings(File, Bytes)},
+            Catalog = #{<<"resources">> => [], <<"package_surface">> => #{File => Surface}},
+            #{<<"stale">> := Expected, <<"invalid">> := Expected} =
+                anthropic_reference:audit(Catalog, [Binding], ".")
+        end,
+        Cases
+    ).
 
 -spec owner_checks(map(), map(), binary()) -> ok.
 owner_checks(Catalog, Good, Pin) ->

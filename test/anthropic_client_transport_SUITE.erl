@@ -12,6 +12,7 @@
     end_per_suite/1,
     init_per_suite/1,
     supervision/1,
+    response_before_peer_close/1,
     redacted_status/1,
     release_failure/1,
     long_pool_budget/1,
@@ -50,6 +51,7 @@
 -spec all() ->
     [
         supervision
+        | response_before_peer_close
         | redacted_status
         | release_failure
         | long_pool_budget
@@ -87,6 +89,7 @@
 all() ->
     [
         supervision,
+        response_before_peer_close,
         redacted_status,
         release_failure,
         long_pool_budget,
@@ -130,6 +133,55 @@ init_per_suite(Config) ->
 -doc "Leave application shutdown to Common Test after the suites finish.".
 -spec end_per_suite(list()) -> ok.
 end_per_suite(_) -> ok.
+
+-doc "Consume complete buffered and lazy replies even when the peer closes each HTTP/1.1 connection.".
+-spec response_before_peer_close(list()) -> ok.
+response_before_peer_close(_) ->
+    {ok, _} = application:ensure_all_started(cowboy),
+    Route = <<"/v1/models/model_fixture">>,
+    Payload = <<"{\"id\":\"model_fixture\",\"type\":\"model\"}">>,
+    Step = #{
+        expect => #{method => <<"GET">>},
+        response => #{
+            status => 200,
+            headers => #{<<"content-type">> => <<"application/json">>},
+            body => Payload
+        }
+    },
+    Fixture = anthropic_https_fixture:start(#{
+        plain_http => true, max_keepalive => 1, routes => #{Route => lists:duplicate(12, Step)}
+    }),
+    try
+        {ok, Client} = anthropic_client:new(#{
+            base_url => binary_to_list(maps:get(url, Fixture)),
+            api_key => "fixture",
+            max_retries => 0
+        }),
+        try
+            Params = #{model_id => <<"model_fixture">>},
+            lists:foreach(
+                fun(_) ->
+                    {ok, #{<<"id">> := <<"model_fixture">>}} =
+                        anthropic_client_models:retrieve(Client, Params),
+                    {ok, Raw} = anthropic_client_models:retrieve(Client, Params, #{mode => raw}),
+                    Payload = anthropic_response:body(Raw),
+                    {ok, Body} = anthropic_client_models:retrieve(Client, Params, #{mode => lazy}),
+                    try
+                        {ok, Response} = anthropic_body:buffer(Body),
+                        Payload = anthropic_response:body(Response)
+                    after
+                        ok = anthropic_body:close(Body)
+                    end
+                end,
+                lists:seq(1, 4)
+            ),
+            anthropic_https_fixture:assert_complete(Fixture)
+        after
+            ok = anthropic_client:close(Client)
+        end
+    after
+        ok = anthropic_https_fixture:stop(Fixture)
+    end.
 
 -doc "When a buffered caller dies, the driver cancels and confirms the injected transport handle.".
 -spec adapter_owner_down(list()) -> ok.

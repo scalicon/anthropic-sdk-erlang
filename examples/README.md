@@ -70,3 +70,14 @@ streamed `POST /v1/messages` requests, cursor
 and inline source bytes. It validates a structured response, consumes the
 typed SSE stream, drains the immutable Page and folds the owned JSONL Body.
 The stream, Body and Client close even if consumption fails.
+
+## Models and Files
+
+Compile `examples/catalog_and_files_example.erl` and call
+`catalog_and_files_example:run(#{base_url => "http://127.0.0.1:PORT", file_id => <<"sample">>})`.
+Serve a JSON model listing at `GET /v1/models` and binary bytes at
+`GET /v1/files/sample/content`. The example uses a fixture credential and
+closes both the file Body and the Client after consumption.
+
+For an Anthropic HTTPS smoke test, use the streaming examples above. The
+Models and Files example requires the fixture's downloadable file ID.

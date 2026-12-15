@@ -6,7 +6,9 @@
 -moduledoc "Pinned Anthropic schema declarations and canonical alias resolution.".
 
 -export([descriptor/1, resolve/1]).
--export_type([descriptor_id/0, descriptor/0, value_type/0, field/0, value_path/0, schema_error/0]).
+-export_type([
+    descriptor_id/0, descriptor/0, shape/0, value_type/0, field/0, value_path/0, schema_error/0
+]).
 
 -type descriptor_id() :: binary().
 -type value_path() :: [binary() | non_neg_integer()].
@@ -23193,6 +23195,11 @@ declaration(<<"Messages.CreateWireParams">>) ->
                 })
             ]
     );
+declaration(<<"Beta.Messages.CreateWireParams">>) ->
+    #{shape := #{fields := Base}} = declaration(<<"Beta.MessageCreateParamsBase">>),
+    request_fields(
+        Base ++ [?REQUIRED(<<"stream">>, boolean, #{location => body, required => false})]
+    );
 declaration(<<"MessageCreateParamsNonStreaming">>) ->
     request_fields([
         ?REQUIRED(<<"max_tokens">>, non_negative_integer, #{location => body}),
@@ -27080,8 +27087,10213 @@ declaration(Id) ->
                 ]
             });
         [] ->
-            undefined
+            component_declaration(Id)
     end.
+
+-doc "Look up supplementary component shapes without replacing resource-specific projections.".
+-spec component_declaration(descriptor_id()) ->
+    #{shape := shape(), direction := shared} | undefined.
+component_declaration(<<"Wire.APIError">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"message">>,
+                    wire_name => <<"message">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string,
+                    default => <<"Internal server error">>,
+                    default_source => server
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"api_error">>]},
+                    default => <<"api_error">>,
+                    default_source => server
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.AnalyticsActivitySummaryResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"AnalyticsSingleDayActivitySummary">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.AnalyticsArtifactsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"AnalyticsArtifactActivity">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.AnalyticsConnectorsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"AnalyticsConnectorActivity">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.AnalyticsPluginsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"AnalyticsPluginActivity">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.AnalyticsProjectsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"AnalyticsProjectActivity">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.AnalyticsSkillsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"AnalyticsSkillActivity">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.AnalyticsUsersResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"AnalyticsUserActivity">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.AuthenticationError">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"message">>,
+                    wire_name => <<"message">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string,
+                    default => <<"Authentication error">>,
+                    default_source => server
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"authentication_error">>]},
+                    default => <<"authentication_error">>,
+                    default_source => server
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaAddFederationRuleWorkspaceParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"workspace_id">>,
+                    wire_name => <<"workspace_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaAdvisorToolResultErrorCode">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {literal, [
+                    <<"max_uses_exceeded">>,
+                    <<"prompt_too_long">>,
+                    <<"too_many_requests">>,
+                    <<"overloaded">>,
+                    <<"unavailable">>,
+                    <<"execution_time_exceeded">>,
+                    <<"model_not_found">>
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaAllowedCaller">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {literal, [
+                    <<"direct">>,
+                    <<"code_execution_20250825">>,
+                    <<"code_execution_20260120">>,
+                    <<"code_execution_20260521">>
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaAlreadyMemberErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"already_member">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaAnalyticsActivitySummaryResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaAnalyticsSingleDayActivitySummary">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaAnalyticsArtifactsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaAnalyticsArtifactActivity">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaAnalyticsConnectorsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaAnalyticsConnectorActivity">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaAnalyticsCostBucketedResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaAnalyticsCostReportTimeBucket">>}}
+                },
+                #{
+                    name => <<"data_refreshed_at">>,
+                    wire_name => <<"data_refreshed_at">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => {formatted_string, 'date-time'}
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"organization_id">>,
+                    wire_name => <<"organization_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaAnalyticsCostUsersOrderBy">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {literal, [<<"amount">>, <<"list_amount">>]}}
+    };
+component_declaration(<<"Wire.BetaAnalyticsCostUsersResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaAnalyticsCostUsersItem">>}}
+                },
+                #{
+                    name => <<"data_refreshed_at">>,
+                    wire_name => <<"data_refreshed_at">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => {formatted_string, 'date-time'}
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"organization_id">>,
+                    wire_name => <<"organization_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaAnalyticsFlatCostOrderBy">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {literal, [<<"amount">>, <<"list_amount">>, <<"time">>]}}
+    };
+component_declaration(<<"Wire.BetaAnalyticsFlatCostResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaAnalyticsCostItem">>}}
+                },
+                #{
+                    name => <<"data_refreshed_at">>,
+                    wire_name => <<"data_refreshed_at">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => {formatted_string, 'date-time'}
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaAnalyticsFlatUsageOrderBy">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {literal, [
+                    <<"output_tokens">>,
+                    <<"requests">>,
+                    <<"time">>,
+                    <<"total_tokens">>,
+                    <<"uncached_input_tokens">>
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaAnalyticsFlatUsageResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaAnalyticsUsageItem">>}}
+                },
+                #{
+                    name => <<"data_refreshed_at">>,
+                    wire_name => <<"data_refreshed_at">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => {formatted_string, 'date-time'}
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaAnalyticsPluginsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaAnalyticsPluginActivity">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaAnalyticsProjectsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaAnalyticsProjectActivity">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaAnalyticsSessionProjectsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaAnalyticsSessionProjectActivity">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaAnalyticsSkillsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaAnalyticsSkillActivity">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaAnalyticsSortOrder">>) ->
+    #{direction => shared, shape => #{kind => value, type => {literal, [<<"asc">>, <<"desc">>]}}};
+component_declaration(<<"Wire.BetaAnalyticsUsageBucketedResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaAnalyticsUsageReportTimeBucket">>}}
+                },
+                #{
+                    name => <<"data_refreshed_at">>,
+                    wire_name => <<"data_refreshed_at">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => {formatted_string, 'date-time'}
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"organization_id">>,
+                    wire_name => <<"organization_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaAnalyticsUsageCostCostType">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {literal, [
+                    <<"code_execution">>, <<"session_usage">>, <<"tokens">>, <<"web_search">>
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaAnalyticsUsageUsersOrderBy">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {literal, [
+                    <<"output_tokens">>,
+                    <<"requests">>,
+                    <<"total_tokens">>,
+                    <<"uncached_input_tokens">>
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaAnalyticsUsageUsersResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaAnalyticsUsageUsersItem">>}}
+                },
+                #{
+                    name => <<"data_refreshed_at">>,
+                    wire_name => <<"data_refreshed_at">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => {formatted_string, 'date-time'}
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"organization_id">>,
+                    wire_name => <<"organization_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaAnalyticsUsersResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaAnalyticsUserActivity">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaApiKeyRequesterUnconfirmedErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"api_key_requester_unconfirmed">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaAvailableToolsLimitExceededErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"available_tools_limit_exceeded">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaAwsExternalStorageConfigParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"account_id">>,
+                    wire_name => <<"account_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                },
+                #{
+                    name => <<"bucket_name">>,
+                    wire_name => <<"bucket_name">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                },
+                #{
+                    name => <<"region">>,
+                    wire_name => <<"region">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"aws">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaAzureExternalKeyConfigParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"client_id">>,
+                    wire_name => <<"client_id">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"key_name">>,
+                    wire_name => <<"key_name">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                },
+                #{
+                    name => <<"tenant_id">>,
+                    wire_name => <<"tenant_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"azure">>]}
+                },
+                #{
+                    name => <<"vault_uri">>,
+                    wire_name => <<"vault_uri">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaBashCodeExecutionToolResultErrorCode">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {literal, [
+                    <<"invalid_tool_input">>,
+                    <<"unavailable">>,
+                    <<"too_many_requests">>,
+                    <<"execution_time_exceeded">>,
+                    <<"output_file_too_large">>
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaCacheControlEphemeral">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"ttl">>,
+                    wire_name => <<"ttl">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {literal, [<<"5m">>, <<"1h">>]}
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"ephemeral">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaCannotInviteEmailsWithUnverifiedDomainsErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"cannot_invite_emails_with_unverified_domains">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaCannotRemoveLastMemberErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"cannot_remove_last_member">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaChangeOutcomeUnknownErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"change_outcome_unknown">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaClaudeCodeKeyCreatorNotMemberErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"claude_code_key_creator_not_member">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaClaudeCodeManagedSettingsConfigurationUpdateParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"mode">>,
+                    wire_name => <<"mode">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"BetaClaudeCodeManagedSettingsModeParam">>}
+                },
+                #{
+                    name => <<"rbac_group_order">>,
+                    wire_name => <<"rbac_group_order">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, string}
+                },
+                #{
+                    name => <<"rbac_group_order_version">>,
+                    wire_name => <<"rbac_group_order_version">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaClaudeCodeManagedSettingsOrganizationModeParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"organization">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaClaudeCodeManagedSettingsRbacGroupsModeParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"rbac_groups">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaClaudeCodeRbacGroupDefaultManagedSettingsUpdateParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"settings">>,
+                    wire_name => <<"settings">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => object
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaClaudeCodeRbacGroupManagedSettingsList">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaClaudeCodeRBACGroupManagedSettingsSummary">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaClaudeCodeRbacGroupManagedSettingsSetParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"settings">>,
+                    wire_name => <<"settings">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => object
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaClaudeCodeVersionTooOldErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"claude_code_version_too_old">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaClaudeTagCreateSlackChannelRequest">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"slack">>,
+                    wire_name => <<"slack">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaClaudeTagSlackChannelIdentifiers">>}
+                },
+                #{
+                    name => <<"settings">>,
+                    wire_name => <<"settings">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"BetaClaudeTagSettingsCreateParam">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaClaudeTagListBundleTargetsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaClaudeTagBundleTarget">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaClaudeTagListBundlesResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaClaudeTagBundle">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaClaudeTagListSlackChannelsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaClaudeTagSlackChannel">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaClaudeTagListSlackWorkspacesResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaClaudeTagSlackWorkspace">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaClaudeTagSlackChannelIdentifiers">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"workspace_id">>,
+                    wire_name => <<"workspace_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {2, 32}}
+                },
+                #{
+                    name => <<"channel_id">>,
+                    wire_name => <<"channel_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {2, 32}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaClaudeTagUpdateBundleRequestBody">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"instructions">>,
+                    wire_name => <<"instructions">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaClaudeTagUpdateSlackChannelRequestBody">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"settings">>,
+                    wire_name => <<"settings">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"BetaClaudeTagSettingsUpdateParam">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaClaudeTagUpdateSlackWorkspaceRequestBody">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"settings">>,
+                    wire_name => <<"settings">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"BetaClaudeTagSettingsUpdateParam">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaCmekContextUnavailableErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"cmek_context_unavailable">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaCmekKeyDisabledErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"cmek_key_disabled">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaCmekKeyNetworkBlockedErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"cmek_key_network_blocked">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaCmekKeyUnreachableErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"cmek_key_unreachable">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaCompactionBlockAmbiguousErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"compaction_block_ambiguous">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaCompactionBlockMisplacedErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"compaction_block_misplaced">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaCompactionConfig">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"BetaCompactionConfigParam">>}}
+    };
+component_declaration(<<"Wire.BetaCompactionContentMismatchErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"compaction_content_mismatch">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaCompactionIncompleteTurnErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"compaction_incomplete_turn">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaCompactionNothingToSummarizeErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"compaction_nothing_to_summarize">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaCompactionSignatureInvalidErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"compaction_signature_invalid">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaCompactionTooManyToolReferencesErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"compaction_too_many_tool_references">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaCompactionToolChangesMismatchErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"compaction_tool_changes_mismatch">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaCompactionUnavailableErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"compaction_unavailable">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaComplianceReviewItemDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"BetaComplianceReviewMessageDetails">>}}
+    };
+component_declaration(<<"Wire.BetaComplianceReviewMessageContent">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"BetaComplianceReviewCreateMessageContent">>}}
+    };
+component_declaration(<<"Wire.BetaComplianceReviewReadReason">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"BetaComplianceReviewSafeguardsReason">>}}
+    };
+component_declaration(<<"Wire.BetaComplianceSettingsStateDisabledParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"disabled">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaComplianceSettingsStateEnabledParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"enabled">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaComplianceSettingsUpdateParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"state">>,
+                    wire_name => <<"state">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"BetaComplianceSettingsStateParam">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaConcurrentMembershipChangeErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"concurrent_membership_change">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaContractSpendLimitReachedErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"contract_spend_limit_reached">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaCostReportTokenType">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {literal, [
+                    <<"cache_creation.ephemeral_1h_input_tokens">>,
+                    <<"cache_creation.ephemeral_5m_input_tokens">>,
+                    <<"cache_read_input_tokens">>,
+                    <<"output_tokens">>,
+                    <<"uncached_input_tokens">>
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaCountMessageTokensParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"billing_policy">>,
+                    wire_name => <<"billing_policy">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"BetaBillingPolicyParam">>}
+                },
+                #{
+                    name => <<"cache_control">>,
+                    wire_name => <<"cache_control">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"Wire.BetaCacheControlEphemeral">>}
+                },
+                #{
+                    name => <<"compaction">>,
+                    wire_name => <<"compaction">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"Wire.BetaCompactionConfig">>}
+                },
+                #{
+                    name => <<"context_management">>,
+                    wire_name => <<"context_management">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"BetaContextManagementConfigParam">>}
+                },
+                #{
+                    name => <<"mcp_servers">>,
+                    wire_name => <<"mcp_servers">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type =>
+                        {array_length, {0, 20, {ref, <<"BetaRequestMCPServerURLDefinitionParam">>}}}
+                },
+                #{
+                    name => <<"messages">>,
+                    wire_name => <<"messages">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaMessageParam">>}}
+                },
+                #{
+                    name => <<"model">>,
+                    wire_name => <<"model">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"Wire.Model">>}
+                },
+                #{
+                    name => <<"output_config">>,
+                    wire_name => <<"output_config">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"BetaOutputConfigParam">>}
+                },
+                #{
+                    name => <<"output_format">>,
+                    wire_name => <<"output_format">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"Wire.BetaJsonOutputFormat">>}
+                },
+                #{
+                    name => <<"speed">>,
+                    wire_name => <<"speed">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"Wire.BetaSpeed">>}
+                },
+                #{
+                    name => <<"system">>,
+                    wire_name => <<"system">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {union, [string, {list, {ref, <<"BetaTextBlockParam">>}}]}
+                },
+                #{
+                    name => <<"thinking">>,
+                    wire_name => <<"thinking">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"BetaThinkingConfigParam">>}
+                },
+                #{
+                    name => <<"tool_choice">>,
+                    wire_name => <<"tool_choice">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"BetaToolChoiceParam">>}
+                },
+                #{
+                    name => <<"tools">>,
+                    wire_name => <<"tools">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, {ref, <<"Beta.MessageCountTokensParams.Tool">>}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaCreateDreamRequest">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"inputs">>,
+                    wire_name => <<"inputs">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"Wire.BetaDreamInput">>}}
+                },
+                #{
+                    name => <<"model">>,
+                    wire_name => <<"model">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"DreamCreateParams.Model">>}
+                },
+                #{
+                    name => <<"instructions">>,
+                    wire_name => <<"instructions">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {1, 4096}}
+                },
+                #{
+                    name => <<"output_behavior">>,
+                    wire_name => <<"output_behavior">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaOutputBehavior">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaCreateMessageBatchParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"requests">>,
+                    wire_name => <<"requests">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type =>
+                        {array_length,
+                            {1, 100000, {ref, <<"Beta.Messages.BatchCreateParams.Request">>}}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaCreateTelemetryDestinationRequest">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"display_name">>,
+                    wire_name => <<"display_name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"endpoint_url">>,
+                    wire_name => <<"endpoint_url">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, 2048}}
+                },
+                #{
+                    name => <<"headers">>,
+                    wire_name => <<"headers">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {dictionary, string}
+                },
+                #{
+                    name => <<"traces">>,
+                    wire_name => <<"traces">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"BetaTelemetryDestinationTracesParams">>}
+                },
+                #{
+                    name => <<"workspaces">>,
+                    wire_name => <<"workspaces">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"BetaTelemetryDestinationWorkspacesParams">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaCreateTunnelCertificateRequestBody">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"ca_certificate_pem">>,
+                    wire_name => <<"ca_certificate_pem">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {0, 8192}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaCreateTunnelRequest">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"display_name">>,
+                    wire_name => <<"display_name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {1, 255}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaCreateUserProfileActionUrlRequestBody">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"action">>,
+                    wire_name => <<"action">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaUserProfileAction">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaCreateUserProfileRequest">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {1, 255}}
+                },
+                #{
+                    name => <<"access_type">>,
+                    wire_name => <<"access_type">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaUserProfileAccessType">>}
+                },
+                #{
+                    name => <<"policy_attestations">>,
+                    wire_name => <<"policy_attestations">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type =>
+                        {dictionary,
+                            {union, [
+                                {ref, <<"BetaUserProfilePolicyAttestationParams">>},
+                                {literal, [null]}
+                            ]}}
+                },
+                #{
+                    name => <<"external_user_details">>,
+                    wire_name => <<"external_user_details">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"BetaUserProfileExternalUserDetailsParams">>}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {dictionary, string}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaDeleteMessageBatchResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"id">>,
+                    wire_name => <<"id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"message_batch_deleted">>]},
+                    default => <<"message_batch_deleted">>,
+                    default_source => server
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaDreamInput">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {union, [
+                    {ref, <<"Wire.BetaDreamMemoryStoreInput">>},
+                    {ref, <<"Wire.BetaDreamSessionsInput">>}
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaDreamMemoryStoreInput">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"memory_store">>]}
+                },
+                #{
+                    name => <<"memory_store_id">>,
+                    wire_name => <<"memory_store_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, infinity}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaDreamSessionsInput">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"sessions">>]}
+                },
+                #{
+                    name => <<"session_ids">>,
+                    wire_name => <<"session_ids">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, string}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaDreamingError">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {union, [
+                    {ref, <<"BetaInvalidRequestErrorObject">>},
+                    {ref, <<"BetaAuthenticationErrorObject">>},
+                    {ref, <<"BetaBillingErrorObject">>},
+                    {ref, <<"BetaPermissionErrorObject">>},
+                    {ref, <<"BetaNotFoundErrorObject">>},
+                    {ref, <<"BetaRateLimitErrorObject">>},
+                    {ref, <<"BetaGatewayTimeoutErrorObject">>},
+                    {ref, <<"BetaAPIErrorObject">>},
+                    {ref, <<"BetaOverloadedErrorObject">>},
+                    {ref, <<"Wire.BetaTargetStoreHeldError">>}
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaDreamingErrorResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"error">>]}
+                },
+                #{
+                    name => <<"error">>,
+                    wire_name => <<"error">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaDreamingError">>}
+                },
+                #{
+                    name => <<"request_id">>,
+                    wire_name => <<"request_id">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string,
+                    default => null,
+                    default_source => server
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaEffortLevel">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type => {literal, [<<"low">>, <<"medium">>, <<"high">>, <<"xhigh">>, <<"max">>]}
+        }
+    };
+component_declaration(<<"Wire.BetaEmailDomainNotAllowedErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"email_domain_not_allowed">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaEnforcedSpendLimitReachedErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"enforced_spend_limit_reached">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaEnvironmentListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaEnvironment">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaExternalKeyChangedErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"external_key_changed">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaExternalKeyInWorkspacePolicyErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"external_key_in_workspace_policy">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaExternalKeyListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaExternalKey">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaExternalKeyValidationFailedErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"external_key_validation_failed">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaExternalKeyValidationTimedOutErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"external_key_validation_timed_out">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaExternalStorageCreateParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"display_name">>,
+                    wire_name => <<"display_name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {1, 255}}
+                },
+                #{
+                    name => <<"provider_config">>,
+                    wire_name => <<"provider_config">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type =>
+                        {union, [
+                            {ref, <<"Wire.BetaAwsExternalStorageConfigParams">>},
+                            {ref, <<"Wire.BetaGcpExternalStorageConfigParams">>}
+                        ]}
+                },
+                #{
+                    name => <<"user_profile_id">>,
+                    wire_name => <<"user_profile_id">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaExternalStorageListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaExternalStorage">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaExternalStorageMemberParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"external_storage_id">>,
+                    wire_name => <<"external_storage_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"external">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaExternalStorageUpdateParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"display_name">>,
+                    wire_name => <<"display_name">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => {string_length, {1, 255}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaFederationIssuerCreateParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"check_jti">>,
+                    wire_name => <<"check_jti">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => boolean
+                },
+                #{
+                    name => <<"issuer_url">>,
+                    wire_name => <<"issuer_url">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, infinity}}
+                },
+                #{
+                    name => <<"jwks">>,
+                    wire_name => <<"jwks">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type =>
+                        {union, [
+                            {ref, <<"Wire.BetaJwksDiscovery">>},
+                            {ref, <<"Wire.BetaJwksExplicitUrl">>},
+                            {ref, <<"Wire.BetaJwksInline">>}
+                        ]}
+                },
+                #{
+                    name => <<"max_jwt_lifetime_seconds">>,
+                    wire_name => <<"max_jwt_lifetime_seconds">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {integer_range, {1, 176400}}
+                },
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, 255}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaFederationIssuerListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaFederationIssuer">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaFederationIssuerUpdateParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"check_jti">>,
+                    wire_name => <<"check_jti">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => boolean
+                },
+                #{
+                    name => <<"issuer_url">>,
+                    wire_name => <<"issuer_url">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {1, infinity}}
+                },
+                #{
+                    name => <<"jwks">>,
+                    wire_name => <<"jwks">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type =>
+                        {union, [
+                            {ref, <<"Wire.BetaJwksDiscovery">>},
+                            {ref, <<"Wire.BetaJwksExplicitUrl">>},
+                            {ref, <<"Wire.BetaJwksInline">>}
+                        ]}
+                },
+                #{
+                    name => <<"jwks_polling_disabled">>,
+                    wire_name => <<"jwks_polling_disabled">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => boolean
+                },
+                #{
+                    name => <<"max_jwt_lifetime_seconds">>,
+                    wire_name => <<"max_jwt_lifetime_seconds">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {integer_range, {1, 176400}}
+                },
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {1, 255}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaFederationRuleCreateParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"applies_to_all_workspaces">>,
+                    wire_name => <<"applies_to_all_workspaces">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"attributes">>,
+                    wire_name => <<"attributes">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {dictionary, string}
+                },
+                #{
+                    name => <<"description">>,
+                    wire_name => <<"description">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 2000}}
+                },
+                #{
+                    name => <<"issuer_id">>,
+                    wire_name => <<"issuer_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                },
+                #{
+                    name => <<"match">>,
+                    wire_name => <<"match">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaRuleMatch">>}
+                },
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, 255}}
+                },
+                #{
+                    name => <<"oauth_scope">>,
+                    wire_name => <<"oauth_scope">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, infinity}}
+                },
+                #{
+                    name => <<"target">>,
+                    wire_name => <<"target">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaFederationRuleTarget">>}
+                },
+                #{
+                    name => <<"token_lifetime_seconds">>,
+                    wire_name => <<"token_lifetime_seconds">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {integer_range, {60, 86400}}
+                },
+                #{
+                    name => <<"workspace_id">>,
+                    wire_name => <<"workspace_id">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaFederationRuleListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaFederationRule">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaFederationRuleTarget">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"Wire.BetaServiceAccountTarget">>}}
+    };
+component_declaration(<<"Wire.BetaFederationRuleUpdateParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"applies_to_all_workspaces">>,
+                    wire_name => <<"applies_to_all_workspaces">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => boolean
+                },
+                #{
+                    name => <<"attributes">>,
+                    wire_name => <<"attributes">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {dictionary, string}
+                },
+                #{
+                    name => <<"description">>,
+                    wire_name => <<"description">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 2000}}
+                },
+                #{
+                    name => <<"match">>,
+                    wire_name => <<"match">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"Wire.BetaRuleMatch">>}
+                },
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {1, 255}}
+                },
+                #{
+                    name => <<"oauth_scope">>,
+                    wire_name => <<"oauth_scope">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {1, infinity}}
+                },
+                #{
+                    name => <<"target">>,
+                    wire_name => <<"target">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"Wire.BetaServiceAccountTarget">>}
+                },
+                #{
+                    name => <<"token_lifetime_seconds">>,
+                    wire_name => <<"token_lifetime_seconds">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {integer_range, {60, 86400}}
+                },
+                #{
+                    name => <<"workspace_id">>,
+                    wire_name => <<"workspace_id">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaFederationRuleWorkspaceListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaFederationRuleWorkspace">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaFileExpiredErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"file_expired">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaFileListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"Wire.BetaFileMetadataSchema">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaFileMetadataSchema">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"created_at">>,
+                    wire_name => <<"created_at">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {formatted_string, 'date-time'}
+                },
+                #{
+                    name => <<"downloadable">>,
+                    wire_name => <<"downloadable">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => boolean,
+                    default => false,
+                    default_source => server
+                },
+                #{
+                    name => <<"expires_at">>,
+                    wire_name => <<"expires_at">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {formatted_string, 'date-time'},
+                    default => null,
+                    default_source => server
+                },
+                #{
+                    name => <<"filename">>,
+                    wire_name => <<"filename">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, 500}}
+                },
+                #{
+                    name => <<"id">>,
+                    wire_name => <<"id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                },
+                #{
+                    name => <<"mime_type">>,
+                    wire_name => <<"mime_type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, 255}}
+                },
+                #{
+                    name => <<"scope">>,
+                    wire_name => <<"scope">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"BetaFileScope">>},
+                    default => null,
+                    default_source => server
+                },
+                #{
+                    name => <<"size_bytes">>,
+                    wire_name => <<"size_bytes">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {integer_range, {0, unbounded}}
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"file">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaFileNotDownloadableErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"file_not_downloadable">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaGcpExternalStorageConfigParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"bucket_name">>,
+                    wire_name => <<"bucket_name">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                },
+                #{
+                    name => <<"project_number">>,
+                    wire_name => <<"project_number">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                },
+                #{
+                    name => <<"region">>,
+                    wire_name => <<"region">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"gcp">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaGoogleManagedCmekRegionStatuses">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value, type => {dictionary, {ref, <<"BetaGoogleManagedCMEKRegionStatus">>}}
+        }
+    };
+component_declaration(<<"Wire.BetaGoogleManagedProjectDataControlsUpdateParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"cmek">>,
+                    wire_name => <<"cmek">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type =>
+                        {union, [
+                            {ref, <<"BetaGoogleManagedProjectCMEKDisabledParams">>},
+                            {ref, <<"BetaGoogleManagedProjectCMEKEnabledParams">>}
+                        ]}
+                },
+                #{
+                    name => <<"storage">>,
+                    wire_name => <<"storage">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type =>
+                        {union, [
+                            {ref, <<"BetaGoogleManagedProjectStorageDisabledParams">>},
+                            {ref, <<"BetaGoogleManagedProjectStorageEnabledParams">>}
+                        ]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaGoogleManagedStorageRegionStatuses">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value, type => {dictionary, {ref, <<"BetaGoogleManagedStorageRegionStatus">>}}
+        }
+    };
+component_declaration(<<"Wire.BetaImageDimensionsTooLargeErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"image_dimensions_too_large">>]}
+                },
+                #{
+                    name => <<"max_side_length_pixels">>,
+                    wire_name => <<"max_side_length_pixels">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => integer
+                },
+                #{
+                    name => <<"paths">>,
+                    wire_name => <<"paths">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, string}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaInferenceGeo">>) ->
+    #{direction => shared, shape => #{kind => value, type => {literal, [<<"global">>, <<"us">>]}}};
+component_declaration(<<"Wire.BetaInferenceGeoFilter">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {literal, [<<"global">>, <<"not_available">>, <<"us">>]}}
+    };
+component_declaration(<<"Wire.BetaInternalStorageParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"internal">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaInviteAlreadyExistsErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"invite_already_exists">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaInviteStatusSchema">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type => {literal, [<<"accepted">>, <<"deleted">>, <<"expired">>, <<"pending">>]}
+        }
+    };
+component_declaration(<<"Wire.BetaJsonOutputFormat">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"schema">>,
+                    wire_name => <<"schema">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => object
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"json_schema">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaJsonValue">>) ->
+    #{direction => shared, shape => #{kind => value, type => any_json}};
+component_declaration(<<"Wire.BetaJwksDiscovery">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"ca_cert_pem">>,
+                    wire_name => <<"ca_cert_pem">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 8192}}
+                },
+                #{
+                    name => <<"discovery_base">>,
+                    wire_name => <<"discovery_base">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"discovery">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaJwksExplicitUrl">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"ca_cert_pem">>,
+                    wire_name => <<"ca_cert_pem">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 8192}}
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"explicit_url">>]}
+                },
+                #{
+                    name => <<"url">>,
+                    wire_name => <<"url">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, infinity}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaJwksInline">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"keys">>,
+                    wire_name => <<"keys">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {array_length, {1, infinity, object}}
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"inline">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaKeyProfileMismatchErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"key_profile_mismatch">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaLinkedOrganizationBillingUnavailableErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"linked_organization_billing_unavailable">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaLinkedOrganizationSpendLimitReachedErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"linked_organization_spend_limit_reached">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaListDreamsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaDream">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaListEffectiveSpendLimitsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaSpendSummary">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaListEligibilityListsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaEligibilityList">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaListResponse_ApiKey_">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaAPIKey">>}}
+                },
+                #{
+                    name => <<"first_id">>,
+                    wire_name => <<"first_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"last_id">>,
+                    wire_name => <<"last_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaListResponse_InviteSchema_">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaOrganizationInvite">>}}
+                },
+                #{
+                    name => <<"first_id">>,
+                    wire_name => <<"first_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"last_id">>,
+                    wire_name => <<"last_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaListResponse_MessageBatch_">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaMessageBatch">>}}
+                },
+                #{
+                    name => <<"first_id">>,
+                    wire_name => <<"first_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"last_id">>,
+                    wire_name => <<"last_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaListResponse_ModelInfo_">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaModelInfo">>}}
+                },
+                #{
+                    name => <<"first_id">>,
+                    wire_name => <<"first_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"last_id">>,
+                    wire_name => <<"last_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaListResponse_User_">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaOrganizationUser">>}}
+                },
+                #{
+                    name => <<"first_id">>,
+                    wire_name => <<"first_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"last_id">>,
+                    wire_name => <<"last_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaListResponse_WorkspaceMemberSchema_">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaWorkspaceMember">>}}
+                },
+                #{
+                    name => <<"first_id">>,
+                    wire_name => <<"first_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"last_id">>,
+                    wire_name => <<"last_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaListResponse_Workspace_">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaWorkspace">>}}
+                },
+                #{
+                    name => <<"first_id">>,
+                    wire_name => <<"first_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"last_id">>,
+                    wire_name => <<"last_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaListReviewCasesResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaComplianceReviewCase">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaListReviewNoticesResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaComplianceReviewNotice">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaListSkillVersionsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaSkillVersion">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaListSkillsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaSkill">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaListSpendLimitsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaSpendLimit">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaListTelemetryDestinationWorkspacesResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaTelemetryDestinationWorkspace">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaListTelemetryDestinationsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaTelemetryDestination">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaListTunnelCertificatesResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaTunnelCertificate">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaListTunnelsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaTunnel">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaListUserProfilesResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaUserProfile">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsAddSessionResource">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"BetaManagedAgentsFileResource">>}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsAddSessionResourceParams">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"Wire.BetaManagedAgentsFileResourceParams">>}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsAgentToolParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {union, [
+                    {ref, <<"BetaManagedAgentsAgentToolset20260401Params">>},
+                    {ref, <<"BetaManagedAgentsMCPToolsetParams">>},
+                    {ref, <<"BetaManagedAgentsCustomToolParams">>}
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsAgentUnionParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value, type => {union, [string, {ref, <<"BetaManagedAgentsAgentParams">>}]}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsArchiveMemoryStoreResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"BetaManagedAgentsMemoryStore">>}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsBase64ImageSource">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"base64">>]}
+                },
+                #{
+                    name => <<"media_type">>,
+                    wire_name => <<"media_type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, infinity}}
+                },
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, infinity}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsBedrockEventDeltaType">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {literal, [<<"agent.message">>, <<"agent.thinking">>]}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsBedrockExecutionIdentity">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"BetaManagedAgentsAWSRoleExecutionIdentity">>}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsBedrockExecutionIdentityParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value, type => {ref, <<"BetaManagedAgentsAWSRoleExecutionIdentityParams">>}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsBedrockImageSource">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"Wire.BetaManagedAgentsBase64ImageSource">>}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsBedrockMcpElicitationRequest">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value, type => {ref, <<"BetaManagedAgentsBedrockMCPElicitationURLRequest">>}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsBedrockModelParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type => {union, [string, {ref, <<"BetaManagedAgentsBedrockModelConfigParams">>}]}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsBedrockMultiagent">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value, type => {ref, <<"BetaManagedAgentsBedrockMultiagentCoordinator">>}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsBedrockMultiagentParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value, type => {ref, <<"BetaManagedAgentsBedrockMultiagentCoordinatorParams">>}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsBedrockMultiagentRosterEntry">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"BetaManagedAgentsAgentReference">>}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsBedrockSessionInitialEventParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value, type => {ref, <<"BetaManagedAgentsBedrockUserMessageEventParams">>}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsBedrockSessionListItemResource">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type => {ref, <<"BetaManagedAgentsBedrockSessionListItemMemoryStoreResource">>}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsBedrockSessionMultiagent">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value, type => {ref, <<"BetaManagedAgentsBedrockSessionMultiagentCoordinator">>}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsBedrockSessionRosterEntry">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"BetaManagedAgentsBedrockSessionThreadAgent">>}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsBedrockSessionThreadAgentEntry">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"BetaManagedAgentsBedrockSessionThreadAgent">>}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsBudget">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"Wire.BetaManagedAgentsBudgetLimit">>}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsBudgetLimit">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"limit">>]}
+                },
+                #{
+                    name => <<"max_list_cost">>,
+                    wire_name => <<"max_list_cost">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaMonetaryAmount">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsConflictError">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"conflict_error">>]}
+                },
+                #{
+                    name => <<"message">>,
+                    wire_name => <<"message">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsCreateAgentParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, 256}}
+                },
+                #{
+                    name => <<"model">>,
+                    wire_name => <<"model">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaManagedAgentsModelParams">>}
+                },
+                #{
+                    name => <<"description">>,
+                    wire_name => <<"description">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 2048}}
+                },
+                #{
+                    name => <<"system">>,
+                    wire_name => <<"system">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 100000}}
+                },
+                #{
+                    name => <<"tools">>,
+                    wire_name => <<"tools">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, {ref, <<"Wire.BetaManagedAgentsAgentToolParams">>}}
+                },
+                #{
+                    name => <<"mcp_servers">>,
+                    wire_name => <<"mcp_servers">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, {ref, <<"Wire.BetaManagedAgentsMCPServerParams">>}}
+                },
+                #{
+                    name => <<"skills">>,
+                    wire_name => <<"skills">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsSkillParams">>}}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {dictionary, string}
+                },
+                #{
+                    name => <<"multiagent">>,
+                    wire_name => <<"multiagent">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"BetaManagedAgentsMultiagentParams">>}
+                },
+                #{
+                    name => <<"execution_identity">>,
+                    wire_name => <<"execution_identity">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"BetaManagedAgentsExecutionIdentityParams">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsCreateBedrockAgentParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, 256}}
+                },
+                #{
+                    name => <<"model">>,
+                    wire_name => <<"model">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaManagedAgentsBedrockModelParams">>}
+                },
+                #{
+                    name => <<"description">>,
+                    wire_name => <<"description">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 2048}}
+                },
+                #{
+                    name => <<"system">>,
+                    wire_name => <<"system">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 100000}}
+                },
+                #{
+                    name => <<"tools">>,
+                    wire_name => <<"tools">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {list, {ref, <<"BetaManagedAgentsBedrockAgentToolParams">>}}
+                },
+                #{
+                    name => <<"mcp_servers">>,
+                    wire_name => <<"mcp_servers">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {list, {ref, <<"Wire.BetaManagedAgentsGatewayMCPServerParams">>}}
+                },
+                #{
+                    name => <<"skills">>,
+                    wire_name => <<"skills">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {list, {ref, <<"BetaManagedAgentsSandboxSkillParams">>}}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {dictionary, string}
+                },
+                #{
+                    name => <<"multiagent">>,
+                    wire_name => <<"multiagent">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"Wire.BetaManagedAgentsBedrockMultiagentParams">>}
+                },
+                #{
+                    name => <<"execution_identity">>,
+                    wire_name => <<"execution_identity">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaManagedAgentsBedrockExecutionIdentityParams">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsCreateBedrockMemoryStoreParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, 255}}
+                },
+                #{
+                    name => <<"description">>,
+                    wire_name => <<"description">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {string_length, {0, 1024}}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {dictionary, string}
+                },
+                #{
+                    name => <<"backend">>,
+                    wire_name => <<"backend">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"Wire.BetaManagedAgentsMemoryStoreBackend">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsCreateBedrockSessionParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"agent">>,
+                    wire_name => <<"agent">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"BedrockSessionCreateParams.Agent">>}
+                },
+                #{
+                    name => <<"environment_id">>,
+                    wire_name => <<"environment_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type =>
+                        {string_pattern, #{
+                            expression => <<"^arn:[!-\"$-~]*$">>, min => 0, max => 2048
+                        }}
+                },
+                #{
+                    name => <<"role_arn">>,
+                    wire_name => <<"role_arn">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type =>
+                        {string_pattern, #{
+                            expression => <<"^arn:[!-9;-~]+:iam::[!-9;-~]+:role/[!-~]+$">>,
+                            min => 0,
+                            max => 2048
+                        }}
+                },
+                #{
+                    name => <<"working_directory">>,
+                    wire_name => <<"working_directory">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type =>
+                        {string_pattern, #{expression => <<"^(/[ -~]*)?$">>, min => 0, max => 1024}}
+                },
+                #{
+                    name => <<"title">>,
+                    wire_name => <<"title">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 500}}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {dictionary, string}
+                },
+                #{
+                    name => <<"resources">>,
+                    wire_name => <<"resources">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {list, {ref, <<"BetaManagedAgentsBedrockSessionResourceParams">>}}
+                },
+                #{
+                    name => <<"initial_events">>,
+                    wire_name => <<"initial_events">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type =>
+                        {list, {ref, <<"Wire.BetaManagedAgentsBedrockSessionInitialEventParams">>}}
+                },
+                #{
+                    name => <<"budget">>,
+                    wire_name => <<"budget">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaManagedAgentsBudget">>}
+                },
+                #{
+                    name => <<"execution_identity">>,
+                    wire_name => <<"execution_identity">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaManagedAgentsBedrockExecutionIdentityParams">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsCreateCredentialRequestBody">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"auth">>,
+                    wire_name => <<"auth">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"CredentialCreateParams.Auth">>}
+                },
+                #{
+                    name => <<"display_name">>,
+                    wire_name => <<"display_name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 255}}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {dictionary, string}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsCreateDeploymentParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, 256}}
+                },
+                #{
+                    name => <<"description">>,
+                    wire_name => <<"description">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 2048}}
+                },
+                #{
+                    name => <<"agent">>,
+                    wire_name => <<"agent">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaManagedAgentsAgentUnionParams">>}
+                },
+                #{
+                    name => <<"environment_id">>,
+                    wire_name => <<"environment_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, 128}}
+                },
+                #{
+                    name => <<"vault_ids">>,
+                    wire_name => <<"vault_ids">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, string}
+                },
+                #{
+                    name => <<"initial_events">>,
+                    wire_name => <<"initial_events">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsDeploymentInitialEventParams">>}}
+                },
+                #{
+                    name => <<"resources">>,
+                    wire_name => <<"resources">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, {ref, <<"Wire.BetaManagedAgentsSessionResourceParams">>}}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {dictionary, string}
+                },
+                #{
+                    name => <<"schedule">>,
+                    wire_name => <<"schedule">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"Wire.BetaManagedAgentsScheduleParams">>}
+                },
+                #{
+                    name => <<"budget">>,
+                    wire_name => <<"budget">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"Wire.BetaManagedAgentsBudget">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsCreateMemoryParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"path">>,
+                    wire_name => <<"path">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type =>
+                        {string_pattern, #{
+                            expression => <<"^(/[^/\x{0000}]+)+$">>, min => 2, max => 1024
+                        }}
+                },
+                #{
+                    name => <<"content">>,
+                    wire_name => <<"content">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsCreateMemoryStoreRequest">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, 255}}
+                },
+                #{
+                    name => <<"description">>,
+                    wire_name => <<"description">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {string_length, {0, 1024}}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {dictionary, string}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsCreateMemoryStoreResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"BetaManagedAgentsMemoryStore">>}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsCreateSessionParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"agent">>,
+                    wire_name => <<"agent">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"SessionCreateParams.Agent">>}
+                },
+                #{
+                    name => <<"environment_id">>,
+                    wire_name => <<"environment_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, 128}}
+                },
+                #{
+                    name => <<"title">>,
+                    wire_name => <<"title">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 500}}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {dictionary, string}
+                },
+                #{
+                    name => <<"resources">>,
+                    wire_name => <<"resources">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, {ref, <<"Wire.BetaManagedAgentsSessionResourceParams">>}}
+                },
+                #{
+                    name => <<"vault_ids">>,
+                    wire_name => <<"vault_ids">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, string}
+                },
+                #{
+                    name => <<"initial_events">>,
+                    wire_name => <<"initial_events">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, {ref, <<"InitialEvent">>}}
+                },
+                #{
+                    name => <<"budget">>,
+                    wire_name => <<"budget">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaManagedAgentsBudget">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsCreateVaultRequest">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"display_name">>,
+                    wire_name => <<"display_name">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, 255}}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {dictionary, string}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsCredentialRefreshStatus">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {literal, [
+                    <<"succeeded">>, <<"failed">>, <<"connect_error">>, <<"no_refresh_token">>
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsDeleteMemoryStoreResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"BetaManagedAgentsDeletedMemoryStore">>}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsEffortLevel">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type => {literal, [<<"low">>, <<"medium">>, <<"high">>, <<"xhigh">>, <<"max">>]}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsError">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {union, [
+                    {ref, <<"BetaInvalidRequestErrorObject">>},
+                    {ref, <<"BetaAuthenticationErrorObject">>},
+                    {ref, <<"BetaBillingErrorObject">>},
+                    {ref, <<"BetaPermissionErrorObject">>},
+                    {ref, <<"BetaNotFoundErrorObject">>},
+                    {ref, <<"BetaRateLimitErrorObject">>},
+                    {ref, <<"BetaGatewayTimeoutErrorObject">>},
+                    {ref, <<"BetaAPIErrorObject">>},
+                    {ref, <<"BetaOverloadedErrorObject">>},
+                    {ref, <<"Wire.BetaManagedAgentsMemoryPreconditionFailedError">>},
+                    {ref, <<"Wire.BetaManagedAgentsMemoryPathConflictError">>},
+                    {ref, <<"Wire.BetaManagedAgentsConflictError">>}
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsErrorResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"error">>]}
+                },
+                #{
+                    name => <<"error">>,
+                    wire_name => <<"error">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaManagedAgentsError">>}
+                },
+                #{
+                    name => <<"request_id">>,
+                    wire_name => <<"request_id">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string,
+                    default => null,
+                    default_source => server
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsEventDeltaEvent_Delta">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"BetaManagedAgentsDeltaContent">>}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsEventDeltaType">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {literal, [<<"agent.message">>, <<"agent.thinking">>]}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsFileResourceParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"file">>]}
+                },
+                #{
+                    name => <<"file_id">>,
+                    wire_name => <<"file_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, 128}}
+                },
+                #{
+                    name => <<"mount_path">>,
+                    wire_name => <<"mount_path">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {1, 4096}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsGatewayMCPServer">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value, type => {ref, <<"BetaManagedAgentsAWSAgentCoreGatewayMCPServer">>}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsGatewayMCPServerParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value, type => {ref, <<"BetaManagedAgentsAWSAgentCoreGatewayMCPServerParams">>}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsGetMemoryStoreResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"BetaManagedAgentsMemoryStore">>}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListAgentVersions">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsAgent">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListAgents">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsAgent">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListBedrockAgentVersionsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsBedrockAgentListItem">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type =>
+                        {string_pattern, #{
+                            expression => <<"^page_[A-Za-z0-9_-]+$">>, min => 0, max => infinity
+                        }}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListBedrockAgentsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsBedrockAgentListItem">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type =>
+                        {string_pattern, #{
+                            expression => <<"^page_[A-Za-z0-9_-]+$">>, min => 0, max => infinity
+                        }}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListBedrockMemoryStoresResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsBedrockMemoryStoreListItem">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type =>
+                        {string_pattern, #{
+                            expression => <<"^page_[A-Za-z0-9_-]+$">>, min => 0, max => infinity
+                        }}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListBedrockMemoryVersionsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsBedrockMemoryVersion">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type =>
+                        {string_pattern, #{
+                            expression => <<"^page_[A-Za-z0-9_-]+$">>, min => 0, max => infinity
+                        }}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListBedrockSessionEventsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsBedrockSessionEvent">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type =>
+                        {string_pattern, #{
+                            expression => <<"^page_[A-Za-z0-9_-]+$">>, min => 0, max => infinity
+                        }}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListBedrockSessionThreadEventsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsBedrockSessionEvent">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type =>
+                        {string_pattern, #{
+                            expression => <<"^page_[A-Za-z0-9_-]+$">>, min => 0, max => infinity
+                        }}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListBedrockSessionThreadsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsBedrockSessionThread">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type =>
+                        {string_pattern, #{
+                            expression => <<"^page_[A-Za-z0-9_-]+$">>, min => 0, max => infinity
+                        }}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListBedrockSessionsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsBedrockSessionListItem">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type =>
+                        {string_pattern, #{
+                            expression => <<"^page_[A-Za-z0-9_-]+$">>, min => 0, max => infinity
+                        }}
+                },
+                #{
+                    name => <<"prev_page">>,
+                    wire_name => <<"prev_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type =>
+                        {string_pattern, #{
+                            expression => <<"^page_[A-Za-z0-9_-]+$">>, min => 0, max => infinity
+                        }}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListCredentialsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsCredential">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListDeploymentRunsData">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsDeploymentRun">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListDeploymentsData">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsDeployment">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListMemoriesResult">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsMemoryListItem">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListMemoryStoresResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsMemoryStore">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListMemoryVersionsResult">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsMemoryVersion">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListOrder">>) ->
+    #{direction => shared, shape => #{kind => value, type => {literal, [<<"asc">>, <<"desc">>]}}};
+component_declaration(<<"Wire.BetaManagedAgentsListSessionEvents">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsSessionEvent">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListSessionResources">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsSessionResource">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListSessionThreadEvents">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsSessionEvent">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListSessionThreads">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsSessionThread">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListSessions">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsSession">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"prev_page">>,
+                    wire_name => <<"prev_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsListVaultsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsVault">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsMCPServer">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"BetaManagedAgentsMCPServerURLDefinition">>}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsMCPServerParams">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"BetaManagedAgentsURLMCPServerParams">>}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsManagedMemoryStoreBackend">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"managed">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsMemoryPathConflictError">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"memory_path_conflict_error">>]}
+                },
+                #{
+                    name => <<"message">>,
+                    wire_name => <<"message">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => string
+                },
+                #{
+                    name => <<"conflicting_path">>,
+                    wire_name => <<"conflicting_path">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => string
+                },
+                #{
+                    name => <<"conflicting_memory_id">>,
+                    wire_name => <<"conflicting_memory_id">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsMemoryPreconditionFailedError">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"memory_precondition_failed_error">>]}
+                },
+                #{
+                    name => <<"message">>,
+                    wire_name => <<"message">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsMemoryStoreBackend">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value, type => {ref, <<"Wire.BetaManagedAgentsManagedMemoryStoreBackend">>}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsModel">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {union, [
+                    {literal, [<<"claude-fable-5-2">>]},
+                    {literal, [<<"claude-haiku-5-5">>]},
+                    {literal, [<<"claude-sonnet-5-5">>]},
+                    {literal, [<<"claude-opus-5-5">>]},
+                    {literal, [<<"claude-fable-5-1">>]},
+                    {literal, [<<"claude-sonnet-5">>]},
+                    {literal, [<<"claude-fable-5">>]},
+                    {literal, [<<"claude-opus-5">>]},
+                    {literal, [<<"claude-opus-4-8">>]},
+                    {literal, [<<"claude-opus-4-7">>]},
+                    {literal, [<<"claude-opus-4-6">>]},
+                    {literal, [<<"claude-sonnet-4-6">>]},
+                    {literal, [<<"claude-haiku-4-5">>]},
+                    {literal, [<<"claude-haiku-4-5-20251001">>]},
+                    {literal, [<<"claude-opus-4-5">>]},
+                    {literal, [<<"claude-opus-4-5-20251101">>]},
+                    string
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsModelParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {union, [
+                    {ref, <<"Wire.BetaManagedAgentsModel">>},
+                    {ref, <<"BetaManagedAgentsModelConfigParams">>}
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsMountMode">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {literal, [<<"read_write">>, <<"read_only">>]}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsPrecondition">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"BetaManagedAgentsPreconditionParam">>}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsScheduleParams">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"BetaManagedAgentsScheduleParams">>}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsSendBedrockSessionEventsParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"events">>,
+                    wire_name => <<"events">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsBedrockEventParams">>}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsSendSessionEventsParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"events">>,
+                    wire_name => <<"events">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsEventParams">>}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsSessionResourceParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {union, [
+                    {ref, <<"BetaManagedAgentsGitHubRepositoryResourceParams">>},
+                    {ref, <<"Wire.BetaManagedAgentsFileResourceParams">>},
+                    {ref, <<"BetaManagedAgentsMemoryStoreResourceParam">>}
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsSessionStatus">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type => {literal, [<<"rescheduling">>, <<"running">>, <<"idle">>, <<"terminated">>]}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsSessionStopDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"BetaManagedAgentsSessionRefusalStopDetails">>}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsSpeed">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {literal, [<<"standard">>, <<"fast">>]}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsStreamBedrockSessionThreadEventsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {union, [
+                    {ref, <<"BetaManagedAgentsBedrockUserMessageEvent">>},
+                    {ref, <<"BetaManagedAgentsBedrockUserInterruptEvent">>},
+                    {ref, <<"BetaManagedAgentsBedrockUserToolConfirmationEvent">>},
+                    {ref, <<"BetaManagedAgentsBedrockUserCustomToolResultEvent">>},
+                    {ref, <<"BetaManagedAgentsBedrockUserDefineOutcomeEvent">>},
+                    {ref, <<"BetaManagedAgentsUserToolResultEvent">>},
+                    {ref, <<"BetaManagedAgentsBedrockSystemMessageEvent">>},
+                    {ref, <<"BetaManagedAgentsAgentCustomToolUseEvent">>},
+                    {ref, <<"BetaManagedAgentsAgentMessageEvent">>},
+                    {ref, <<"BetaManagedAgentsAgentThinkingEvent">>},
+                    {ref, <<"BetaManagedAgentsAgentMCPToolUseEvent">>},
+                    {ref, <<"BetaManagedAgentsBedrockAgentMCPToolResultEvent">>},
+                    {ref, <<"BetaManagedAgentsAgentToolUseEvent">>},
+                    {ref, <<"BetaManagedAgentsBedrockAgentToolResultEvent">>},
+                    {ref, <<"BetaManagedAgentsAgentThreadMessageReceivedEvent">>},
+                    {ref, <<"BetaManagedAgentsAgentThreadMessageSentEvent">>},
+                    {ref, <<"BetaManagedAgentsAgentThreadContextCompactedEvent">>},
+                    {ref, <<"BetaManagedAgentsBedrockSessionErrorEvent">>},
+                    {ref, <<"BetaManagedAgentsSessionStatusRescheduledEvent">>},
+                    {ref, <<"BetaManagedAgentsSessionStatusRunningEvent">>},
+                    {ref, <<"BetaManagedAgentsSessionStatusIdleEvent">>},
+                    {ref, <<"BetaManagedAgentsSessionStatusTerminatedEvent">>},
+                    {ref, <<"BetaManagedAgentsSessionThreadCreatedEvent">>},
+                    {ref, <<"BetaManagedAgentsSessionThreadStatusRunningEvent">>},
+                    {ref, <<"BetaManagedAgentsSessionThreadStatusIdleEvent">>},
+                    {ref, <<"BetaManagedAgentsSessionThreadStatusTerminatedEvent">>},
+                    {ref, <<"BetaManagedAgentsSessionThreadStatusRescheduledEvent">>},
+                    {ref, <<"BetaManagedAgentsBedrockSessionUpdatedEvent">>},
+                    {ref, <<"BetaManagedAgentsSessionDeletedEvent">>},
+                    {ref, <<"BetaManagedAgentsSessionUsageEvent">>},
+                    {ref, <<"BetaManagedAgentsBedrockAgentMCPElicitationEvent">>},
+                    {ref, <<"BetaManagedAgentsBedrockUserMCPElicitationResponseEvent">>},
+                    {ref, <<"BetaManagedAgentsSpanModelRequestStartEvent">>},
+                    {ref, <<"BetaManagedAgentsSpanModelRequestEndEvent">>},
+                    {ref, <<"BetaManagedAgentsSpanOutcomeEvaluationStartEvent">>},
+                    {ref, <<"BetaManagedAgentsSpanOutcomeEvaluationOngoingEvent">>},
+                    {ref, <<"BetaManagedAgentsSpanOutcomeEvaluationEndEvent">>},
+                    {ref, <<"BetaManagedAgentsStartEvent">>},
+                    {ref, <<"BetaManagedAgentsDeltaEvent">>}
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsStruct">>) ->
+    #{direction => shared, shape => #{kind => value, type => object}};
+component_declaration(<<"Wire.BetaManagedAgentsUpdateAgentParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"version">>,
+                    wire_name => <<"version">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {integer_range, {-2147483648, 2147483647}}
+                },
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {string_length, {0, 256}}
+                },
+                #{
+                    name => <<"description">>,
+                    wire_name => <<"description">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 2048}}
+                },
+                #{
+                    name => <<"model">>,
+                    wire_name => <<"model">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaManagedAgentsModelParams">>}
+                },
+                #{
+                    name => <<"system">>,
+                    wire_name => <<"system">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 100000}}
+                },
+                #{
+                    name => <<"tools">>,
+                    wire_name => <<"tools">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {list, {ref, <<"Wire.BetaManagedAgentsAgentToolParams">>}}
+                },
+                #{
+                    name => <<"mcp_servers">>,
+                    wire_name => <<"mcp_servers">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {list, {ref, <<"Wire.BetaManagedAgentsMCPServerParams">>}}
+                },
+                #{
+                    name => <<"skills">>,
+                    wire_name => <<"skills">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {list, {ref, <<"BetaManagedAgentsSkillParams">>}}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {dictionary, {union, [string, {literal, [null]}]}}
+                },
+                #{
+                    name => <<"multiagent">>,
+                    wire_name => <<"multiagent">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"BetaManagedAgentsMultiagentParams">>}
+                },
+                #{
+                    name => <<"execution_identity">>,
+                    wire_name => <<"execution_identity">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"BetaManagedAgentsExecutionIdentityParams">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsUpdateBedrockAgentParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"version">>,
+                    wire_name => <<"version">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {integer_range, {-2147483648, 2147483647}}
+                },
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {string_length, {1, 256}}
+                },
+                #{
+                    name => <<"description">>,
+                    wire_name => <<"description">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 2048}}
+                },
+                #{
+                    name => <<"model">>,
+                    wire_name => <<"model">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaManagedAgentsBedrockModelParams">>}
+                },
+                #{
+                    name => <<"system">>,
+                    wire_name => <<"system">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 100000}}
+                },
+                #{
+                    name => <<"tools">>,
+                    wire_name => <<"tools">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {list, {ref, <<"BetaManagedAgentsBedrockAgentToolParams">>}}
+                },
+                #{
+                    name => <<"mcp_servers">>,
+                    wire_name => <<"mcp_servers">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {list, {ref, <<"Wire.BetaManagedAgentsGatewayMCPServerParams">>}}
+                },
+                #{
+                    name => <<"skills">>,
+                    wire_name => <<"skills">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {list, {ref, <<"BetaManagedAgentsSandboxSkillParams">>}}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {dictionary, {union, [string, {literal, [null]}]}}
+                },
+                #{
+                    name => <<"multiagent">>,
+                    wire_name => <<"multiagent">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"Wire.BetaManagedAgentsBedrockMultiagentParams">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsUpdateBedrockSessionParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"title">>,
+                    wire_name => <<"title">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {1, 500}}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {dictionary, {union, [string, {literal, [null]}]}}
+                },
+                #{
+                    name => <<"agent">>,
+                    wire_name => <<"agent">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"BetaManagedAgentsBedrockSessionAgentUpdateParam">>}
+                },
+                #{
+                    name => <<"budget">>,
+                    wire_name => <<"budget">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"Wire.BetaManagedAgentsBudget">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsUpdateCredentialRequestBody">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"display_name">>,
+                    wire_name => <<"display_name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {1, 255}}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {dictionary, {union, [string, {literal, [null]}]}}
+                },
+                #{
+                    name => <<"auth">>,
+                    wire_name => <<"auth">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"CredentialUpdateParams.Auth">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsUpdateDeploymentParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {string_length, {0, 256}}
+                },
+                #{
+                    name => <<"description">>,
+                    wire_name => <<"description">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 2048}}
+                },
+                #{
+                    name => <<"agent">>,
+                    wire_name => <<"agent">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaManagedAgentsAgentUnionParams">>}
+                },
+                #{
+                    name => <<"environment_id">>,
+                    wire_name => <<"environment_id">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {string_length, {0, 128}}
+                },
+                #{
+                    name => <<"vault_ids">>,
+                    wire_name => <<"vault_ids">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {list, string}
+                },
+                #{
+                    name => <<"initial_events">>,
+                    wire_name => <<"initial_events">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaManagedAgentsDeploymentInitialEventParams">>}}
+                },
+                #{
+                    name => <<"resources">>,
+                    wire_name => <<"resources">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {list, {ref, <<"Wire.BetaManagedAgentsSessionResourceParams">>}}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {dictionary, {union, [string, {literal, [null]}]}}
+                },
+                #{
+                    name => <<"schedule">>,
+                    wire_name => <<"schedule">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"Wire.BetaManagedAgentsScheduleParams">>}
+                },
+                #{
+                    name => <<"budget">>,
+                    wire_name => <<"budget">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"Wire.BetaManagedAgentsBudget">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsUpdateMemoryParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"content">>,
+                    wire_name => <<"content">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"path">>,
+                    wire_name => <<"path">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type =>
+                        {string_pattern, #{
+                            expression => <<"^(/[^/\x{0000}]+)+$">>, min => 2, max => 1024
+                        }}
+                },
+                #{
+                    name => <<"precondition">>,
+                    wire_name => <<"precondition">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaManagedAgentsPrecondition">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsUpdateMemoryStoreParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {1, 255}}
+                },
+                #{
+                    name => <<"description">>,
+                    wire_name => <<"description">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 1024}}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {dictionary, {union, [string, {literal, [null]}]}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsUpdateMemoryStoreRequestBody">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {1, 255}}
+                },
+                #{
+                    name => <<"description">>,
+                    wire_name => <<"description">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 1024}}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {dictionary, {union, [string, {literal, [null]}]}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsUpdateMemoryStoreResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"BetaManagedAgentsMemoryStore">>}}
+    };
+component_declaration(<<"Wire.BetaManagedAgentsUpdateSessionParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"title">>,
+                    wire_name => <<"title">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {1, 500}}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {dictionary, {union, [string, {literal, [null]}]}}
+                },
+                #{
+                    name => <<"vault_ids">>,
+                    wire_name => <<"vault_ids">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, string}
+                },
+                #{
+                    name => <<"agent">>,
+                    wire_name => <<"agent">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"BetaManagedAgentsSessionAgentUpdateParam">>}
+                },
+                #{
+                    name => <<"budget">>,
+                    wire_name => <<"budget">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"Wire.BetaManagedAgentsBudget">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsUpdateSessionResource">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {union, [
+                    {ref, <<"BetaManagedAgentsGitHubRepositoryResource">>},
+                    {ref, <<"BetaManagedAgentsFileResource">>},
+                    {ref, <<"BetaManagedAgentsMemoryStoreResource">>}
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsUpdateSessionResourceParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"authorization_token">>,
+                    wire_name => <<"authorization_token">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, 4096}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsUpdateVaultRequestBody">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"display_name">>,
+                    wire_name => <<"display_name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {1, 255}}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {dictionary, {union, [string, {literal, [null]}]}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaManagedAgentsUserToolConfirmationResult">>) ->
+    #{direction => shared, shape => #{kind => value, type => {literal, [<<"allow">>, <<"deny">>]}}};
+component_declaration(<<"Wire.BetaManagedAgentsWebFetchUrlSourceShorthand">>) ->
+    #{direction => shared, shape => #{kind => value, type => {literal, [<<"all">>, <<"none">>]}}};
+component_declaration(<<"Wire.BetaMessagesUsageReportContextWindow">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {literal, [<<"0-200k">>, <<"200k-1M">>]}}
+    };
+component_declaration(<<"Wire.BetaMonetaryAmount">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"currency">>,
+                    wire_name => <<"currency">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"BetaCurrency">>}
+                },
+                #{
+                    name => <<"amount">>,
+                    wire_name => <<"amount">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type =>
+                        {string_pattern, #{
+                            expression => <<"^(0|[1-9]\\d*)$">>, min => 0, max => 19
+                        }}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaNoBillingWorkspaceRoleSchema">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {literal, [
+                    <<"workspace_admin">>,
+                    <<"workspace_developer">>,
+                    <<"workspace_restricted_developer">>,
+                    <<"workspace_user">>
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaOrgApiKeyLimitExceededErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"org_api_key_limit_exceeded">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaOrgMemberLimitExceededErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"org_member_limit_exceeded">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaOrganizationOnHoldErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"appeal_url">>,
+                    wire_name => <<"appeal_url">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"organization_on_hold">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaOrganizationRoleSchema">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {literal, [
+                    <<"admin">>,
+                    <<"billing">>,
+                    <<"claude_code_user">>,
+                    <<"developer">>,
+                    <<"managed">>,
+                    <<"membership_admin">>,
+                    <<"owner">>,
+                    <<"primary_owner">>,
+                    <<"user">>
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaOrganizationScope">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"organization">>]},
+                    default => <<"organization">>,
+                    default_source => server
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaOrganizationTypeNotSupportedErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"organization_type_not_supported">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaOrganizationUrlFetchDisabledErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"organization_url_fetch_disabled">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaOrganizationWebhookEndpointList">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaOrganizationWebhookEndpoint">>}}
+                },
+                #{
+                    name => <<"first_id">>,
+                    wire_name => <<"first_id">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"last_id">>,
+                    wire_name => <<"last_id">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaOutputBehavior">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {union, [
+                    {ref, <<"Wire.BetaOutputBehaviorCreateNew">>},
+                    {ref, <<"Wire.BetaOutputBehaviorUpdateExisting">>}
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaOutputBehaviorCreateNew">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"create_new">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaOutputBehaviorUpdateExisting">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"update_existing">>]}
+                },
+                #{
+                    name => <<"memory_store_id">>,
+                    wire_name => <<"memory_store_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, infinity}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaParentOrganizationRequiredErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"parent_organization_required">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaPluginInstallationSettingList">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaPluginInstallationSetting">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaPluginList">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaPlugin">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaPluginMarketplaceList">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaPluginMarketplace">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaPluginShareList">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaPluginShare">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaPluginVersionList">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaPluginVersion">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaPublicEnvironmentCreateRequest">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"config">>,
+                    wire_name => <<"config">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type =>
+                        {union, [
+                            {ref, <<"BetaCloudConfigParams">>},
+                            {ref, <<"BetaSelfHostedConfigParams">>}
+                        ]}
+                },
+                #{
+                    name => <<"description">>,
+                    wire_name => <<"description">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 1024}}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {dictionary, string}
+                },
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, 256}}
+                },
+                #{
+                    name => <<"scope">>,
+                    wire_name => <<"scope">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {literal, [<<"organization">>, <<"account">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaPublicEnvironmentUpdateRequest">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"config">>,
+                    wire_name => <<"config">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type =>
+                        {union, [
+                            {ref, <<"BetaCloudConfigParams">>},
+                            {ref, <<"BetaSelfHostedConfigParams">>}
+                        ]}
+                },
+                #{
+                    name => <<"description">>,
+                    wire_name => <<"description">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 1024}}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {dictionary, {union, [string, {literal, [null]}]}}
+                },
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {1, 256}}
+                },
+                #{
+                    name => <<"scope">>,
+                    wire_name => <<"scope">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {literal, [<<"organization">>, <<"account">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaRampLimitExceededErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"ramp_limit_exceeded">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaRateLimitListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaOrganizationRateLimit">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaRbacGroupGrantsOwnerAccessErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"rbac_group_grants_owner_access">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaRbacGroupList">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaRBACGroup">>}}
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaRbacGroupMemberList">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaRBACGroupMember">>}}
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaRbacGroupOwnerAccessUnconfirmedErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"rbac_group_owner_access_unconfirmed">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaRbacRoleList">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaRBACRole">>}}
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaRbacRoleNotFoundErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"rbac_role_not_found">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaRbacRolePermissionList">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaRBACRolePermission">>}}
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaRefusalCategory">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {union, [
+                    {literal, [<<"cyber">>]},
+                    {literal, [<<"bio">>]},
+                    {literal, [<<"frontier_llm">>]},
+                    {literal, [<<"reasoning_extraction">>]},
+                    {literal, [<<"general_harms">>]}
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaRequestBodyEncodingInvalidErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"request_body_encoding_invalid">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaRequestBodyEncodingUnsupportedErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"request_body_encoding_unsupported">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaRequestBodyTooLargeAfterDecodingErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"request_body_too_large_after_decoding">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaRequestCounts">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"canceled">>,
+                    wire_name => <<"canceled">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => integer,
+                    default => 0,
+                    default_source => server
+                },
+                #{
+                    name => <<"errored">>,
+                    wire_name => <<"errored">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => integer,
+                    default => 0,
+                    default_source => server
+                },
+                #{
+                    name => <<"expired">>,
+                    wire_name => <<"expired">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => integer,
+                    default => 0,
+                    default_source => server
+                },
+                #{
+                    name => <<"processing">>,
+                    wire_name => <<"processing">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => integer,
+                    default => 0,
+                    default_source => server
+                },
+                #{
+                    name => <<"succeeded">>,
+                    wire_name => <<"succeeded">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => integer,
+                    default => 0,
+                    default_source => server
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaRespondToReviewCaseRequestBody">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"determination">>,
+                    wire_name => <<"determination">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"BetaComplianceReviewDetermination">>}
+                },
+                #{
+                    name => <<"policy_categories">>,
+                    wire_name => <<"policy_categories">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaComplianceReviewViolatedPolicyCategory">>}}
+                },
+                #{
+                    name => <<"verdicts">>,
+                    wire_name => <<"verdicts">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaComplianceReviewVerdictParam">>}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaRotateTunnelTokenRequestBody">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"reason">>,
+                    wire_name => <<"reason">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 1024}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaRuleMatch">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"audience">>,
+                    wire_name => <<"audience">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 1024}}
+                },
+                #{
+                    name => <<"claims">>,
+                    wire_name => <<"claims">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {dictionary, string}
+                },
+                #{
+                    name => <<"condition">>,
+                    wire_name => <<"condition">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 4096}}
+                },
+                #{
+                    name => <<"subject_prefix">>,
+                    wire_name => <<"subject_prefix">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 1024}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaSandboxEgressRestrictedErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"sandbox_egress_restricted">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaSelfHostedWorkStopRequest">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"force">>,
+                    wire_name => <<"force">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => boolean,
+                    default => false,
+                    default_source => server
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaSelfHostedWorkUpdateRequest">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {dictionary, {union, [string, {literal, [null]}]}}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaServiceAccountCreateParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"description">>,
+                    wire_name => <<"description">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 2000}}
+                },
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, 255}}
+                },
+                #{
+                    name => <<"organization_role">>,
+                    wire_name => <<"organization_role">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {literal, [<<"admin">>, <<"developer">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaServiceAccountListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaServiceAccount">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaServiceAccountTarget">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"service_account_id">>,
+                    wire_name => <<"service_account_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                },
+                #{
+                    name => <<"service_account_name">>,
+                    wire_name => <<"service_account_name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"service_account">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaServiceAccountUpdateParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"description">>,
+                    wire_name => <<"description">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {0, 2000}}
+                },
+                #{
+                    name => <<"organization_role">>,
+                    wire_name => <<"organization_role">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {literal, [<<"admin">>, <<"developer">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaServiceAccountWorkspaceMemberCreateFromSAParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"workspace_id">>,
+                    wire_name => <<"workspace_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                },
+                #{
+                    name => <<"workspace_role">>,
+                    wire_name => <<"workspace_role">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaNoBillingWorkspaceRoleSchema">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaServiceAccountWorkspaceMemberCreateParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"service_account_id">>,
+                    wire_name => <<"service_account_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                },
+                #{
+                    name => <<"workspace_role">>,
+                    wire_name => <<"workspace_role">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaNoBillingWorkspaceRoleSchema">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaServiceAccountWorkspaceMemberListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaServiceAccountWorkspaceMember">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaServiceAccountWorkspaceMemberUpdateParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"workspace_role">>,
+                    wire_name => <<"workspace_role">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaNoBillingWorkspaceRoleSchema">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaSetSpendLimitParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"amount">>,
+                    wire_name => <<"amount">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"period">>,
+                    wire_name => <<"period">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"BetaSpendLimitPeriod">>}
+                },
+                #{
+                    name => <<"scope">>,
+                    wire_name => <<"scope">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type =>
+                        {union, [
+                            {ref, <<"Wire.BetaUserScope">>},
+                            {ref, <<"Wire.BetaOrganizationScope">>},
+                            {ref, <<"Wire.BetaWorkspaceScope">>}
+                        ]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaSkillReadBlockedUndecryptableErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"skill_read_blocked_undecryptable">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaSpeed">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {literal, [<<"standard">>, <<"fast">>]}}
+    };
+component_declaration(<<"Wire.BetaSpendLimitIncreaseRequestListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaSpendLimitIncreaseRequest">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaStopDetails">>) ->
+    #{direction => shared, shape => #{kind => value, type => {ref, <<"BetaRefusalStopDetails">>}}};
+component_declaration(<<"Wire.BetaStorageAttachedDuringArchiveErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"storage_attached_during_archive">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaStorageNotReadyErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"storage_not_ready">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaStorageProfileMismatchErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"storage_profile_mismatch">>]}
+                },
+                #{
+                    name => <<"field">>,
+                    wire_name => <<"field">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaStorageQuotaExceededErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"storage_quota_exceeded">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaStruct">>) ->
+    #{direction => shared, shape => #{kind => value, type => object}};
+component_declaration(<<"Wire.BetaTargetStoreHeldError">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"conflict_error">>]}
+                },
+                #{
+                    name => <<"message">>,
+                    wire_name => <<"message">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaTextEditorCodeExecutionToolResultErrorCode">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {literal, [
+                    <<"invalid_tool_input">>,
+                    <<"unavailable">>,
+                    <<"too_many_requests">>,
+                    <<"execution_time_exceeded">>,
+                    <<"file_not_found">>
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaThinkingDisplayMode">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value, type => {literal, [<<"summarized">>, <<"omitted">>, <<"updates">>]}
+        }
+    };
+component_declaration(<<"Wire.BetaThreadAlreadyContinuedErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"thread_already_continued">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaThreadContinueInFlightErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"thread_continue_in_flight">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaThreadFingerprintMismatchErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"thread_fingerprint_mismatch">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaThreadNotFoundErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"thread_not_found">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaThreadUnsupportedRequestErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"thread_unsupported_request">>]}
+                },
+                #{
+                    name => <<"unsupported">>,
+                    wire_name => <<"unsupported">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type =>
+                        {list,
+                            {literal, [
+                                <<"cache_control">>,
+                                <<"context_management">>,
+                                <<"fallbacks">>,
+                                <<"hipaa">>,
+                                <<"inference_hooks">>,
+                                <<"thinking">>
+                            ]}}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaTimestamp">>) ->
+    #{direction => shared, shape => #{kind => value, type => {formatted_string, 'date-time'}}};
+component_declaration(<<"Wire.BetaToolNameConflictErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"tool_name_conflict">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaToolReferenceUnresolvedErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"tool_reference_unresolved">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaToolSearchToolResultErrorCode">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {literal, [
+                    <<"invalid_tool_input">>,
+                    <<"unavailable">>,
+                    <<"too_many_requests">>,
+                    <<"execution_time_exceeded">>
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaUpdateGoogleManagedDataControlsRequestBody">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"cmek">>,
+                    wire_name => <<"cmek">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"BetaGoogleManagedCMEKControlParams">>}
+                },
+                #{
+                    name => <<"storage">>,
+                    wire_name => <<"storage">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"BetaGoogleManagedStorageControlParams">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaUpdateTelemetryDestinationRequestBody">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"display_name">>,
+                    wire_name => <<"display_name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"endpoint_url">>,
+                    wire_name => <<"endpoint_url">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {string_length, {0, 2048}}
+                },
+                #{
+                    name => <<"headers">>,
+                    wire_name => <<"headers">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {dictionary, {union, [string, {literal, [null]}]}}
+                },
+                #{
+                    name => <<"traces">>,
+                    wire_name => <<"traces">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"BetaTelemetryDestinationTracesParams">>}
+                },
+                #{
+                    name => <<"state">>,
+                    wire_name => <<"state">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"BetaTelemetryDestinationStateParams">>}
+                },
+                #{
+                    name => <<"workspaces">>,
+                    wire_name => <<"workspaces">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"BetaTelemetryDestinationWorkspacesParams">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaUpdateUserProfileRequestBody">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {dictionary, string}
+                },
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {1, 255}}
+                },
+                #{
+                    name => <<"access_type">>,
+                    wire_name => <<"access_type">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"Wire.BetaUserProfileAccessType">>}
+                },
+                #{
+                    name => <<"policy_attestations">>,
+                    wire_name => <<"policy_attestations">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type =>
+                        {dictionary,
+                            {union, [
+                                {ref, <<"BetaUserProfilePolicyAttestationParams">>},
+                                {literal, [null]}
+                            ]}}
+                },
+                #{
+                    name => <<"external_user_details">>,
+                    wire_name => <<"external_user_details">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"BetaUserProfileExternalUserDetailsParams">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaUpdateWorkspaceMemberParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"workspace_role">>,
+                    wire_name => <<"workspace_role">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaWorkspaceRoleSchema">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaUsageReportServiceTier">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {literal, [
+                    <<"batch">>,
+                    <<"flex">>,
+                    <<"flex_discount">>,
+                    <<"priority">>,
+                    <<"priority_on_demand">>,
+                    <<"standard">>
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaUserProfileAccessType">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {literal, [<<"application">>, <<"passthrough">>]}}
+    };
+component_declaration(<<"Wire.BetaUserProfileAction">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"BetaUserProfileEnrollEndUserActionParam">>}}
+    };
+component_declaration(<<"Wire.BetaUserProfileBillingNotAuthorizedErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"user_profile_billing_not_authorized">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaUserProfileClearedErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"user_profile_cleared">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaUserProfileExternalUserAccountStatus">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {literal, [<<"active">>, <<"suspended">>, <<"blocked">>]}}
+    };
+component_declaration(<<"Wire.BetaUserProfileExternalUserEntityType">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {literal, [<<"individual">>, <<"business">>, <<"non_profit">>, <<"government">>]}
+        }
+    };
+component_declaration(<<"Wire.BetaUserProfileListOrder">>) ->
+    #{direction => shared, shape => #{kind => value, type => {literal, [<<"asc">>, <<"desc">>]}}};
+component_declaration(<<"Wire.BetaUserProfileListOrderBy">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {literal, [<<"created_at">>, <<"name">>]}}
+    };
+component_declaration(<<"Wire.BetaUserProfileNotBillableErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"user_profile_not_billable">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaUserProfileNotFoundErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"user_profile_not_found">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaUserProfileRequiredErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"user_profile_required">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaUserScope">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"user">>]},
+                    default => <<"user">>,
+                    default_source => server
+                },
+                #{
+                    name => <<"user_id">>,
+                    wire_name => <<"user_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaWorkspaceApiKeyLimitExceededErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"workspace_api_key_limit_exceeded">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaWorkspaceCreateParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data_residency">>,
+                    wire_name => <<"data_residency">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"BetaDataResidencyCreateConfigParam">>}
+                },
+                #{
+                    name => <<"display_color">>,
+                    wire_name => <<"display_color">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type =>
+                        {string_pattern, #{
+                            expression => <<"^#[0-9A-Fa-f]{6}$">>, min => 0, max => 7
+                        }}
+                },
+                #{
+                    name => <<"external_key_id">>,
+                    wire_name => <<"external_key_id">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"inference_data_privacy">>,
+                    wire_name => <<"inference_data_privacy">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"BetaInferenceDataPrivacyCreateParam">>}
+                },
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, 255}}
+                },
+                #{
+                    name => <<"tags">>,
+                    wire_name => <<"tags">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {dictionary, string}
+                },
+                #{
+                    name => <<"user_profile_id">>,
+                    wire_name => <<"user_profile_id">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaWorkspaceCreatedIncompleteErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"workspace_created_incomplete">>]}
+                },
+                #{
+                    name => <<"workspace_id">>,
+                    wire_name => <<"workspace_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaWorkspaceGeo">>) ->
+    #{direction => shared, shape => #{kind => value, type => {literal, [<<"us">>]}}};
+component_declaration(<<"Wire.BetaWorkspaceHumanReviewDisabledErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"workspace_human_review_disabled">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaWorkspaceMemberLimitExceededErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"workspace_member_limit_exceeded">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaWorkspacePolicyField">>) ->
+    #{direction => shared, shape => #{kind => value, type => {literal, [<<"external_key_id">>]}}};
+component_declaration(<<"Wire.BetaWorkspacePolicyViolationErrorDetails">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"error_code">>,
+                    wire_name => <<"error_code">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"workspace_policy_violation">>]}
+                },
+                #{
+                    name => <<"field">>,
+                    wire_name => <<"field">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"Wire.BetaWorkspacePolicyField">>}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaWorkspaceRateLimitListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"BetaWorkspaceRateLimit">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.BetaWorkspaceRateLimitUpdateParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"limits">>,
+                    wire_name => <<"limits">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type =>
+                        {array_length, {1, 16, {ref, <<"BetaWorkspaceRateLimitUpdateValueParam">>}}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaWorkspaceRoleSchema">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {literal, [
+                    <<"workspace_admin">>,
+                    <<"workspace_billing">>,
+                    <<"workspace_developer">>,
+                    <<"workspace_restricted_developer">>,
+                    <<"workspace_user">>
+                ]}
+        }
+    };
+component_declaration(<<"Wire.BetaWorkspaceScope">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"workspace">>]},
+                    default => <<"workspace">>,
+                    default_source => server
+                },
+                #{
+                    name => <<"workspace_id">>,
+                    wire_name => <<"workspace_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.BetaWorkspaceUpdateParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data_residency">>,
+                    wire_name => <<"data_residency">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"BetaDataResidencyUpdateConfigParam">>}
+                },
+                #{
+                    name => <<"display_color">>,
+                    wire_name => <<"display_color">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type =>
+                        {string_pattern, #{
+                            expression => <<"^#[0-9A-Fa-f]{6}$">>, min => 0, max => 7
+                        }}
+                },
+                #{
+                    name => <<"external_key_id">>,
+                    wire_name => <<"external_key_id">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => string
+                },
+                #{
+                    name => <<"inference_data_privacy">>,
+                    wire_name => <<"inference_data_privacy">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"BetaInferenceDataPrivacyUpdateParam">>}
+                },
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {string_length, {1, 255}}
+                },
+                #{
+                    name => <<"tags">>,
+                    wire_name => <<"tags">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {dictionary, {union, [string, {literal, [null]}]}}
+                },
+                #{
+                    name => <<"user_profile_id">>,
+                    wire_name => <<"user_profile_id">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.ComplianceSettingsStateDisabledParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"disabled">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.ComplianceSettingsStateEnabledParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"enabled">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.CreateUserProfileActionUrlRequestBody">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"action">>,
+                    wire_name => <<"action">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"Wire.UserProfileAction">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.CreateUserProfileRequest">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {1, 255}}
+                },
+                #{
+                    name => <<"access_type">>,
+                    wire_name => <<"access_type">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"UserProfileAccessType">>}
+                },
+                #{
+                    name => <<"external_user_details">>,
+                    wire_name => <<"external_user_details">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"UserProfileExternalUserDetailsParams">>}
+                },
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {dictionary, string}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.ExternalKeyListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"ExternalKey">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.FederationIssuerListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"FederationIssuer">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.FederationRuleListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"FederationRule">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.FederationRuleTarget">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"Wire.ServiceAccountTarget">>}}
+    };
+component_declaration(<<"Wire.FederationRuleWorkspaceListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"FederationRuleWorkspace">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.FileDeleteResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"id">>,
+                    wire_name => <<"id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {literal, [<<"file_deleted">>]},
+                    default => <<"file_deleted">>,
+                    default_source => server
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.FileListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"Wire.FileMetadataSchema">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.FileMetadataSchema">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"created_at">>,
+                    wire_name => <<"created_at">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {formatted_string, 'date-time'}
+                },
+                #{
+                    name => <<"downloadable">>,
+                    wire_name => <<"downloadable">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => boolean,
+                    default => false,
+                    default_source => server
+                },
+                #{
+                    name => <<"expires_at">>,
+                    wire_name => <<"expires_at">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {formatted_string, 'date-time'},
+                    default => null,
+                    default_source => server
+                },
+                #{
+                    name => <<"filename">>,
+                    wire_name => <<"filename">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, 500}}
+                },
+                #{
+                    name => <<"id">>,
+                    wire_name => <<"id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                },
+                #{
+                    name => <<"mime_type">>,
+                    wire_name => <<"mime_type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {string_length, {1, 255}}
+                },
+                #{
+                    name => <<"size_bytes">>,
+                    wire_name => <<"size_bytes">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {integer_range, {0, unbounded}}
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"file">>]}
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.GatewayTimeoutError">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"message">>,
+                    wire_name => <<"message">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string,
+                    default => <<"Request timeout">>,
+                    default_source => server
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"timeout_error">>]},
+                    default => <<"timeout_error">>,
+                    default_source => server
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.InferenceGeo">>) ->
+    #{direction => shared, shape => #{kind => value, type => {literal, [<<"global">>, <<"us">>]}}};
+component_declaration(<<"Wire.InvalidRequestError">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"message">>,
+                    wire_name => <<"message">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string,
+                    default => <<"Invalid request">>,
+                    default_source => server
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"invalid_request_error">>]},
+                    default => <<"invalid_request_error">>,
+                    default_source => server
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.InviteStatusSchema">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type => {literal, [<<"accepted">>, <<"deleted">>, <<"expired">>, <<"pending">>]}
+        }
+    };
+component_declaration(<<"Wire.ListEffectiveSpendLimitsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"SpendSummary">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.ListResponse_ApiKey_">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"APIKey">>}}
+                },
+                #{
+                    name => <<"first_id">>,
+                    wire_name => <<"first_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"last_id">>,
+                    wire_name => <<"last_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.ListResponse_InviteSchema_">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"OrganizationInvite">>}}
+                },
+                #{
+                    name => <<"first_id">>,
+                    wire_name => <<"first_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"last_id">>,
+                    wire_name => <<"last_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.ListResponse_ModelInfo_">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"ModelInfo">>}}
+                },
+                #{
+                    name => <<"first_id">>,
+                    wire_name => <<"first_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"last_id">>,
+                    wire_name => <<"last_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.ListResponse_User_">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"OrganizationUser">>}}
+                },
+                #{
+                    name => <<"first_id">>,
+                    wire_name => <<"first_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"last_id">>,
+                    wire_name => <<"last_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.ListResponse_WorkspaceMemberSchema_">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"WorkspaceMember">>}}
+                },
+                #{
+                    name => <<"first_id">>,
+                    wire_name => <<"first_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"last_id">>,
+                    wire_name => <<"last_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.ListResponse_Workspace_">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"Workspace">>}}
+                },
+                #{
+                    name => <<"first_id">>,
+                    wire_name => <<"first_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"last_id">>,
+                    wire_name => <<"last_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.ListSkillVersionsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"SkillVersion">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.ListSkillsResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"Skill">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.ListUserProfilesResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"UserProfile">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.Model">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {union, [
+                    {literal, [<<"claude-fable-5-2">>]},
+                    {literal, [<<"claude-mythos-5-2">>]},
+                    {literal, [<<"claude-haiku-5-5">>]},
+                    {literal, [<<"claude-sonnet-5-5">>]},
+                    {literal, [<<"claude-fable-5-1">>]},
+                    {literal, [<<"claude-opus-5-5">>]},
+                    {literal, [<<"claude-mythos-5-1">>]},
+                    {literal, [<<"claude-sonnet-5">>]},
+                    {literal, [<<"claude-fable-5">>]},
+                    {literal, [<<"claude-mythos-5">>]},
+                    {literal, [<<"claude-opus-5">>]},
+                    {literal, [<<"claude-opus-4-8">>]},
+                    {literal, [<<"claude-opus-4-7">>]},
+                    {literal, [<<"claude-mythos-preview">>]},
+                    {literal, [<<"claude-opus-4-6">>]},
+                    {literal, [<<"claude-sonnet-4-6">>]},
+                    {literal, [<<"claude-haiku-4-5">>]},
+                    {literal, [<<"claude-haiku-4-5-20251001">>]},
+                    {literal, [<<"claude-opus-4-5">>]},
+                    {literal, [<<"claude-opus-4-5-20251101">>]},
+                    string
+                ]}
+        }
+    };
+component_declaration(<<"Wire.NoBillingWorkspaceRoleSchema">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {literal, [
+                    <<"workspace_admin">>,
+                    <<"workspace_developer">>,
+                    <<"workspace_restricted_developer">>,
+                    <<"workspace_user">>
+                ]}
+        }
+    };
+component_declaration(<<"Wire.NotFoundError">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"message">>,
+                    wire_name => <<"message">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string,
+                    default => <<"Not found">>,
+                    default_source => server
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"not_found_error">>]},
+                    default => <<"not_found_error">>,
+                    default_source => server
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.OrganizationRoleSchema">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {literal, [
+                    <<"admin">>,
+                    <<"billing">>,
+                    <<"claude_code_user">>,
+                    <<"developer">>,
+                    <<"managed">>,
+                    <<"membership_admin">>,
+                    <<"owner">>,
+                    <<"primary_owner">>,
+                    <<"user">>
+                ]}
+        }
+    };
+component_declaration(<<"Wire.OverloadedError">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"message">>,
+                    wire_name => <<"message">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string,
+                    default => <<"Overloaded">>,
+                    default_source => server
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"overloaded_error">>]},
+                    default => <<"overloaded_error">>,
+                    default_source => server
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.PermissionError">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"message">>,
+                    wire_name => <<"message">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string,
+                    default => <<"Permission denied">>,
+                    default_source => server
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"permission_error">>]},
+                    default => <<"permission_error">>,
+                    default_source => server
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.RateLimitError">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"message">>,
+                    wire_name => <<"message">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string,
+                    default => <<"Rate limited">>,
+                    default_source => server
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"rate_limit_error">>]},
+                    default => <<"rate_limit_error">>,
+                    default_source => server
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.RateLimitListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"OrganizationRateLimit">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.RbacGroupList">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"RBACGroup">>}}
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.RbacGroupMemberList">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"RBACGroupMember">>}}
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.RbacRoleList">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"RBACRole">>}}
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.RbacRolePermissionList">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"RBACRolePermission">>}}
+                },
+                #{
+                    name => <<"has_more">>,
+                    wire_name => <<"has_more">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => boolean
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.ServiceAccountListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"ServiceAccount">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.ServiceAccountTarget">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"service_account_id">>,
+                    wire_name => <<"service_account_id">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => string
+                },
+                #{
+                    name => <<"service_account_name">>,
+                    wire_name => <<"service_account_name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => string
+                },
+                #{
+                    name => <<"type">>,
+                    wire_name => <<"type">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {literal, [<<"service_account">>]}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.ServiceAccountWorkspaceMemberListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"ServiceAccountWorkspaceMember">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.ServiceAccountWorkspaceMemberUpdateParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"workspace_role">>,
+                    wire_name => <<"workspace_role">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"Wire.NoBillingWorkspaceRoleSchema">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.SpendLimitIncreaseRequestListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"SpendLimitIncreaseRequest">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.Timestamp">>) ->
+    #{direction => shared, shape => #{kind => value, type => {formatted_string, 'date-time'}}};
+component_declaration(<<"Wire.UpdateUserProfileRequestBody">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"metadata">>,
+                    wire_name => <<"metadata">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {dictionary, string}
+                },
+                #{
+                    name => <<"name">>,
+                    wire_name => <<"name">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {string_length, {1, 255}}
+                },
+                #{
+                    name => <<"access_type">>,
+                    wire_name => <<"access_type">>,
+                    aliases => [],
+                    required => false,
+                    nullable => true,
+                    type => {ref, <<"UserProfileAccessType">>}
+                },
+                #{
+                    name => <<"external_user_details">>,
+                    wire_name => <<"external_user_details">>,
+                    aliases => [],
+                    required => false,
+                    nullable => false,
+                    type => {ref, <<"UserProfileExternalUserDetailsParams">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.UpdateWorkspaceMemberParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"workspace_role">>,
+                    wire_name => <<"workspace_role">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {ref, <<"Wire.WorkspaceRoleSchema">>}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.UserProfileAction">>) ->
+    #{
+        direction => shared,
+        shape => #{kind => value, type => {ref, <<"UserProfileEnrollEndUserActionParam">>}}
+    };
+component_declaration(<<"Wire.WorkspaceGeo">>) ->
+    #{direction => shared, shape => #{kind => value, type => {literal, [<<"us">>]}}};
+component_declaration(<<"Wire.WorkspaceRateLimitListResponse">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"data">>,
+                    wire_name => <<"data">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {list, {ref, <<"WorkspaceRateLimit">>}}
+                },
+                #{
+                    name => <<"next_page">>,
+                    wire_name => <<"next_page">>,
+                    aliases => [],
+                    required => true,
+                    nullable => true,
+                    type => string
+                }
+            ],
+            extra => allow
+        }
+    };
+component_declaration(<<"Wire.WorkspaceRateLimitUpdateParams">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => object,
+            fields => [
+                #{
+                    name => <<"limits">>,
+                    wire_name => <<"limits">>,
+                    aliases => [],
+                    required => true,
+                    nullable => false,
+                    type => {array_length, {1, 16, {ref, <<"WorkspaceRateLimitUpdateValueParam">>}}}
+                }
+            ],
+            extra => forbid
+        }
+    };
+component_declaration(<<"Wire.WorkspaceRoleSchema">>) ->
+    #{
+        direction => shared,
+        shape => #{
+            kind => value,
+            type =>
+                {literal, [
+                    <<"workspace_admin">>,
+                    <<"workspace_billing">>,
+                    <<"workspace_developer">>,
+                    <<"workspace_restricted_developer">>,
+                    <<"workspace_user">>
+                ]}
+        }
+    };
+component_declaration(_) ->
+    undefined.
 
 -doc "Describe the stable and beta counters, retaining the required fields in both models.".
 -spec batch_counts() -> #{shape := shape(), direction := response}.

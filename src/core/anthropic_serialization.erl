@@ -5,7 +5,7 @@
 
 -moduledoc "Native request projections and structured-output JSON Schema transformation.".
 
--export([serialize/3, transform_schema/1]).
+-export([serialize/3, serialize_fragment/3, transform_schema/1]).
 -export_type([serialize_options/0]).
 
 -type id() :: anthropic_schema:descriptor_id().
@@ -43,6 +43,26 @@ serialize(Id, Value, #{location := Location} = Options) when
     end;
 serialize(Id, _, _) ->
     invalid_projection(Id).
+
+-doc false.
+-spec serialize_fragment(id(), term(), body | query) ->
+    {ok, json:decode_value()} | {error, anthropic_model:model_error()}.
+serialize_fragment(Id, Value, Part) ->
+    Input = strip_omit(Value, 128),
+    case anthropic_model:construct_fragment(Id, Input, strict, Part) of
+        {ok, Model} ->
+            case anthropic_model:to_map(Model, #{}) of
+                {ok, Projection} when is_map(Projection) ->
+                    select_wire_location(Id, Projection, Part);
+                {ok, Projection} when Part =:= body -> {ok, Projection};
+                {ok, _} ->
+                    invalid_projection(Id);
+                {error, _} = Error ->
+                    Error
+            end;
+        {error, _} = Error ->
+            Error
+    end.
 
 -doc "Select body or query fields when an operation descriptor includes separate input locations.".
 -spec select_wire_location(id(), object(), body | query) ->

@@ -27,6 +27,7 @@
 ]).
 -export_type([
     api_request/0,
+    method/0,
     method_options/0,
     request_overrides/0,
     dispatch_result/0,
@@ -520,7 +521,10 @@ open_sse_attempt(Client, #{method := Method, path := Path} = Request, #{
         tls => ssl_opts(Client)
     },
     open_sse_wire(Client, Method, Wire, Options, #{
-        ref => Ref, deadline => Deadline, read => Read, sent => Sent
+        ref => Ref,
+        deadline => Deadline,
+        read => Read,
+        sent => Sent
     }).
 
 -doc "Close any discarded wire reader before a retry or middleware short-circuit.".
@@ -1443,7 +1447,7 @@ start_wire(
                     Target = uri_string:recompose(maps:with([path, query], Parsed)),
                     Owner = self(),
                     Delivery = alias(),
-                    Relay = spawn(fun() -> wire_relay(monitor(process, Owner), Delivery) end),
+                    Relay = anthropic_http_entity:start_relay(Owner, Gun, Delivery),
                     Stream = anthropic_http_entity:start_stream(
                         Gun,
                         Method,
@@ -1524,7 +1528,9 @@ collect_body(Handle, Deadline, Code, Headers, Acc) ->
 -doc "Read one Gun event tagged with the current connection and stream identities.".
 -spec wire_event(stream_handle(), deadline()) -> wire_event().
 wire_event(
-    #{gun := Gun, stream := Stream, lease := Lease, operation := Operation} = Handle, Deadline
+    #{gun := Gun, stream := Stream, lease := Lease, operation := Operation, relay := Relay} =
+        Handle,
+    Deadline
 ) ->
     Wait =
         case Deadline of
@@ -1533,6 +1539,8 @@ wire_event(
         end,
     receive
         {gun_response, Gun, Stream, Fin, Status, Headers} ->
+            Connection = maps:with([identity, protocol, lease], Handle),
+            ok = anthropic_http_entity:retire_if_closing(Connection, Headers, Deadline),
             {headers, Fin, Status, [{binary_to_list(K), binary_to_list(V)} || {K, V} <- Headers]};
         {gun_data, Gun, Stream, Fin, Data} ->
             {data, Fin, Data};
@@ -1549,7 +1557,7 @@ wire_event(
             {error, connection_failed};
         {gun_error, Gun, _} ->
             {error, connection_failed};
-        {anthropic_connection_down, Lease} ->
+        {anthropic_wire_down, Relay} ->
             {error, socket_closed_remotely};
         {anthropic_cancel, Operation} ->
             {error, cancelled}
@@ -1599,11 +1607,20 @@ failed_wire(Handle, Error) ->
     method(),
     request(),
     http_options(),
-    #{ref := reference(), deadline := deadline(), read := timeout(), sent := atomics:atomics_ref()}
+    #{
+        ref := reference(),
+        deadline := deadline(),
+        read := timeout(),
+        sent := atomics:atomics_ref()
+    }
 ) ->
     attempt_response().
 open_sse_wire(
-    Client, Method, Wire, Options, #{ref := Ref, deadline := Deadline, read := Read} = Budget
+    Client,
+    Method,
+    Wire,
+    Options,
+    #{ref := Ref, deadline := Deadline, read := Read} = Budget
 ) ->
     case start_wire(Client, Method, Wire, Options, maps:remove(read, Budget)) of
         {ok, Handle} ->
@@ -1619,6 +1636,7 @@ open_sse_wire(
                             Observer = #{
                                 hook => maps:get(tracing, Client, disabled),
                                 ref => Ref,
+                                tool_mode => anthropic_stream:request_tool_mode(element(2, Wire)),
                                 metadata => anthropic_http_entity:observed_metadata(
                                     200, Headers, maps:get(protocol, Handle)
                                 )
@@ -1693,21 +1711,22 @@ checkin(
             _ = demonitor(Monitor, [flush]),
             {error, cleanup_timeout}
         end,
-    flush_wire(Gun, Stream, Lease),
+    flush_wire(Gun, Stream, Lease, Relay),
     case {Result, RelayResult} of
         {ok, ok} -> ok;
         _ -> {error, cleanup_timeout}
     end.
 
 -doc "Discard only late events for this lease, leaving neighboring streams untouched.".
--spec flush_wire(pid(), gun:stream_ref(), reference()) -> ok.
-flush_wire(Gun, Stream, Lease) ->
+-spec flush_wire(pid(), gun:stream_ref(), reference(), pid()) -> ok.
+flush_wire(Gun, Stream, Lease, Relay) ->
     receive
-        {gun_response, Gun, Stream, _, _, _} -> flush_wire(Gun, Stream, Lease);
-        {gun_data, Gun, Stream, _, _} -> flush_wire(Gun, Stream, Lease);
-        {gun_error, Gun, Stream, _} -> flush_wire(Gun, Stream, Lease);
-        {gun_trailers, Gun, Stream, _} -> flush_wire(Gun, Stream, Lease);
-        {anthropic_connection_down, Lease} -> flush_wire(Gun, Stream, Lease)
+        {gun_response, Gun, Stream, _, _, _} -> flush_wire(Gun, Stream, Lease, Relay);
+        {gun_data, Gun, Stream, _, _} -> flush_wire(Gun, Stream, Lease, Relay);
+        {gun_error, Gun, Stream, _} -> flush_wire(Gun, Stream, Lease, Relay);
+        {gun_trailers, Gun, Stream, _} -> flush_wire(Gun, Stream, Lease, Relay);
+        {anthropic_connection_down, Lease} -> flush_wire(Gun, Stream, Lease, Relay);
+        {anthropic_wire_down, Relay} -> flush_wire(Gun, Stream, Lease, Relay)
     after 0 -> ok
     end.
 
@@ -1716,37 +1735,6 @@ flush_wire(Gun, Stream, Lease) ->
 pull_wire(#{relay := Relay}) ->
     Relay ! pull,
     ok.
-
--doc "Relay response head and control events, holding at most the flow-controlled current chunk.".
--spec wire_relay(reference(), reference()) -> ok.
-wire_relay(Monitor, Delivery) ->
-    receive
-        {wire, {gun_data, _, _, _, _} = Data} ->
-            wire_relay_body(Data, Monitor, Delivery);
-        {wire, {gun_trailers, _, _, _} = Trailers} ->
-            wire_relay_body(Trailers, Monitor, Delivery);
-        {wire, Message} ->
-            Delivery ! Message,
-            wire_relay(Monitor, Delivery);
-        {'DOWN', Monitor, process, _, _} ->
-            ok
-    end.
-
--doc "Forward one body item only after its reader requests it.".
--spec wire_relay_body(
-    {gun_data, pid(), gun:stream_ref(), fin | nofin, binary()}
-    | {gun_trailers, pid(), gun:stream_ref(), [{binary(), binary()}]},
-    reference(),
-    reference()
-) -> ok.
-wire_relay_body(Data, Monitor, Delivery) ->
-    receive
-        pull ->
-            Delivery ! Data,
-            wire_relay(Monitor, Delivery);
-        {'DOWN', Monitor, process, _, _} ->
-            ok
-    end.
 
 -doc "Open a bounded HTTP entity through the current leased Gun connection.".
 -spec open_entity(
@@ -1903,7 +1891,7 @@ send_upload(
             false -> Budget
         end,
     case start_wire(Client, Method, Wire, Options, Guarded) of
-        {ok, #{gun := Gun, stream := Stream, lease := Lease} = Handle} ->
+        {ok, #{gun := Gun, stream := Stream, relay := Relay} = Handle} ->
             Read = #{
                 ref => Ref,
                 limits => anthropic_http_entity:entity_limits(Client, Request),
@@ -1918,7 +1906,14 @@ send_upload(
                 Handle,
                 Read,
                 anthropic_http_entity:drive_upload(
-                    #{gun => Gun, stream => Stream, lease => Lease, ref => Ref}, #{
+                    #{
+                        gun => Gun,
+                        stream => Stream,
+                        relay => Relay,
+                        operation => Ref,
+                        connection => maps:with([identity, protocol, lease], Handle)
+                    },
+                    #{
                         deadline => Deadline, plan => Plan, attempt => Attempt
                     }
                 )

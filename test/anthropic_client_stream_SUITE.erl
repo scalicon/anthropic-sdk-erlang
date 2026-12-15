@@ -1329,4 +1329,57 @@ beta_resource_event_replay(_) ->
     EmptySnapshot = #{<<"content">> => []},
     {ok, EmptySnapshot} = anthropic_message_accumulator:accumulate(Future, EmptySnapshot, beta),
     [Future] = anthropic_message_accumulator:build_events(Future, EmptySnapshot, beta),
+    ok = beta_resource_wire(Bytes),
     ok.
+
+-doc "Open the public beta stream and verify that its wire beta header activates the beta accumulator and prefix mode.".
+-spec beta_resource_wire(binary()) -> ok.
+beta_resource_wire(Bytes) ->
+    {ok, _} = application:ensure_all_started(anthropic),
+    {ok, _} = application:ensure_all_started(cowboy),
+    Headers = #{<<"anthropic-beta">> => <<"fine-grained-tool-streaming-2025-05-14">>},
+    Fixture = anthropic_https_fixture:start(#{
+        plain_http => true,
+        routes => #{
+            <<"/v1/messages">> => [
+                #{
+                    expect => #{method => <<"POST">>, headers => Headers},
+                    response => #{
+                        status => 200,
+                        headers => #{<<"content-type">> => <<"text/event-stream">>},
+                        body => Bytes
+                    }
+                }
+            ]
+        }
+    }),
+    try
+        {ok, Client} = anthropic_client:new(#{
+            base_url => binary_to_list(maps:get(url, Fixture)), api_key => "fixture"
+        }),
+        try
+            Params = #{
+                model => <<"model-fixture">>,
+                max_tokens => 12,
+                messages => [],
+                betas => [<<"fine-grained-tool-streaming-2025-05-14">>]
+            },
+            {ok, Stream} = anthropic_client_beta_messages:stream(Client, Params),
+            try
+                {eos, Items} = drain(fun anthropic_message_stream:next/1, Stream),
+                [#{content := <<"summary">>}] = [Item || #{type := compaction} = Item <- Items],
+                [#{parsed_snapshot := #{<<"s">> := <<"abc">>}}, _] =
+                    [Item || #{type := input_json} = Item <- Items],
+                {ok, #{<<"model">> := <<"fallback">>}} = anthropic_message_stream:get_final_message(
+                    Stream
+                ),
+                ok = anthropic_https_fixture:assert_complete(Fixture)
+            after
+                ok = anthropic_message_stream:close(Stream)
+            end
+        after
+            ok = anthropic_client:close(Client)
+        end
+    after
+        ok = anthropic_https_fixture:stop(Fixture)
+    end.

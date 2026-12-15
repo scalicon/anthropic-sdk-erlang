@@ -9,7 +9,7 @@
 
 -export([prepare/2, content_type/1, send/4, finish/3, replayable/1, close_plan/1]).
 -export([with_owner/2, bind_owner/1, start_writer/3, writer_finished/2]).
--export_type([part/0, plan/0, producer_error/0]).
+-export_type([part/0, source/0, plan/0, producer_error/0]).
 
 -type source_context() :: #{
     attempt := non_neg_integer(),
@@ -31,7 +31,7 @@
 -type part() :: #{
     name := binary(),
     source := source(),
-    filename => binary(),
+    filename => binary() | #{relative := binary()},
     content_type => binary(),
     headers => [#{name := binary(), value := binary()}]
 }.
@@ -429,6 +429,7 @@ part_header(Part, Name, Boundary) ->
             File =
                 case Filename of
                     undefined -> [];
+                    #{relative := Relative} -> [<<"; filename=\"">>, quote(Relative), <<"\"">>];
                     _ -> [<<"; filename=\"">>, quote(Filename), <<"\"">>]
                 end,
             Type =
@@ -459,10 +460,25 @@ safe(_) ->
 optional_safe(undefined) -> true;
 optional_safe(Value) -> safe(Value).
 
--doc "Require a basename without either path separator.".
+-doc "Require a basename, or an explicit safe relative multipart filename under a directory.".
 -spec filename_valid(term()) -> boolean().
 filename_valid(undefined) ->
     true;
+filename_valid(#{relative := Value} = Name) when map_size(Name) =:= 1 ->
+    safe(Value) andalso
+        binary:match(Value, [<<92>>, <<":">>]) =:= nomatch andalso
+        case binary:split(Value, <<"/">>, [global]) of
+            [_, _ | _] = Segments ->
+                lists:all(
+                    fun(Segment) ->
+                        Segment =/= <<>> andalso Segment =/= <<".">> andalso
+                            Segment =/= <<"..">>
+                    end,
+                    Segments
+                );
+            _ ->
+                false
+        end;
 filename_valid(Value) ->
     safe(Value) andalso Value =/= <<".">> andalso Value =/= <<"..">> andalso
         binary:match(Value, [<<"/">>, <<"\\">>]) =:= nomatch.

@@ -5,6 +5,8 @@
 
 -moduledoc "Resolve credentials, profile defaults and protected header layers before a Client sends requests.".
 
+-export([scope_bearer/2]).
+
 -export([
     credential_sources/1,
     valid_profiles/1,
@@ -29,6 +31,22 @@
     | unsupported_source
     | {invalid_credential, secret_source()}.
 -type auth_result() :: {ok, resolved_auth()} | {error, auth_failure()}.
+
+-doc "Borrow the Client context and replace only its scoped Bearer credential for a workflow.".
+-spec scope_bearer(anthropic_client:client(), binary()) ->
+    {ok, anthropic_client:client()} | {error, binary()}.
+scope_bearer(Client, Key) ->
+    case anthropic_client:snapshot(Client, infinity) of
+        {ok, #{base_url := Url, default_headers := Headers}} ->
+            anthropic_client:copy(Client, #{
+                base_url => Url,
+                default_headers => Headers,
+                auth_mode => bearer,
+                auth_token => binary_to_list(Key)
+            });
+        _ ->
+            {error, <<"Client is closed">>}
+    end.
 
 -doc "Install the resolved credential and preserve the constructor's binary error messages.".
 -spec configure_auth(anthropic_client:config(), anthropic_client:opts()) ->

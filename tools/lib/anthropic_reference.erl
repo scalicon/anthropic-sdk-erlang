@@ -223,6 +223,17 @@ identity(#{<<"file">> := File} = Row) ->
 -doc "Index package functions, class members, types and aliases by exact declaration anchor.".
 -spec package_rows(document()) -> [document()].
 package_rows(Inventory) ->
+    Surface = maps:get(<<"package_surface">>, Inventory, #{}),
+    Base = package_declarations(Surface),
+    WrapperRows = lists:append([
+        package_wrappers(File, Bindings)
+     || {File, #{<<"bindings">> := Bindings}} <- maps:to_list(Surface)
+    ]),
+    Base ++ WrapperRows.
+
+-doc "Return ordinary declaration anchors from the complete package catalog.".
+-spec package_declarations(document()) -> [document()].
+package_declarations(Surface) ->
     [
         #{
             <<"file">> => File,
@@ -230,9 +241,7 @@ package_rows(Inventory) ->
             <<"name">> => Name,
             <<"line">> => Line
         }
-     || {File, #{<<"bindings">> := Bindings}} <- maps:to_list(
-            maps:get(<<"package_surface">>, Inventory, #{})
-        ),
+     || {File, #{<<"bindings">> := Bindings}} <- maps:to_list(Surface),
         #{<<"kind">> := Kind, <<"scope">> := Scope, <<"name">> := Name, <<"line">> := Line} <-
             Bindings,
         lists:member(Kind, [
@@ -246,6 +255,74 @@ package_rows(Inventory) ->
         ]),
         Names <- [[N || #{<<"kind">> := <<"class">>, <<"name">> := N} <- Scope]]
     ].
+
+-doc "Index RAW and BODY wrapper members only when constructor and target bindings agree.".
+-spec package_wrappers(binary(), [document()]) -> [document()].
+package_wrappers(File, Bindings) ->
+    Constructors = maps:from_list([
+        {Class, Declaration}
+     || #{
+            <<"kind">> := <<"def">>,
+            <<"name">> := <<"__init__">>,
+            <<"scope">> := [#{<<"kind">> := <<"class">>, <<"name">> := Class}],
+            <<"declaration">> := Declaration
+        } <- Bindings
+    ]),
+    Methods = maps:from_keys(
+        [
+            {Class, Method}
+         || #{
+                <<"kind">> := Kind,
+                <<"name">> := Method,
+                <<"scope">> := [#{<<"kind">> := <<"class">>, <<"name">> := Class}]
+            } <- Bindings,
+            Kind =:= <<"def">> orelse Kind =:= <<"async def">>
+        ],
+        true
+    ),
+    [
+        #{<<"file">> => File, <<"class">> => Class, <<"name">> => Method, <<"line">> => Line}
+     || #{
+            <<"kind">> := <<"instance_binding">>,
+            <<"scope">> := [
+                #{<<"kind">> := <<"class">>, <<"name">> := Class},
+                #{<<"kind">> := <<"def">>, <<"name">> := <<"__init__">>}
+            ],
+            <<"name">> := <<"self.", Method/binary>>,
+            <<"line">> := Line,
+            <<"value">> := Value
+        } <- Bindings,
+        is_binary(Value),
+        is_wrapper_target(Class, Method, Value, Constructors, Methods)
+    ].
+
+-doc "Check the named receiver and wrapper helper against the constructor type and member.".
+-spec is_wrapper_target(binary(), binary(), binary(), #{binary() => binary()}, #{
+    {binary(), binary()} => true
+}) ->
+    boolean().
+is_wrapper_target(Class, Method, Value, Constructors, Methods) ->
+    ClassPattern = <<"^((Async)?[A-Za-z_][A-Za-z_0-9]*?)With(Raw|Streaming)Response$">>,
+    TargetPattern =
+        <<"^(async_)?to_(custom_)?(raw|streamed)_response_wrapper\\(\\s*([A-Za-z_]\\w*)\\.([A-Za-z_]\\w*)\\s*[,)]">>,
+    case
+        {
+            re:run(Class, ClassPattern, [{capture, all_but_first, binary}]),
+            re:run(Value, TargetPattern, [{capture, all_but_first, binary}])
+        }
+    of
+        {{match, [Resource, Flavor, Projection]}, {match, [Async, _, Mode, Receiver, Method]}} ->
+            Signature = maps:get(Class, Constructors, <<>>),
+            ReceiverPattern =
+                <<"^def __init__\\(self,\\s*", Receiver/binary, ":\\s*", Resource/binary,
+                    "[,)\\s]">>,
+            (Flavor =:= <<"Async">>) =:= (Async =:= <<"async_">>) andalso
+                ((Projection =:= <<"Raw">>) =:= (Mode =:= <<"raw">>)) andalso
+                is_map_key({Resource, Method}, Methods) andalso
+                re:run(Signature, ReceiverPattern, [{capture, none}]) =:= match;
+        _ ->
+            false
+    end.
 
 -doc "Audit manual mapping identifiers, anchors and actual Erlang exports without changing status.".
 -spec audit(document(), [document()], file:filename()) -> document().

@@ -13,6 +13,8 @@
     finish_attempt/5,
     finish_upload/3,
     discard_body/1,
+    start_relay/3,
+    retire_if_closing/3,
     start_stream/5,
     drive_upload/2,
     remember_upload_outcome/2,
@@ -34,8 +36,18 @@
 -type upload_budget() :: #{
     deadline := deadline(), plan := anthropic_multipart:plan(), attempt := non_neg_integer()
 }.
+-type relay_state() :: #{owner := reference(), gun := reference(), delivery := reference()}.
+-type connection_lease() :: #{
+    protocol := http | http2,
+    identity := #{coordinator := pid(), context := reference()},
+    lease := reference()
+}.
 -type upload_target() :: #{
-    gun := pid(), stream := gun:stream_ref(), lease := reference(), ref := reference()
+    gun := pid(),
+    stream := gun:stream_ref(),
+    relay := pid(),
+    operation := reference(),
+    connection := connection_lease()
 }.
 -type upload_head() :: {headers, fin | nofin, integer(), header_fields()}.
 -type upload_worker() :: #{pid := pid(), monitor := reference(), ref := reference()}.
@@ -242,6 +254,76 @@ forward(Reply, Relay, _) ->
     Relay ! {wire, Reply},
     ok.
 
+-doc "Monitor Gun in the relay so its terminal notification cannot overtake its response data.".
+-spec start_relay(pid(), pid(), reference()) -> pid().
+start_relay(Owner, Gun, Delivery) ->
+    spawn(fun() ->
+        wire_relay(#{
+            owner => monitor(process, Owner),
+            gun => monitor(process, Gun),
+            delivery => Delivery
+        })
+    end).
+
+-doc "Relay response head and control events, holding at most the flow-controlled current chunk.".
+-spec wire_relay(relay_state()) -> ok.
+wire_relay(#{owner := Owner, gun := Gun, delivery := Delivery} = State) ->
+    receive
+        {wire, {gun_data, _, _, _, _} = Data} ->
+            wire_relay_body(Data, State);
+        {wire, {gun_trailers, _, _, _} = Trailers} ->
+            wire_relay_body(Trailers, State);
+        {wire, Message} ->
+            Delivery ! Message,
+            wire_relay(State);
+        {'DOWN', Owner, process, _, _} ->
+            ok;
+        {'DOWN', Gun, process, _, _} ->
+            Delivery ! {anthropic_wire_down, self()},
+            ok
+    end.
+
+-doc "Deliver the pending body item before handling Gun exit once the reader requests it.".
+-spec wire_relay_body(
+    {gun_data, pid(), gun:stream_ref(), fin | nofin, binary()}
+    | {gun_trailers, pid(), gun:stream_ref(), [{binary(), binary()}]},
+    relay_state()
+) -> ok.
+wire_relay_body(Data, #{owner := Monitor, delivery := Delivery} = State) ->
+    receive
+        pull ->
+            Delivery ! Data,
+            wire_relay(State);
+        {'DOWN', Monitor, process, _, _} ->
+            ok
+    end.
+
+-doc "Keep a closing HTTP/1.1 connection out of the idle pool while the current body drains.".
+-spec retire_if_closing(connection_lease(), [{binary(), binary()}], deadline()) -> ok.
+retire_if_closing(#{protocol := http, identity := Identity, lease := Lease}, Headers, Deadline) ->
+    case
+        lists:any(
+            fun
+                ({<<"connection">>, Value}) ->
+                    lists:any(
+                        fun(Token) -> string:lowercase(string:trim(Token)) =:= <<"close">> end,
+                        binary:split(Value, <<",">>, [global])
+                    );
+                (_) ->
+                    false
+            end,
+            Headers
+        )
+    of
+        true ->
+            _ = anthropic_client:control(Identity, {draining, Lease}, Deadline),
+            ok;
+        false ->
+            ok
+    end;
+retire_if_closing(_, _, _) ->
+    ok.
+
 -doc "Deliver a Gun message to the private relay; the callback tag also identifies wire accounting.".
 -spec relay_reply(tuple(), anthropic_wire, pid(), atomics:atomics_ref()) -> ok.
 relay_reply(Reply, anthropic_wire, Relay, _) ->
@@ -270,7 +352,7 @@ start_stream(Gun, Method, Target, Fields, #{sent := Sent, entity := Body, relay 
 
 -doc "Run multipart source effects independently while the lease owner receives the response.".
 -spec drive_upload(upload_target(), upload_budget()) -> upload_outcome().
-drive_upload(#{gun := Gun, stream := Stream, ref := Ref} = Target, #{
+drive_upload(#{gun := Gun, stream := Stream, operation := Ref} = Target, #{
     deadline := Deadline, plan := Plan, attempt := Attempt
 }) ->
     Owner = self(),
@@ -316,13 +398,14 @@ watch_upload(Owner, Worker, Ref) ->
 -doc "Observe response headers or upload completion and stop a producer on early response.".
 -spec wait_upload(upload_target(), deadline(), upload_worker()) -> upload_outcome().
 wait_upload(
-    #{gun := Gun, stream := Stream, lease := Lease, ref := Ref},
+    #{gun := Gun, stream := Stream, relay := Relay, operation := Ref, connection := Lease},
     Deadline,
     #{pid := Worker, monitor := Monitor} = Source
 ) ->
     Wait = anthropic_retry:remaining(Deadline),
     receive
         {gun_response, Gun, Stream, Fin, Status, Headers} ->
+            ok = retire_if_closing(Lease, Headers, Deadline),
             {early,
                 {headers, Fin, Status, [
                     {binary_to_list(K), binary_to_list(V)}
@@ -341,7 +424,7 @@ wait_upload(
             {error, connection_failed};
         {anthropic_cancel, Ref} ->
             interrupted_source(Source, cancelled);
-        {anthropic_connection_down, Lease} ->
+        {anthropic_wire_down, Relay} ->
             interrupted_source(Source, connection_failed);
         {gun_error, Gun, Stream, _} ->
             interrupted_source(Source, connection_failed)

@@ -33,6 +33,7 @@
     observer => pid(),
     routes => routes(),
     plain_http => boolean(),
+    max_keepalive => pos_integer(),
     http1_only => boolean()
 }.
 -type fixture() :: #{
@@ -71,6 +72,7 @@
 -type settings() :: #{
     plain_http => boolean(),
     http1_only => boolean(),
+    max_keepalive => pos_integer(),
     observer := pid() | undefined,
     scenario => pid(),
     capture => ets:tid(),
@@ -170,7 +172,10 @@ start_listener(Name, TLS, Settings, Scenario) ->
                 cowboy:start_clear(
                     Name,
                     #{socket_opts => [{ip, {127, 0, 0, 1}}, {port, 0}]},
-                    #{env => #{dispatch => Dispatch}}
+                    #{
+                        env => #{dispatch => Dispatch},
+                        max_keepalive => maps:get(max_keepalive, Settings, 1000)
+                    }
                 );
             _ ->
                 start_origin_listener(Name, SocketOpts, Dispatch, Settings)
@@ -439,8 +444,12 @@ validate_options(Options) ->
         is_map(Options) andalso
             is_boolean(maps:get(plain_http, Options, false)) andalso
             is_boolean(maps:get(http1_only, Options, false)) andalso
+            is_integer(maps:get(max_keepalive, Options, 1000)) andalso
+            maps:get(max_keepalive, Options, 1000) > 0 andalso
             lists:all(
-                fun(Key) -> lists:member(Key, [routes, observer, plain_http, http1_only]) end,
+                fun(Key) ->
+                    lists:member(Key, [routes, observer, plain_http, http1_only, max_keepalive])
+                end,
                 maps:keys(Options)
             ) andalso
             valid_routes(maps:get(routes, Options, #{})),

@@ -18,6 +18,7 @@ argument and returns the JSON body decoded into a map with binary keys.
 
 -export([create/2, retrieve/2, list/1, list/2, delete/2, cancel/2, results/2]).
 -export([create/3, retrieve/3, list/3, delete/3, cancel/3, results/3]).
+-export([create_resource/4]).
 
 -export_type([
     batch_request/0,
@@ -27,7 +28,8 @@ argument and returns the JSON body decoded into a map with binary keys.
     batch_create_options/0,
     batch_id_options/0,
     batch_list_options/0,
-    batch_results_options/0
+    batch_results_options/0,
+    result/0
 ]).
 
 -type options() :: anthropic_resource_request:options().
@@ -308,20 +310,30 @@ empty_id_error(MessageBatchId) ->
 -doc "Create a batch using one shared preparation pass for all nested Messages sources.".
 -spec create(anthropic_client:client(), create_params(), batch_create_options()) -> result().
 create(Client, #{requests := [_ | _]} = Params, Options) ->
+    create_resource(Client, Params, Options, <<"Messages.BatchCreateParams">>);
+create(_, _, _) ->
+    {error, {invalid_option, requests}}.
+
+-doc false.
+-spec create_resource(
+    anthropic_client:client(),
+    #{requests := [map(), ...]},
+    batch_create_options(),
+    anthropic_schema:descriptor_id()
+) -> result().
+create_resource(Client, Params, Options, Descriptor) ->
     resource(
         Client,
         #{
             method => post,
             path => <<"/v1/messages/batches">>,
             mode => parsed,
-            descriptor => <<"Messages.BatchCreateParams">>
+            descriptor => Descriptor
         },
         Params,
         Options,
         create
-    );
-create(_, _, _) ->
-    {error, {invalid_option, requests}}.
+    ).
 
 -doc "Retrieve a batch and optionally return its observed raw response or lazy entity.".
 -spec retrieve(anthropic_client:client(), binary(), batch_id_options()) -> result().

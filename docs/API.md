@@ -1295,6 +1295,302 @@ The Python SDK equivalent is `stream.close()`. A successful close returns
 `ok`. Handle `{error, cleanup_timeout}` if cleanup cannot be confirmed and
 `{error, invalid_stream_owner}` if a different process attempts the close.
 
+## Models
+
+`anthropic_client_models:list/2,3` lists models in service order. Its parameter
+map accepts `after_id`, `before_id`, `limit` (1–1000), and an ordered
+`lifecycle` list of up to three binary values from
+`<<"active">>`, `<<"deprecated">>` and `<<"retired">>`. Omit any key to
+use the service default. The optional `query` option overrides named query
+entries while preserving repeated entries in the override.
+Ordered query options take literal wire names. To reproduce a Python
+`extra_query={"tag": ["one", "two"]}`, pass two entries named
+`<<"tag[]">>` with values `<<"one">>` and `<<"two">>`.
+
+`anthropic_client_models:retrieve/2,3` takes `#{model_id := ModelId}`,
+where `ModelId` is a nonempty UTF-8 binary. The SDK encodes it as one
+URI segment. Invalid identifiers return a path error before network I/O.
+
+Both methods return `{ok, Value}` for the decoded binary-key JSON map by
+default. Use `mode => with_metadata` for observed response metadata,
+`mode => raw` for a buffered Response, or `mode => lazy` for an owner-bound
+Body. Lists also support `mode => page` for cursor continuations. Close an
+unconsumed lazy Body with `anthropic_body:close/1`. The `workspace_id`
+option sets the workspace header and explicit `headers` take precedence.
+The GET requests carry no body, including when `extra_json` is provided.
+
+`anthropic_client_beta_models:list/2,3` and `retrieve/2,3` expose the
+same native representations for beta models. Their parameter maps accept
+`betas => [binary()]`, which sets the comma-separated beta header. An
+explicit beta header in `headers` overrides the named flags.
+
+## Files and Skills
+
+`anthropic_client_files:list/2,3` accepts `ids`, `limit` and `page`.
+Select `mode => page` for the service's opaque cursor. The
+`retrieve_metadata/2,3`, `download/2,3` and `delete/2,3` functions take
+`#{file_id := FileId}`. Download returns the original binary bytes. Explicit
+`raw` and `lazy` modes return Response and Body respectively.
+
+Use `anthropic_client_files:upload/2,3` with
+`#{file => #{source => #{bytes => Bytes}, filename => <<"fixture.bin">>}}`.
+File and producer sources use the same ownership and replay rules as
+[multipart requests](#multipart-requests). Optional `expires_in_seconds`
+sets the file's lifetime. Extra form fields override the named expiration.
+
+`anthropic_client_beta_files` provides the same operations and response modes.
+Its list parameters accept `scope_id`. Every operation accepts an optional
+`betas` list of binary flags. Explicit `anthropic-beta` headers take precedence
+over these flags. The `workspace_id` option sets the workspace header.
+
+`anthropic_client_skills` and `anthropic_client_skills_versions` provide
+`create`, `list`, `retrieve` and `delete` in arities 2 and 3. A skill
+file uses `#{path => <<"demo/SKILL.md">>, source => #{bytes => Bytes}}`.
+The `path` is the relative multipart filename sent to the server. The
+`source` specifies how to read bytes. An absolute filename, a backslash or a
+dot segment fails multipart validation. Version calls take a `skill_id`,
+and retrieve/delete calls also take a `version`. Use `mode => page` for
+opaque Skills list continuations.
+
+`anthropic_client_beta_skills` and `anthropic_client_beta_skills_versions`
+accept the same file and identifier shapes plus optional `betas`. To download a
+beta skill version, call `anthropic_client_beta_skills_versions:download/2,3`
+with `#{skill_id => SkillId, version => Version}`. The default result contains
+archive bytes. Explicit `raw` or `lazy` gives a Response or Body.
+
+## User Profiles
+
+`anthropic_client_user_profiles:create/2,3` accepts optional profile fields.
+`retrieve/2,3` and `delete/2,3` take `#{user_profile_id := ProfileId}`.
+`update/2,3` also accepts changed profile fields; a provided `null`
+stays null and an omitted field stays absent. Use `list/2,3` to filter and
+page through profiles. `anthropic_client_user_profiles_action_urls:create/2,3`
+takes the same ID plus `action => #{type => <<"enroll_end_user">>}` to obtain
+a verification portal URL.
+
+Beta User Profiles adds `policy_attestations` to create and update, and
+`create_enrollment_url/2,3` for the enrollment URL associated with an ID.
+The [Beta User Profiles mapping](PYTHON-ERLANG-API-MAPPING.md#beta-user-profiles)
+also covers action URLs, eligibility list metadata and downloads, and
+Google-managed data controls. The application still supplies authorization
+for these service operations.
+
+Google data-control retrieve and update append the required
+`user-profiles-2026-09-04` and `google-managed-data-controls-2026-09-01`
+flags to any named `betas`. An explicit `anthropic-beta` request header
+overrides the combined value.
+
+## Organization
+
+`anthropic_client_organization:retrieve/2,3` takes an empty parameters map
+and returns the organization associated with the credentials supplied to the
+client. Organization users and API key records are exposed through
+`anthropic_client_organization_users` and
+`anthropic_client_organization_api_keys`. These calls use the existing
+client credentials. Required administrative privileges are enforced by the
+service.
+
+Organization analytics reports use `list(Client, Params)` or
+`list(Client, Params, Options)`. The
+[Python mapping](PYTHON-ERLANG-API-MAPPING.md#organization-analytics) lists the
+report modules. Supply dates as ISO 8601 binaries. Artifacts requires `date`,
+and summaries requires `starting_date`. With `mode => page`, the SDK keeps the
+filters and options when following the service's opaque page cursor.
+
+`anthropic_client_organization_workspaces` exposes `create`, `retrieve`,
+`update`, `archive` and `list` in arities 2 and 3. Member calls take
+`workspace_id` in Params. List accepts `after_id` or `before_id` and
+preserves the corresponding direction when following a Page.
+
+## Beta managed resources
+
+Use the beta resource modules with the same Client and response modes as
+stable resources. Their request maps accept `betas` where supported by the
+operation. Filters with timestamp bounds accept ISO 8601 binaries, and
+cursor lists can return an immutable Page.
+
+- [Agents and versions](PYTHON-ERLANG-API-MAPPING.md#beta-agents)
+- [Deployments and deployment runs](PYTHON-ERLANG-API-MAPPING.md#beta-deployments-and-runs)
+- [Dreams](PYTHON-ERLANG-API-MAPPING.md#beta-dreams)
+- [Memory stores, records and history](PYTHON-ERLANG-API-MAPPING.md#beta-memory-stores)
+- [Vaults](PYTHON-ERLANG-API-MAPPING.md#beta-vaults)
+
+Memory paths are fields sent to the service. For conditional updates use
+`precondition => #{type => <<"content_sha256">>, content_sha256 => Digest}`.
+For conditional deletion use `expected_content_sha256` in Params. Both methods
+leave failures reported by the service as HTTP errors.
+
+## Webhooks
+
+`anthropic_client_beta_webhooks:unwrap/3,4` accepts the original payload
+bytes and a list of binary-keyed header entries such as
+`#{name => <<"webhook-id">>, value => Id}`. It verifies an HMAC-SHA256 v1
+signature in a five-minute replay window and returns the decoded event or a
+tagged verification or decoding error. When given, `#{key => KeyBytes}`
+uses raw key bytes. Otherwise the client configuration supplies the
+textual signing key. `parse_unverified/1` decodes an independently
+authenticated payload.
+
+## Beta Messages and Message Batches
+
+`anthropic_client_beta_messages` exposes `create`, `count_tokens`, `parse`
+and `stream` in arities 2 and 3. Use the same Client for stable and beta
+requests. The beta Parameters maps accept an optional `betas` list. Headers
+in Options override that list. `workspace_id` and `user_profile_id` in
+Options set their respective request headers.
+
+Use `mcp_servers => [#{type => url, name => Name, url => Url}]` to configure a
+remote MCP server for the Anthropic service to use. The SDK serializes this
+configuration and sends it to Anthropic. Authorization tokens are optional
+and belong to the particular server definition.
+
+For beta `parse` and `stream`, a descriptor in `output_format` conflicts
+with a non-null `output_config.format` in named Params. `extra_json` is
+applied afterwards and can replace the entire wire config. Validation of the
+response still uses the locally selected descriptor.
+
+Pass `#{mode => raw, output_format => #{descriptor => Id}}` to beta
+`parse/3` to obtain a buffered Response before local projection. The
+original body and metadata are available immediately. Call
+`anthropic_response:parse(Response, structured_output)` to return
+`{ok, ParsedMessage, UpdatedResponse}` or a structured output error with
+the original Message, failing block index and successful earlier projections.
+This target uses the descriptor selected for the request. The `json` target
+continues to decode the original bytes without applying that projection.
+
+`anthropic_client_beta_messages:thread/2,3` constructs an immutable conversation
+view. The Params map requires `model` and `max_tokens`, and `messages` defaults
+to `[]`. After a buffered turn, use the returned next thread to continue:
+
+```erlang
+{ok, Initial} = anthropic_client_beta_messages:thread(
+    Client, #{model => <<"claude-sonnet-4-6">>, max_tokens => 128}
+),
+Turn = #{messages => [#{role => <<"user">>, content => <<"Hello">>}]},
+{ok, Message, Next} = anthropic_message_thread:send(Initial, Turn, #{}).
+```
+
+Construction and `append/2`, `update/2`, `fork/1` and `state/1` are local.
+`send/3` and `parse/3` return the new view on success. A continuing thread
+sends staged input with the preceding Message ID. A recognized thread rejection
+can replay recorded history within the original total deadline. The default
+`unsupported_request_behavior` is `error`. Set it to `continue_unthreaded` to
+continue without a server thread when a specific unsupported-request response
+arrives or the server loses a just-recreated thread. Close the shared Client
+through its owner.
+
+### Environment work cursor
+
+`anthropic_client_beta_environments_work:poller/2,3` requires
+`#{environment_id => Id, environment_key => Key}`. It returns an owned cursor
+that borrows the Client and scopes requests to the supplied Bearer credential.
+The optional `worker_id` is generated once if omitted. The `block_ms` option
+defaults to 999, accepts 1–999 milliseconds, and uses `null` to omit the wire
+query field. `reclaim_older_than_ms` optionally forwards a positive duration.
+
+`anthropic_environment_poller:next/1` acknowledges a work item before yielding
+`{ok, Item}`. With `drain => true`, the first empty poll yields `eof`.
+`auto_stop` defaults to `true`. The cursor then releases its previous item
+before the next poll or when closed. Use `auto_stop => false` to hand item
+ownership to an application process. Close the cursor with
+`anthropic_environment_poller:close/1` and separately close the borrowed Client
+when its other views are finished.
+
+### Session tools and work leases
+
+`anthropic_client_beta_sessions_events:tool_runner/2,3` takes
+`#{session_id => Id, tools => Tools}`. It opens the event stream when first
+advanced, reads status and history, and dispatches recognized calls. The default
+`max_idle` is 60000 milliseconds and the default `max_concurrent_calls` is 1.
+An optional `environment_key` scopes its requests. Each
+`anthropic_session_tool_runner:next/1` returns `{ok, Dispatch}`, `eof`
+or `{error, Reason}`. `Dispatch` includes the observed event, tool-use ID,
+confirmation, result and posted flag. A denied call yields an observation
+without invoking a tool.
+
+`anthropic_client_beta_environments_work:worker/2,3` creates a worker with
+an explicit tool list. `anthropic_environment_worker:run/1` consumes environment
+work, while `handle_item/2` claims one supplied item before running its Session.
+If a work secret carries a session token, the worker uses that token for
+item-scoped requests. The initial heartbeat checks ownership before any tools
+run. Memory synchronization and automatic filesystem tool setup are outside
+this worker mode. Close the worker and the borrowed Client through their
+respective APIs.
+
+### Local MCP adapters
+
+`anthropic_mcp:mcp_tool(Definition, #{adapter => Pid}, Options)` validates a
+tool definition and borrows a local adapter process. `Definition` requires
+`name` as a binary and `input_schema` as a JSON object. An omitted or
+`null` description is published as the empty string. An explicit binary
+description is preserved. Optional tool settings
+include `cache_control`, `defer_loading`, `allowed_callers`,
+`eager_input_streaming`, `input_examples` and `strict`.
+`anthropic_mcp:call_tool/3` sends one invocation over the supplied adapter.
+The application owns discovery, the connected session and its teardown.
+The calling process can supply an absolute monotonic millisecond deadline.
+A matching adapter cancellation confirmation reports local cleanup independently
+of the original cancellation or deadline. Conversion helpers also work on
+supplied values without a session.
+
+The beta Messages runner accepts MCP tools alongside local callables
+and wire tool definitions. Construct it with
+`anthropic_client_beta_messages:tool_runner(Client, Params, Options)` where
+Params includes `model`, `max_tokens`, `messages` and `tools`. The runner
+supports `thread => false` to send full history, `max_iterations` to bound
+the number of turns, and `request` for common request options. The first
+request starts at `anthropic_tool_runner:next/1`.
+`generate_tool_call_response/1` returns the cached results for the current
+turn. A normal tool failure is sent in a result block with `is_error => true`.
+Buffered turns are the default. Use `stream => true` to receive a process-owned
+Message Stream per turn. The owner can read a stream before advancing the
+runner. Advancing finalizes the prior turn and then dispatches its tools.
+With `run_tools_eagerly => true`, a completed tool block runs as it is read.
+Call `anthropic_tool_runner:defer_tool_call(Runner, ToolUseId)` before that
+block completes to hold the invocation for later result generation.
+`deferred_tool_calls/1` returns the completed held calls in observed order.
+Results of eager calls are retained for the same turn and are not recomputed.
+Use `add_tools/2` and `remove_tools/2` with the inline-tools beta to stage
+definition changes without rewriting the initial tools field.
+
+`anthropic_tool_runner:set_messages_params/2` replaces the next turn's
+Messages parameters with a map containing `model`, `max_tokens` and
+`messages`. Omitted beta and scope fields are inherited, except an omitted
+user profile is dropped when the previous billing policy is removed.
+Set parameters between turns. An open stream returns `{error, busy}` and
+a change to a threaded system or tools definition returns
+`{error, immutable_thread_definition}`. A successful update invalidates
+unpublished cached tool results.
+
+### Local Bash session
+
+`anthropic_shell:open/1` requires a binary `workdir` and starts Bash only when
+called. Provide an explicit binary-to-binary `environment` map to add variables
+to the shell environment. The default command timeout is 295000 milliseconds
+and the default retained output limit is 262144 bytes. Both accept positive
+integers. The creating process calls `run/2` serially with
+`#{command => Command}` and can supply a shorter absolute monotonic `deadline`.
+The result contains `output`, `truncated` and `exit_code`. A timeout reports
+partial output and an independent cleanup result. `cleanup => confirmed`
+means the SDK observed the owned Bash process exit. `restart/1` creates a new
+Bash process from the original options. `close/1` confirms Bash exit or
+returns `{error, cleanup_timeout}`.
+
+User commands read EOF from standard input by default. Use an explicit
+redirection to supply input. Changes to the command's standard descriptors
+are scoped to that command. Working directory and variables persist.
+
+Execute only commands the application trusts. Bash uses the BEAM account's
+permissions. Its working directory provides no isolation. Detached descendant
+processes can outlive the session.
+
+`anthropic_client_beta_messages_batches` exposes `create`, `retrieve`,
+`list`, `cancel`, `delete` and `results` in arities 2 and 3. Member calls
+take a Params map containing `message_batch_id`. For `results`, the
+preliminary lookup uses Client defaults and the named workspace. Per-call beta
+headers and query overrides apply to the download. Both hops share the same
+total deadline and only the download supplies returned metadata.
+
 ## Message batches
 
 The `anthropic_client_messages_batches` module sends many Messages requests at

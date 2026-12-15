@@ -1,0 +1,41 @@
+%% Copyright (c) 2026 Scalicon Inc.
+%% SPDX-License-Identifier: MIT
+
+-module(anthropic_client_organization_analytics_connectors).
+
+-moduledoc "Read organization analytics for connectors; dates use ISO 8601 binaries.".
+
+-export([list/2, list/3]).
+-export_type([list_params/0]).
+
+-type optional_string() :: binary() | null | omit.
+-type list_params() :: #{
+    date => optional_string(),
+    starting_date => optional_string(),
+    ending_date => optional_string(),
+    filter => [binary()] | null | omit,
+    group_by => [binary()] | null | omit,
+    order => optional_string(),
+    order_by => optional_string(),
+    limit => 1..1000 | null | omit,
+    page => optional_string()
+}.
+-type result() :: anthropic_http:dispatch_result() | {ok, anthropic_page:page()}.
+
+-doc "Read the report with default client options.".
+-spec list(anthropic_client:client(), list_params()) -> result().
+list(Client, Params) ->
+    list(Client, Params, #{}).
+
+-doc "Read the report and expose the decoded map, opaque cursor Page, Raw Response or Body.".
+-spec list(
+    anthropic_client:client(), list_params(), anthropic_resource_request:batch_list_options()
+) ->
+    result().
+list(Client, Params, Options) ->
+    Target = #{
+        path => <<"/v1/organizations/analytics/connectors">>,
+        query_descriptor => <<"Organization.Analytics.ConnectorListParams">>,
+        page => page_cursor
+    },
+    anthropic_resource_request:list_endpoint(Client, Target, Params, Options).
