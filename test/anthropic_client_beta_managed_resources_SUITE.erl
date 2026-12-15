@@ -200,6 +200,15 @@ managed_resource_routes(_) ->
                 headers => #{<<"anthropic-beta">> => <<"explicit-fixture">>}
             },
             value => Dream
+        },
+        #{
+            path => <<"/v1/organizations/external_storage">>,
+            expect => #{
+                method => <<"GET">>,
+                query => <<"user_profile_ids%5B%5D=profile_a&user_profile_ids%5B%5D=profile_b">>,
+                headers => #{<<"anthropic-beta">> => <<"efs-2026-10-01">>}
+            },
+            value => Empty
         }
     ],
     Fixture = anthropic_https_fixture:start(#{
@@ -248,6 +257,13 @@ managed_resource_routes(_) ->
                     headers => [#{name => <<"anthropic-beta">>, value => <<"explicit-fixture">>}]
                 }
             ),
+            Storage = anthropic_client_beta_organization_external_storage,
+            {error, {model_error, #{path := [<<"user_profile_ids">>]}}} = Storage:list(Client, #{
+                user_profile_ids => lists:duplicate(11, <<"profile_a">>)
+            }),
+            {ok, Empty} = Storage:list(Client, #{
+                user_profile_ids => [<<"profile_a">>, <<"profile_b">>]
+            }),
             anthropic_https_fixture:assert_complete(Fixture)
         after
             ok = anthropic_client:close(Client)

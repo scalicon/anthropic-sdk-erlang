@@ -13,7 +13,7 @@
 -type descriptor_id() :: binary().
 -type value_path() :: [binary() | non_neg_integer()].
 -type field_location() :: body | body_value | query | header | path.
--type string_format() :: date | 'date-time' | uri | 'uri-reference' | uuid | email | binary.
+-type string_format() :: date | 'date-time' | uri | 'uri-reference' | uuid | email | binary | byte.
 -type value_type() ::
     string
     | boolean
@@ -2870,35 +2870,35 @@ declaration(<<"BetaModelInfo">>) ->
         ?REQUIRED(<<"id">>, string),
         ?NULLABLE(<<"allowed_fallback_models">>, {list, string}),
         ?NULLABLE(<<"capabilities">>, {ref, <<"BetaModelCapabilities">>}),
-        ?REQUIRED(<<"created_at">>, string),
-        ?NULLABLE(<<"deprecated_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
+        ?NULLABLE(<<"deprecated_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"display_name">>, string),
         ?REQUIRED(<<"lifecycle">>, {literal, [<<"active">>, <<"deprecated">>, <<"retired">>]}),
         ?NULLABLE(<<"line">>, {ref, <<"BetaModelLine">>}),
         ?NULLABLE(<<"max_input_tokens">>, integer),
         ?NULLABLE(<<"max_tokens">>, integer),
-        ?NULLABLE(<<"retires_at">>, string),
+        ?NULLABLE(<<"retires_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"model">>]})
     ]);
 declaration(<<"BetaSkill">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"display_name">>, string),
         ?REQUIRED(<<"latest_version_id">>, string),
         ?REQUIRED(<<"source">>, {ref, <<"BetaSkillSource">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"skill">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaActiveExternalStorageStatus">>) ->
     response_fields([
         ?REQUIRED(<<"healthy">>, boolean),
-        ?REQUIRED(<<"last_checked_at">>, string),
+        ?REQUIRED(<<"last_checked_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"active">>]})
     ]);
 declaration(<<"BetaAnalyticsProjectActivity">>) ->
     response_fields([
-        ?NULLABLE(<<"created_at">>, string),
+        ?NULLABLE(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"created_by">>, {ref, <<"BetaAnalyticsUser">>}),
         ?NULLABLE(<<"distinct_conversation_count">>, integer),
         ?REQUIRED(<<"distinct_user_count">>, integer),
@@ -2917,11 +2917,11 @@ declaration(<<"BetaAnalyticsSingleDayActivitySummary">>) ->
         ?REQUIRED(<<"cowork_weekly_active_user_count">>, integer),
         ?REQUIRED(<<"daily_active_user_count">>, integer),
         ?NULLABLE(<<"daily_adoption_rate">>, number),
-        ?REQUIRED(<<"ending_at">>, string),
+        ?REQUIRED(<<"ending_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"monthly_active_user_count">>, integer),
         ?NULLABLE(<<"monthly_adoption_rate">>, number),
         ?NULLABLE(<<"pending_invite_count">>, integer),
-        ?REQUIRED(<<"starting_at">>, string),
+        ?REQUIRED(<<"starting_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"weekly_active_user_count">>, integer),
         ?NULLABLE(<<"weekly_adoption_rate">>, number),
         ?NULLABLE(<<"chat_cowork_unified_daily_active_user_count">>, integer),
@@ -2950,12 +2950,12 @@ declaration(<<"BetaAnalyticsSingleDayActivitySummary">>) ->
 declaration(<<"BetaAvailableExternalStorageStatus">>) ->
     response_fields([
         ?REQUIRED(<<"healthy">>, boolean),
-        ?REQUIRED(<<"last_checked_at">>, string),
+        ?REQUIRED(<<"last_checked_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"available">>]})
     ]);
 declaration(<<"BetaFederationRuleWorkspace">>) ->
     response_fields([
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"created_by_actor_id">>, string),
         ?REQUIRED(<<"federation_rule_id">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"federation_rule_workspace">>]}),
@@ -2965,7 +2965,7 @@ declaration(<<"BetaFederationRuleWorkspace">>) ->
 declaration(<<"BetaSkillVersion">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"description">>, string),
         ?REQUIRED(<<"name">>, string),
         ?REQUIRED(<<"skill_id">>, string),
@@ -2975,19 +2975,19 @@ declaration(<<"ModelInfo">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
         ?NULLABLE(<<"capabilities">>, {ref, <<"ModelCapabilities">>}),
-        ?REQUIRED(<<"created_at">>, string),
-        ?NULLABLE(<<"deprecated_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
+        ?NULLABLE(<<"deprecated_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"display_name">>, string),
         ?REQUIRED(<<"lifecycle">>, {literal, [<<"active">>, <<"deprecated">>, <<"retired">>]}),
         ?NULLABLE(<<"line">>, {ref, <<"ModelLine">>}),
         ?NULLABLE(<<"max_input_tokens">>, integer),
         ?NULLABLE(<<"max_tokens">>, integer),
-        ?NULLABLE(<<"retires_at">>, string),
+        ?NULLABLE(<<"retires_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"model">>]})
     ]);
 declaration(<<"AnalyticsProjectActivity">>) ->
     response_fields([
-        ?NULLABLE(<<"created_at">>, string),
+        ?NULLABLE(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"created_by">>, {ref, <<"AnalyticsUser">>}),
         ?NULLABLE(<<"distinct_conversation_count">>, integer),
         ?REQUIRED(<<"distinct_user_count">>, integer),
@@ -3006,11 +3006,11 @@ declaration(<<"AnalyticsSingleDayActivitySummary">>) ->
         ?REQUIRED(<<"cowork_weekly_active_user_count">>, integer),
         ?REQUIRED(<<"daily_active_user_count">>, integer),
         ?NULLABLE(<<"daily_adoption_rate">>, number),
-        ?REQUIRED(<<"ending_at">>, string),
+        ?REQUIRED(<<"ending_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"monthly_active_user_count">>, integer),
         ?NULLABLE(<<"monthly_adoption_rate">>, number),
         ?NULLABLE(<<"pending_invite_count">>, integer),
-        ?REQUIRED(<<"starting_at">>, string),
+        ?REQUIRED(<<"starting_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"weekly_active_user_count">>, integer),
         ?NULLABLE(<<"weekly_adoption_rate">>, number),
         ?NULLABLE(<<"chat_cowork_unified_daily_active_user_count">>, integer),
@@ -3038,7 +3038,7 @@ declaration(<<"AnalyticsSingleDayActivitySummary">>) ->
     ]);
 declaration(<<"FederationRuleWorkspace">>) ->
     response_fields([
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"created_by_actor_id">>, string),
         ?REQUIRED(<<"federation_rule_id">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"federation_rule_workspace">>]}),
@@ -3048,7 +3048,7 @@ declaration(<<"FederationRuleWorkspace">>) ->
 declaration(<<"SkillVersion">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"description">>, string),
         ?REQUIRED(<<"name">>, string),
         ?REQUIRED(<<"skill_id">>, string),
@@ -3355,7 +3355,7 @@ declaration(<<"BetaWebSearchResultBlock">>) ->
 declaration(<<"BetaWebhookEvent">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"data">>, {ref, <<"BetaWebhookEventData">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"event">>]})
     ]);
@@ -4686,13 +4686,13 @@ declaration(Id) when
 declaration(<<"BetaManagedAgentsMemoryStore">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?NULLABLE(<<"archived_at">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"description">>, string),
         ?REQUIRED(<<"metadata">>, {dictionary, string}),
         ?REQUIRED(<<"name">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"memory_store">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaManagedAgentsMemoryStoreArchivedDeploymentPausedReasonErrorObject">>) ->
     closed_response_fields([
@@ -4735,7 +4735,7 @@ declaration(<<"BetaManagedAgentsOrganizationDisabledRunErrorObject">>) ->
     ]);
 declaration(<<"BetaManagedAgentsScheduleTriggerContext">>) ->
     closed_response_fields([
-        ?REQUIRED(<<"scheduled_at">>, string),
+        ?REQUIRED(<<"scheduled_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"schedule">>]})
     ]);
 declaration(<<"BetaManagedAgentsSelfHostedResourcesUnsupportedDeploymentPausedReasonErrorObject">>) ->
@@ -4794,12 +4794,12 @@ declaration(Id) when
 declaration(<<"BetaManagedAgentsVault">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?NULLABLE(<<"archived_at">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"display_name">>, string),
         ?REQUIRED(<<"metadata">>, {dictionary, string}),
         ?REQUIRED(<<"type">>, {literal, [<<"vault">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaManagedAgentsVaultArchivedDeploymentPausedReasonErrorObject">>) ->
     closed_response_fields([
@@ -4874,8 +4874,8 @@ declaration(<<"BetaUserProfileEnforcementActionBan">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?NULLABLE(<<"action">>, {ref, <<"BetaUserProfileEnforcementActionNextStep">>}),
-        ?NULLABLE(<<"expires_at">>, string),
-        ?REQUIRED(<<"opened_at">>, string),
+        ?NULLABLE(<<"expires_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"opened_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"reason">>, {ref, <<"BetaUserProfileEnforcementActionReason">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"ban">>]})
     ]);
@@ -4883,8 +4883,8 @@ declaration(<<"BetaUserProfileEnforcementActionRestriction">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?NULLABLE(<<"action">>, {ref, <<"BetaUserProfileEnforcementActionNextStep">>}),
-        ?NULLABLE(<<"expires_at">>, string),
-        ?REQUIRED(<<"opened_at">>, string),
+        ?NULLABLE(<<"expires_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"opened_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"reason">>, {ref, <<"BetaUserProfileEnforcementActionReason">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"restriction">>]})
     ]);
@@ -5040,22 +5040,22 @@ declaration(<<"BetaDeletedTelemetryDestination">>) ->
 declaration(Id) when Id =:= <<"BetaServiceAccount">>; Id =:= <<"ServiceAccount">> ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?NULLABLE(<<"archived_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"archived_by_actor_id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"created_by_actor_id">>, string),
         ?NULLABLE(<<"description">>, string),
         ?REQUIRED(<<"name">>, string),
         ?REQUIRED(<<"organization_role">>, {literal, [<<"admin">>, <<"developer">>]}),
         ?REQUIRED(<<"type">>, {literal, [<<"service_account">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"updated_by_actor_id">>, string)
     ]);
 declaration(<<"BetaTelemetryDestinationDeliveryHealth">>) ->
     closed_response_fields([
         ?NULLABLE(<<"last_error">>, string),
-        ?NULLABLE(<<"last_error_at">>, string),
-        ?NULLABLE(<<"last_success_at">>, string)
+        ?NULLABLE(<<"last_error_at">>, {formatted_string, 'date-time'}),
+        ?NULLABLE(<<"last_success_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaTelemetryDestinationDisabledReasonCaller">>) ->
     closed_response_fields([
@@ -5097,12 +5097,12 @@ declaration(<<"BetaTelemetryDestinationWorkspacesInclude">>) ->
 declaration(<<"BetaClaudeTagBundle">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"description">>, string),
         ?REQUIRED(<<"display_name">>, string),
         ?NULLABLE(<<"instructions">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"bundle">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaClaudeTagDeletedSlackChannel">>) ->
     closed_response_fields([
@@ -5117,14 +5117,14 @@ declaration(<<"BetaClaudeTagDeletedBundleTarget">>) ->
 declaration(<<"BetaClaudeTagSlackChannelBundleTarget">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"slack_channel_id">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"slack_channel">>]})
     ]);
 declaration(<<"BetaClaudeTagSlackWorkspaceBundleTarget">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"slack_workspace_id">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"slack_workspace">>]})
     ]);
@@ -5142,7 +5142,7 @@ declaration(<<"BetaDeletedTelemetryDestinationWorkspace">>) ->
     ]);
 declaration(<<"BetaTelemetryDestinationWorkspace">>) ->
     closed_response_fields([
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"telemetry_destination_id">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"telemetry_destination_workspace">>]}),
         ?REQUIRED(<<"workspace_id">>, string)
@@ -5160,13 +5160,13 @@ declaration(<<"BetaManagedAgentsAgentAutoEvaluatedPermissionDeny">>) ->
 declaration(<<"BetaManagedAgentsAgentThinkingEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"agent.thinking">>]})
     ]);
 declaration(<<"BetaManagedAgentsAgentThreadContextCompactedEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"agent.thread_context_compacted">>]})
     ]);
 declaration(<<"BetaManagedAgentsFileRubric">>) ->
@@ -5207,7 +5207,7 @@ declaration(<<"BetaManagedAgentsSessionBudgetReached">>) ->
 declaration(<<"BetaManagedAgentsSessionDeletedEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"session.deleted">>]})
     ]);
 declaration(<<"BetaManagedAgentsSessionEndTurn">>) ->
@@ -5245,26 +5245,26 @@ declaration(<<"BetaManagedAgentsSessionRetriesExhausted">>) ->
 declaration(<<"BetaManagedAgentsSessionStatusRescheduledEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"session.status_rescheduled">>]})
     ]);
 declaration(<<"BetaManagedAgentsSessionStatusRunningEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"session.status_running">>]})
     ]);
 declaration(<<"BetaManagedAgentsSessionStatusTerminatedEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"session.status_terminated">>]})
     ]);
 declaration(<<"BetaManagedAgentsSessionThreadStatusRescheduledEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"agent_name">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"session_thread_id">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"session.thread_status_rescheduled">>]})
     ]);
@@ -5272,7 +5272,7 @@ declaration(<<"BetaManagedAgentsSessionThreadStatusRunningEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"agent_name">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"session_thread_id">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"session.thread_status_running">>]})
     ]);
@@ -5280,14 +5280,14 @@ declaration(<<"BetaManagedAgentsSessionThreadStatusTerminatedEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"agent_name">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"session_thread_id">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"session.thread_status_terminated">>]})
     ]);
 declaration(<<"BetaManagedAgentsSpanModelRequestStartEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"span.model_request_start">>]})
     ]);
 declaration(<<"BetaManagedAgentsTextRubric">>) ->
@@ -5309,7 +5309,7 @@ declaration(<<"BetaManagedAgentsUserInterruptEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"user.interrupt">>]}),
-        ?NULLABLE(<<"processed_at">>, string),
+        ?NULLABLE(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"session_thread_id">>, string)
     ]);
 declaration(<<"BetaManagedAgentsWorkflowRunPhase">>) ->
@@ -5322,7 +5322,7 @@ declaration(<<"BetaManagedAgentsWorkflowRunPhaseEndedEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"phase_started_id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"workflow_run.phase_ended">>]}),
         ?REQUIRED(<<"workflow_run_id">>, string),
         ?REQUIRED(<<"workflow_run_phase_id">>, string)
@@ -5330,7 +5330,7 @@ declaration(<<"BetaManagedAgentsWorkflowRunPhaseEndedEvent">>) ->
 declaration(<<"BetaManagedAgentsWorkflowRunPhaseStartedEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"workflow_run.phase_started">>]}),
         ?REQUIRED(<<"workflow_run_id">>, string),
         ?REQUIRED(<<"workflow_run_phase_id">>, string)
@@ -5346,14 +5346,14 @@ declaration(<<"BetaManagedAgentsWorkflowRunResultStopped">>) ->
 declaration(<<"BetaManagedAgentsWorkflowRunStatusIdleEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"workflow_run.status_idle">>]}),
         ?REQUIRED(<<"workflow_run_id">>, string)
     ]);
 declaration(<<"BetaManagedAgentsWorkflowRunStatusRunningEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"workflow_run.status_running">>]}),
         ?REQUIRED(<<"workflow_run_id">>, string)
     ]);
@@ -5365,13 +5365,13 @@ declaration(<<"BetaGoogleManagedBucketReference">>) ->
 declaration(<<"BetaGoogleManagedRetiredBucket">>) ->
     closed_response_fields([
         ?REQUIRED(<<"bucket_name">>, string),
-        ?REQUIRED(<<"expires_at">>, string),
+        ?REQUIRED(<<"expires_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"project_number">>, string),
         ?REQUIRED(<<"region">>, string)
     ]);
 declaration(<<"BetaGoogleManagedRetiredKey">>) ->
     closed_response_fields([
-        ?REQUIRED(<<"expires_at">>, string),
+        ?REQUIRED(<<"expires_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"external_key_id">>, string),
         ?REQUIRED(<<"region">>, string)
     ]);
@@ -5419,7 +5419,7 @@ declaration(<<"BetaGoogleManagedStorageRegionActive">>) ->
         ?NULLABLE(<<"effective_bucket">>, {ref, <<"BetaGoogleManagedBucketReference">>}),
         ?REQUIRED(<<"failed_checks">>, {list, {ref, <<"BetaGoogleManagedStorageFailedCheck">>}}),
         ?REQUIRED(<<"type">>, {literal, [<<"active">>]}),
-        ?REQUIRED(<<"validated_at">>, string)
+        ?REQUIRED(<<"validated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaGoogleManagedStorageRegionFailed">>) ->
     closed_response_fields([
@@ -5474,8 +5474,8 @@ declaration(<<"UserProfileEnforcementActionBan">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?NULLABLE(<<"action">>, {ref, <<"UserProfileEnforcementActionNextStep">>}),
-        ?NULLABLE(<<"expires_at">>, string),
-        ?REQUIRED(<<"opened_at">>, string),
+        ?NULLABLE(<<"expires_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"opened_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"reason">>, {ref, <<"UserProfileEnforcementActionReason">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"ban">>]})
     ]);
@@ -5483,8 +5483,8 @@ declaration(<<"UserProfileEnforcementActionRestriction">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?NULLABLE(<<"action">>, {ref, <<"UserProfileEnforcementActionNextStep">>}),
-        ?NULLABLE(<<"expires_at">>, string),
-        ?REQUIRED(<<"opened_at">>, string),
+        ?NULLABLE(<<"expires_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"opened_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"reason">>, {ref, <<"UserProfileEnforcementActionReason">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"restriction">>]})
     ]);
@@ -5495,7 +5495,7 @@ declaration(<<"UserProfileExternalUserDetails">>) ->
         ?NULLABLE(<<"email_hash">>, string),
         ?NULLABLE(<<"entity_type">>, {ref, <<"UserProfileExternalUserEntityType">>}),
         ?NULLABLE(<<"name_hash">>, string),
-        ?NULLABLE(<<"onboarded_at">>, string),
+        ?NULLABLE(<<"onboarded_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"reference_id">>, string)
     ]);
 declaration(<<"BetaBrowserToolsetConfigs">>) ->
@@ -5567,11 +5567,11 @@ declaration(<<"BetaComplianceReviewNotice">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"case_ids">>, {list, string}),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"kind">>, {ref, <<"BetaComplianceReviewNoticeKind">>}),
         ?REQUIRED(<<"message">>, string),
         ?REQUIRED(<<"organization_id">>, string),
-        ?NULLABLE(<<"respond_by">>, string),
+        ?NULLABLE(<<"respond_by">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"compliance_review_notice">>]})
     ]);
 declaration(<<"BetaManagedAgentsWorkflowRunCreatedEvent">>) ->
@@ -5580,7 +5580,7 @@ declaration(<<"BetaManagedAgentsWorkflowRunCreatedEvent">>) ->
         ?NULLABLE(<<"description">>, string),
         ?REQUIRED(<<"name">>, string),
         ?REQUIRED(<<"phases">>, {list, {ref, <<"BetaManagedAgentsWorkflowRunPhase">>}}),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"workflow_run.created">>]}),
         ?REQUIRED(<<"workflow_run_id">>, string)
     ]);
@@ -5614,9 +5614,9 @@ declaration(<<"BetaManagedAgentsBranchCheckout">>) ->
 declaration(<<"BetaMCPTool">>) ->
     response_fields([
         ?REQUIRED(<<"input_schema">>, {dictionary, any_json}),
-        ?REQUIRED(<<"name">>, string),
+        ?REQUIRED(<<"name">>, {string_length, {1, infinity}}),
         ?REQUIRED(<<"description">>, string, #{
-            required => false, default => null, default_source => response
+            required => false, nullable => true, default => null, default_source => response
         })
     ]);
 declaration(<<"BetaOutputBehaviorUpdateExisting">>) ->
@@ -5708,7 +5708,7 @@ declaration(<<"BetaManagedAgentsURLImageSource">>) ->
 declaration(<<"BetaContainer">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"expires_at">>, string),
+        ?REQUIRED(<<"expires_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"skills">>, {list, {ref, <<"BetaContainerSkill">>}})
     ]);
 declaration(<<"BetaManagedAgentsSearchResultBlock">>) ->
@@ -5726,14 +5726,14 @@ declaration(<<"BetaAnalyticsServerToolUse">>) ->
 declaration(<<"BetaFederationIssuerPollStatus">>) ->
     response_fields([
         ?REQUIRED(<<"consecutive_failures">>, integer),
-        ?NULLABLE(<<"last_fetched_at">>, string),
-        ?NULLABLE(<<"next_poll_at">>, string)
+        ?NULLABLE(<<"last_fetched_at">>, {formatted_string, 'date-time'}),
+        ?NULLABLE(<<"next_poll_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"FederationIssuerPollStatus">>) ->
     response_fields([
         ?REQUIRED(<<"consecutive_failures">>, integer),
-        ?NULLABLE(<<"last_fetched_at">>, string),
-        ?NULLABLE(<<"next_poll_at">>, string)
+        ?NULLABLE(<<"last_fetched_at">>, {formatted_string, 'date-time'}),
+        ?NULLABLE(<<"next_poll_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaManagedAgentsUserLocation">>) ->
     closed_response_fields([
@@ -6398,14 +6398,14 @@ declaration(<<"BetaWebSearchToolResultErrorObject">>) ->
 declaration(<<"BetaComplianceReviewCase">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"enforcement_action">>, {ref, <<"BetaComplianceReviewEnforcementAction">>}),
         ?REQUIRED(<<"organization_id">>, string),
         ?REQUIRED(<<"policy_categories">>, {list, {ref, <<"BetaComplianceReviewPolicyCategory">>}}),
         ?REQUIRED(<<"status">>, {ref, <<"BetaComplianceReviewCaseStatus">>}),
         ?REQUIRED(<<"transcripts">>, {list, {ref, <<"BetaComplianceReviewTranscript">>}}),
         ?REQUIRED(<<"type">>, {literal, [<<"compliance_review_case">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"workspace_id">>, string)
     ]);
 declaration(<<"BetaClaudeTagSettingSources">>) ->
@@ -6434,22 +6434,22 @@ declaration(<<"BetaTelemetryDestinationStateDisabled">>) ->
 declaration(<<"BetaClaudeTagSlackChannel">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"settings">>, {ref, <<"BetaClaudeTagSettings">>}),
         ?REQUIRED(<<"slack">>, {ref, <<"BetaClaudeTagSlackChannelIdentifiers">>}),
         ?REQUIRED(<<"sources">>, {ref, <<"BetaClaudeTagSettingSources">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"slack_channel">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaClaudeTagSlackWorkspace">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"settings">>, {ref, <<"BetaClaudeTagSettings">>}),
         ?REQUIRED(<<"slack">>, {ref, <<"BetaClaudeTagSlackWorkspaceIdentifiers">>}),
         ?REQUIRED(<<"sources">>, {ref, <<"BetaClaudeTagSettingSources">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"slack_workspace">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaManagedAgentsAgentToolEvaluationAuto">>) ->
     closed_response_fields([
@@ -6462,7 +6462,7 @@ declaration(<<"BetaManagedAgentsWorkflowRunErrorEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"error">>, {ref, <<"BetaManagedAgentsWorkflowRunErrorObject">>}),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"workflow_run.error">>]}),
         ?NULLABLE(<<"workflow_run_id">>, string)
     ]);
@@ -6492,7 +6492,7 @@ declaration(<<"UserProfile">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"access_type">>, {ref, <<"UserProfileAccessType">>}),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"enforcement_actions">>, {list, {ref, <<"UserProfileEnforcementAction">>}}),
         ?REQUIRED(<<"enforcement_status">>, {ref, <<"UserProfileEnforcementStatus">>}),
         ?REQUIRED(<<"external_user_details">>, {ref, <<"UserProfileExternalUserDetails">>}),
@@ -6500,7 +6500,7 @@ declaration(<<"UserProfile">>) ->
         ?NULLABLE(<<"name">>, string),
         ?REQUIRED(<<"programs">>, {ref, <<"UserProfilePrograms">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"user_profile">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"WebSearchToolResultErrorObject">>) ->
     response_fields([
@@ -6509,7 +6509,7 @@ declaration(<<"WebSearchToolResultErrorObject">>) ->
     ]);
 declaration(Id) when Id =:= <<"Base64PDFSource">>; Id =:= <<"BetaBase64PDFSource">> ->
     closed_response_fields([
-        ?REQUIRED(<<"data">>, string),
+        ?REQUIRED(<<"data">>, {formatted_string, byte}),
         ?REQUIRED(<<"media_type">>, {literal, [<<"application/pdf">>]}),
         ?REQUIRED(<<"type">>, {literal, [<<"base64">>]})
     ]);
@@ -7163,7 +7163,7 @@ declaration(<<"BetaSelfHostedWorkQueueStats">>) ->
 declaration(<<"BetaDrainingExternalStorageStatus">>) ->
     response_fields([
         ?REQUIRED(<<"healthy">>, boolean),
-        ?REQUIRED(<<"last_checked_at">>, string),
+        ?REQUIRED(<<"last_checked_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"removal_started">>, boolean),
         ?REQUIRED(<<"type">>, {literal, [<<"draining">>]})
     ]);
@@ -7175,17 +7175,17 @@ declaration(<<"BetaManagedAgentsDeleteSessionResource">>) ->
 declaration(<<"BetaManagedAgentsFileResource">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"file_id">>, string),
         ?REQUIRED(<<"mount_path">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"file">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaManagedAgentsSessionThreadCreatedEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"agent_name">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"session_thread_id">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"session.thread_created">>]}),
         ?NULLABLE(<<"workflow_run_id">>, string)
@@ -8179,12 +8179,12 @@ declaration(<<"BetaResponseToolRemovalBlock">>) ->
 declaration(<<"BetaPluginMarketplace">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(
             <<"default_installation_preference">>,
             {literal, [<<"auto_install">>, <<"available">>, <<"not_available">>, <<"required">>]}
         ),
-        ?NULLABLE(<<"last_sync_ended_at">>, string),
+        ?NULLABLE(<<"last_sync_ended_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"last_sync_read_sha">>, string),
         ?REQUIRED(<<"name">>, string),
         ?REQUIRED(<<"owner">>, {ref, <<"BetaPluginMarketplace.Owner">>}),
@@ -8343,7 +8343,7 @@ declaration(<<"BetaManagedAgentsUnknownErrorObject">>) ->
 declaration(<<"BetaManagedAgentsWorkflowRunStatusEndedEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"result">>, {ref, <<"BetaManagedAgentsWorkflowRunResult">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"workflow_run.status_ended">>]}),
         ?REQUIRED(<<"workflow_run_id">>, string)
@@ -8515,13 +8515,13 @@ declaration(<<"BetaManagedAgentsBedrockAgentListItem">>) ->
                 max => infinity
             }}
         ),
-        ?NULLABLE(<<"archived_at">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"model">>, {ref, <<"BetaManagedAgentsBedrockAgentListItemModel">>}),
         ?REQUIRED(<<"name">>, string),
         ?NULLABLE(<<"resource_arn">>, {string_max_length, 512}),
         ?REQUIRED(<<"type">>, {literal, [<<"agent">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"version">>, {integer_range, {-2147483648, 2147483647}})
     ]);
 declaration(<<"BetaManagedAgentsBedrockMemoryStoreListItem">>) ->
@@ -8532,13 +8532,13 @@ declaration(<<"BetaManagedAgentsBedrockMemoryStoreListItem">>) ->
                 expression => <<"^memstore_(local_)?[0-9A-Za-z]{24}$">>, min => 0, max => infinity
             }}
         ),
-        ?NULLABLE(<<"archived_at">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"created_by_me">>, boolean),
         ?REQUIRED(<<"name">>, string),
         ?NULLABLE(<<"resource_arn">>, {string_max_length, 512}),
         ?REQUIRED(<<"type">>, {literal, [<<"memory_store">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaManagedAgentsBedrockMemoryStoreResource">>) ->
     closed_response_fields([
@@ -8551,13 +8551,13 @@ declaration(<<"BetaManagedAgentsBedrockMemoryStoreResource">>) ->
             }}
         ),
         ?REQUIRED(<<"access">>, {literal, [<<"read_write">>, <<"read_only">>]}),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"description">>, string),
         ?NULLABLE(<<"instructions">>, string),
         ?REQUIRED(<<"memory_store_id">>, string),
         ?REQUIRED(<<"name">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"memory_store">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaManagedAgentsBedrockSessionListItemAgent">>) ->
     closed_response_fields([
@@ -8604,7 +8604,7 @@ declaration(<<"BetaManagedAgentsS3MountResource">>) ->
                 max => infinity
             }}
         ),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"description">>, string),
         ?NULLABLE(<<"instructions">>, string),
         ?REQUIRED(<<"is_output">>, boolean),
@@ -8613,7 +8613,7 @@ declaration(<<"BetaManagedAgentsS3MountResource">>) ->
         ?REQUIRED(<<"region">>, string),
         ?REQUIRED(<<"s3_uri">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"s3_mount">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaManagedAgentsS3ObjectResource">>) ->
     closed_response_fields([
@@ -8625,14 +8625,14 @@ declaration(<<"BetaManagedAgentsS3ObjectResource">>) ->
                 max => infinity
             }}
         ),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"description">>, string),
         ?NULLABLE(<<"instructions">>, string),
         ?REQUIRED(<<"mount_path">>, string),
         ?REQUIRED(<<"region">>, string),
         ?REQUIRED(<<"s3_uri">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"s3_object">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaManagedAgentsSandboxPathResource">>) ->
     closed_response_fields([
@@ -8644,13 +8644,13 @@ declaration(<<"BetaManagedAgentsSandboxPathResource">>) ->
                 max => infinity
             }}
         ),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"description">>, string),
         ?NULLABLE(<<"instructions">>, string),
         ?REQUIRED(<<"is_output">>, boolean),
         ?REQUIRED(<<"path">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"sandbox_path">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaManagedAgentsBedrockSessionActor">>) ->
     closed_response_fields([
@@ -8693,7 +8693,7 @@ declaration(<<"BetaManagedAgentsBedrockUserDefineOutcomeEvent">>) ->
                 max => infinity
             }}
         ),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"rubric">>, {ref, <<"BetaManagedAgentsBedrockUserDefineOutcomeEvent.Rubric">>}),
         ?NULLABLE(<<"sent_by">>, {ref, <<"BetaManagedAgentsCallerIdentity">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"user.define_outcome">>]})
@@ -8710,7 +8710,7 @@ declaration(<<"BetaManagedAgentsBedrockUserInterruptEvent">>) ->
         ),
         ?NULLABLE(<<"sent_by">>, {ref, <<"BetaManagedAgentsCallerIdentity">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"user.interrupt">>]}),
-        ?REQUIRED(<<"processed_at">>, string, #{
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}, #{
             required => false, default => null, default_source => response
         }),
         ?REQUIRED(
@@ -8906,7 +8906,7 @@ declaration(<<"BetaManagedAgentsMultiagentWorkflowsEnabled">>) ->
     ]);
 declaration(<<"BetaManagedAgentsOutcomeEvaluationResource">>) ->
     closed_response_fields([
-        ?NULLABLE(<<"completed_at">>, string),
+        ?NULLABLE(<<"completed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"description">>, string),
         ?NULLABLE(<<"explanation">>, string),
         ?REQUIRED(<<"iteration">>, {integer_range, {-2147483648, 2147483647}}),
@@ -8982,12 +8982,12 @@ declaration(<<"BetaManagedAgentsMemory">>) ->
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"content_sha256">>, string),
         ?REQUIRED(<<"content_size_bytes">>, {integer_range, {-2147483648, 2147483647}}),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"memory_store_id">>, string),
         ?REQUIRED(<<"memory_version_id">>, string),
         ?REQUIRED(<<"path">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"memory">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"content">>, string)
     ]);
 declaration(<<"BetaTelemetryDestinationTraces">>) ->
@@ -9020,7 +9020,7 @@ declaration(<<"BetaManagedAgentsSpanModelRequestEndEvent">>) ->
         ?NULLABLE(<<"is_error">>, boolean),
         ?REQUIRED(<<"model_request_start_id">>, string),
         ?REQUIRED(<<"model_usage">>, {ref, <<"BetaManagedAgentsSpanModelUsage">>}),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"span.model_request_end">>]})
     ]);
 declaration(<<"BetaManagedAgentsSpanModelUsage">>) ->
@@ -9038,7 +9038,7 @@ declaration(<<"BetaManagedAgentsSpanOutcomeEvaluationEndEvent">>) ->
         ?REQUIRED(<<"iteration">>, {integer_range, {-2147483648, 2147483647}}),
         ?REQUIRED(<<"outcome_evaluation_start_id">>, string),
         ?REQUIRED(<<"outcome_id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"result">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"span.outcome_evaluation_end">>]}),
         ?REQUIRED(<<"usage">>, {ref, <<"BetaManagedAgentsSpanModelUsage">>})
@@ -9048,7 +9048,7 @@ declaration(<<"BetaManagedAgentsSpanOutcomeEvaluationOngoingEvent">>) ->
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"iteration">>, {integer_range, {-2147483648, 2147483647}}),
         ?REQUIRED(<<"outcome_id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"span.outcome_evaluation_ongoing">>]})
     ]);
 declaration(<<"BetaManagedAgentsSpanOutcomeEvaluationStartEvent">>) ->
@@ -9056,7 +9056,7 @@ declaration(<<"BetaManagedAgentsSpanOutcomeEvaluationStartEvent">>) ->
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"iteration">>, {integer_range, {-2147483648, 2147483647}}),
         ?REQUIRED(<<"outcome_id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"span.outcome_evaluation_start">>]})
     ]);
 declaration(<<"BetaManagedAgentsUserDefineOutcomeEvent">>) ->
@@ -9065,7 +9065,7 @@ declaration(<<"BetaManagedAgentsUserDefineOutcomeEvent">>) ->
         ?REQUIRED(<<"description">>, string),
         ?NULLABLE(<<"max_iterations">>, {integer_range, {-2147483648, 2147483647}}),
         ?REQUIRED(<<"outcome_id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"rubric">>, {ref, <<"BetaManagedAgentsUserDefineOutcomeEvent.Rubric">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"user.define_outcome">>]})
     ]);
@@ -9076,13 +9076,13 @@ declaration(<<"BetaManagedAgentsUserToolConfirmationEvent">>) ->
         ?REQUIRED(<<"tool_use_id">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"user.tool_confirmation">>]}),
         ?NULLABLE(<<"deny_message">>, {string_max_length, 10000}),
-        ?NULLABLE(<<"processed_at">>, string),
+        ?NULLABLE(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"session_thread_id">>, string)
     ]);
 declaration(<<"BetaEligibilityList">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"file">>, {ref, <<"BetaEligibilityListFile">>}),
         ?REQUIRED(<<"policy">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"eligibility_list">>]})
@@ -10060,7 +10060,7 @@ declaration(<<"BetaManagedAgentsBedrockMemoryVersion">>) ->
         ?NULLABLE(<<"content">>, string),
         ?NULLABLE(<<"content_sha256">>, string),
         ?NULLABLE(<<"content_size_bytes">>, {integer_range, {-2147483648, 2147483647}}),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"created_by">>, {ref, <<"BetaManagedAgentsBedrockMemoryActor">>}),
         ?REQUIRED(
             <<"memory_id">>,
@@ -10076,7 +10076,7 @@ declaration(<<"BetaManagedAgentsBedrockMemoryVersion">>) ->
         ),
         ?REQUIRED(<<"operation">>, {ref, <<"BetaManagedAgentsMemoryVersionOperation">>}),
         ?NULLABLE(<<"path">>, string),
-        ?NULLABLE(<<"redacted_at">>, string),
+        ?NULLABLE(<<"redacted_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"redacted_by">>, {ref, <<"BetaManagedAgentsCallerIdentity">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"memory_version">>]})
     ]);
@@ -10103,7 +10103,7 @@ declaration(<<"BetaManagedAgentsBedrockAgentMCPToolResultEvent">>) ->
                 max => infinity
             }}
         ),
-        ?NULLABLE(<<"processed_at">>, string),
+        ?NULLABLE(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"agent.mcp_tool_result">>]})
     ]);
 declaration(<<"BetaManagedAgentsBedrockAgentToolResultEvent">>) ->
@@ -10120,7 +10120,7 @@ declaration(<<"BetaManagedAgentsBedrockAgentToolResultEvent">>) ->
             <<"content">>, {list, {ref, <<"BetaManagedAgentsBedrockAgentToolResultEvent.Content">>}}
         ),
         ?REQUIRED(<<"is_error">>, boolean),
-        ?NULLABLE(<<"processed_at">>, string),
+        ?NULLABLE(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(
             <<"tool_use_id">>,
             {string_pattern, #{
@@ -10172,7 +10172,7 @@ declaration(<<"BetaManagedAgentsBedrockUserCustomToolResultEvent">>) ->
         ?REQUIRED(<<"is_error">>, boolean, #{
             required => false, default => null, default_source => response
         }),
-        ?REQUIRED(<<"processed_at">>, string, #{
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}, #{
             required => false, default => null, default_source => response
         }),
         ?REQUIRED(
@@ -10241,7 +10241,7 @@ declaration(<<"BetaManagedAgentsUserToolResultEvent">>) ->
             }
         ),
         ?NULLABLE(<<"is_error">>, boolean),
-        ?NULLABLE(<<"processed_at">>, string),
+        ?NULLABLE(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"session_thread_id">>, string)
     ]);
 declaration(<<"BetaManagedAgentsWebFetchURLSourceAll">>) ->
@@ -10388,12 +10388,12 @@ declaration(<<"BetaPluginTargetRBACGroup">>) ->
 declaration(<<"BetaRBACGroup">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"name">>, string),
         ?NULLABLE(<<"role_ids">>, {list, string}),
         ?REQUIRED(<<"source_type">>, {literal, [<<"direct">>, <<"scim">>]}),
         ?REQUIRED(<<"type">>, {literal, [<<"rbac_group">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaRBACRoleSourceBuiltIn">>) ->
     response_fields([
@@ -10411,7 +10411,7 @@ declaration(<<"BetaClaudeCodeRBACGroupDefaultManagedSettings">>) ->
     response_fields([
         ?NULLABLE(<<"settings">>, {dictionary, any_json}),
         ?REQUIRED(<<"type">>, {literal, [<<"claude_code_rbac_group_default_managed_settings">>]}),
-        ?NULLABLE(<<"updated_at">>, string)
+        ?NULLABLE(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaClaudeCodeRBACGroupStatusActive">>) ->
     response_fields([
@@ -10445,7 +10445,7 @@ declaration(<<"BetaDeletedRBACGroupMember">>) ->
     ]);
 declaration(<<"BetaRBACGroupMember">>) ->
     response_fields([
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"email">>, string),
         ?REQUIRED(<<"rbac_group_id">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"rbac_group_member">>]}),
@@ -10455,7 +10455,7 @@ declaration(<<"BetaManagedAgentsAgentMCPToolResultEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"mcp_tool_use_id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"agent.mcp_tool_result">>]}),
         ?REQUIRED(
             <<"content">>,
@@ -10469,7 +10469,7 @@ declaration(<<"BetaManagedAgentsAgentMCPToolResultEvent">>) ->
 declaration(<<"BetaManagedAgentsAgentToolResultEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"tool_use_id">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"agent.tool_result">>]}),
         ?REQUIRED(
@@ -10514,7 +10514,7 @@ declaration(<<"BetaManagedAgentsUserCustomToolResultEvent">>) ->
             }
         ),
         ?NULLABLE(<<"is_error">>, boolean),
-        ?NULLABLE(<<"processed_at">>, string),
+        ?NULLABLE(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"session_thread_id">>, string)
     ]);
 declaration(<<"BetaGoogleManagedCMEKDisabled">>) ->
@@ -10526,9 +10526,9 @@ declaration(<<"BetaGoogleManagedCMEKRegionActive">>) ->
     closed_response_fields([
         ?NULLABLE(<<"effective_external_key_id">>, string),
         ?NULLABLE(<<"error">>, string),
-        ?NULLABLE(<<"last_checked_at">>, string),
+        ?NULLABLE(<<"last_checked_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"active">>]}),
-        ?REQUIRED(<<"validated_at">>, string)
+        ?REQUIRED(<<"validated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaGoogleManagedCMEKRegionFailed">>) ->
     closed_response_fields([
@@ -10608,12 +10608,12 @@ declaration(<<"GCPExternalKeyConfig">>) ->
 declaration(<<"RBACGroup">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"name">>, string),
         ?NULLABLE(<<"role_ids">>, {list, string}),
         ?REQUIRED(<<"source_type">>, {literal, [<<"direct">>, <<"scim">>]}),
         ?REQUIRED(<<"type">>, {literal, [<<"rbac_group">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"DeletedRBACGroupMember">>) ->
     response_fields([
@@ -10623,7 +10623,7 @@ declaration(<<"DeletedRBACGroupMember">>) ->
     ]);
 declaration(<<"RBACGroupMember">>) ->
     response_fields([
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"email">>, string),
         ?REQUIRED(<<"rbac_group_id">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"rbac_group_member">>]}),
@@ -10900,7 +10900,7 @@ declaration(<<"BetaManagedAgentsBedrockUserMCPElicitationResponseEvent">>) ->
                 max => infinity
             }}
         ),
-        ?NULLABLE(<<"processed_at">>, string),
+        ?NULLABLE(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"response">>, {ref, <<"BetaManagedAgentsBedrockMCPElicitationResponse">>}),
         ?NULLABLE(<<"sent_by">>, {ref, <<"BetaManagedAgentsCallerIdentity">>}),
         ?NULLABLE(
@@ -11199,7 +11199,7 @@ declaration(<<"BetaManagedAgentsActor">>) ->
 declaration(<<"BetaManagedAgentsMemoryVersion">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"memory_id">>, string),
         ?REQUIRED(<<"memory_store_id">>, string),
         ?REQUIRED(<<"operation">>, {ref, <<"BetaManagedAgentsMemoryVersionOperation">>}),
@@ -11211,7 +11211,7 @@ declaration(<<"BetaManagedAgentsMemoryVersion">>) ->
             required => false, default => null, default_source => response
         }),
         ?NULLABLE(<<"path">>, string),
-        ?NULLABLE(<<"redacted_at">>, string),
+        ?NULLABLE(<<"redacted_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"redacted_by">>, {ref, <<"BetaManagedAgentsActor">>}, #{
             required => false, default => null, default_source => response
         })
@@ -11275,11 +11275,11 @@ declaration(<<"BetaExternalStorage.ProviderConfig">>) ->
 declaration(<<"BetaRBACRole">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"display_name">>, string),
         ?REQUIRED(<<"source">>, {ref, <<"BetaRBACRoleSource">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"rbac_role">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaRBACRoleSource">>) ->
     definition(shared, #{
@@ -11293,7 +11293,7 @@ declaration(<<"BetaRBACRoleSource">>) ->
 declaration(<<"BetaClaudeCodeManagedSettingsConfiguration">>) ->
     response_fields([
         ?REQUIRED(<<"mode">>, {ref, <<"BetaClaudeCodeManagedSettingsMode">>}),
-        ?NULLABLE(<<"mode_updated_at">>, string),
+        ?NULLABLE(<<"mode_updated_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"rbac_group_order">>, {list, string}),
         ?REQUIRED(<<"rbac_group_order_version">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"claude_code_managed_settings_configuration">>]})
@@ -11309,20 +11309,20 @@ declaration(<<"BetaClaudeCodeManagedSettingsMode">>) ->
     });
 declaration(<<"BetaClaudeCodeRBACGroupManagedSettings">>) ->
     response_fields([
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"rbac_group_id">>, string),
         ?REQUIRED(<<"rbac_group_status">>, {ref, <<"BetaClaudeCodeRBACGroupStatus">>}),
         ?NULLABLE(<<"settings">>, {dictionary, any_json}),
         ?REQUIRED(<<"type">>, {literal, [<<"claude_code_rbac_group_managed_settings">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaClaudeCodeRBACGroupManagedSettingsSummary">>) ->
     response_fields([
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"rbac_group_id">>, string),
         ?REQUIRED(<<"rbac_group_status">>, {ref, <<"BetaClaudeCodeRBACGroupStatus">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"claude_code_rbac_group_managed_settings_summary">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaClaudeCodeRBACGroupStatus">>) ->
     definition(shared, #{
@@ -11439,11 +11439,11 @@ declaration(<<"FederationIssuer.JWKS">>) ->
 declaration(<<"RBACRole">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"display_name">>, string),
         ?REQUIRED(<<"source">>, {ref, <<"RBACRoleSource">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"rbac_role">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"RBACRoleSource">>) ->
     definition(shared, #{
@@ -11473,7 +11473,7 @@ declaration(<<"BetaManagedAgentsBedrockSessionErrorEvent">>) ->
             }}
         ),
         ?REQUIRED(<<"error">>, {ref, <<"BetaManagedAgentsBedrockSessionErrorEvent.Error">>}),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"session.error">>]})
     ]);
 declaration(<<"BetaAdvisorToolResultBlock">>) ->
@@ -11549,31 +11549,31 @@ declaration(<<"BetaWebFetchURLSources">>) ->
 declaration(<<"BetaExternalStorage">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"display_name">>, string),
         ?REQUIRED(<<"provider_config">>, {ref, <<"BetaExternalStorage.ProviderConfig">>}),
         ?NULLABLE(<<"setup_template_version">>, string),
         ?REQUIRED(<<"status">>, {ref, <<"BetaExternalStorage.Status">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"external_storage">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"user_profile_id">>, string)
     ]);
 declaration(<<"BetaFederationIssuer">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?NULLABLE(<<"archived_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"archived_by_actor_id">>, string),
         ?REQUIRED(<<"check_jti">>, boolean),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"created_by_actor_id">>, string),
         ?REQUIRED(<<"issuer_url">>, string),
         ?REQUIRED(<<"jwks">>, {ref, <<"BetaFederationIssuer.JWKS">>}),
-        ?NULLABLE(<<"jwks_polling_disabled_at">>, string),
+        ?NULLABLE(<<"jwks_polling_disabled_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"max_jwt_lifetime_seconds">>, integer),
         ?REQUIRED(<<"name">>, string),
         ?NULLABLE(<<"poll_status">>, {ref, <<"BetaFederationIssuerPollStatus">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"federation_issuer">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"updated_by_actor_id">>, string)
     ]);
 declaration(<<"BetaDeletedPluginInstallationSetting">>) ->
@@ -11584,7 +11584,7 @@ declaration(<<"BetaDeletedPluginInstallationSetting">>) ->
     ]);
 declaration(<<"BetaPluginInstallationSetting">>) ->
     response_fields([
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(
             <<"installation_preference">>,
             {literal, [<<"auto_install">>, <<"available">>, <<"not_available">>, <<"required">>]}
@@ -11592,11 +11592,11 @@ declaration(<<"BetaPluginInstallationSetting">>) ->
         ?REQUIRED(<<"plugin_id">>, string),
         ?REQUIRED(<<"target">>, {ref, <<"BetaPluginInstallationSetting.Target">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"plugin_installation_setting">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaPluginShare">>) ->
     response_fields([
-        ?REQUIRED(<<"granted_at">>, string),
+        ?REQUIRED(<<"granted_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"plugin_id">>, string),
         ?REQUIRED(<<"target">>, {ref, <<"BetaPluginShare.Target">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"plugin_share">>]})
@@ -11605,25 +11605,25 @@ declaration(<<"BetaManagedAgentsSessionErrorEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"error">>, {ref, <<"BetaManagedAgentsSessionErrorEvent.Error">>}),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"session.error">>]})
     ]);
 declaration(<<"FederationIssuer">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?NULLABLE(<<"archived_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"archived_by_actor_id">>, string),
         ?REQUIRED(<<"check_jti">>, boolean),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"created_by_actor_id">>, string),
         ?REQUIRED(<<"issuer_url">>, string),
         ?REQUIRED(<<"jwks">>, {ref, <<"FederationIssuer.JWKS">>}),
-        ?NULLABLE(<<"jwks_polling_disabled_at">>, string),
+        ?NULLABLE(<<"jwks_polling_disabled_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"max_jwt_lifetime_seconds">>, integer),
         ?REQUIRED(<<"name">>, string),
         ?NULLABLE(<<"poll_status">>, {ref, <<"FederationIssuerPollStatus">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"federation_issuer">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"updated_by_actor_id">>, string)
     ]);
 declaration(<<"BetaAdvisorTool20260301">>) ->
@@ -11866,8 +11866,8 @@ declaration(<<"BetaToolSearchToolRegex20251119">>) ->
 declaration(<<"BetaTunnel">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?NULLABLE(<<"archived_at">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"display_name">>, string),
         ?REQUIRED(<<"domain">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"tunnel">>]})
@@ -11876,7 +11876,7 @@ declaration(<<"BetaUserProfile">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"access_type">>, {literal, [<<"application">>, <<"passthrough">>]}),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"enforcement_actions">>, {list, {ref, <<"BetaUserProfileEnforcementAction">>}}),
         ?REQUIRED(<<"enforcement_status">>, {ref, <<"BetaUserProfileEnforcementStatus">>}),
         ?REQUIRED(<<"external_user_details">>, {ref, <<"BetaUserProfileExternalUserDetails">>}),
@@ -11887,7 +11887,7 @@ declaration(<<"BetaUserProfile">>) ->
         ),
         ?REQUIRED(<<"programs">>, {ref, <<"BetaUserProfilePrograms">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"user_profile">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaUserProfileExternalUserDetails">>) ->
     closed_response_fields([
@@ -11899,7 +11899,7 @@ declaration(<<"BetaUserProfileExternalUserDetails">>) ->
             {literal, [<<"individual">>, <<"business">>, <<"non_profit">>, <<"government">>]}
         ),
         ?NULLABLE(<<"name_hash">>, string),
-        ?NULLABLE(<<"onboarded_at">>, string),
+        ?NULLABLE(<<"onboarded_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"reference_id">>, string)
     ]);
 declaration(<<"BetaWebSearchTool20250305">>) ->
@@ -12003,7 +12003,7 @@ declaration(<<"BetaComplianceSettings">>) ->
 declaration(<<"BetaTelemetryDestination">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"delivery_health">>, {ref, <<"BetaTelemetryDestinationDeliveryHealth">>}),
         ?NULLABLE(<<"display_name">>, string),
         ?REQUIRED(<<"endpoint_url">>, string),
@@ -12011,15 +12011,15 @@ declaration(<<"BetaTelemetryDestination">>) ->
         ?REQUIRED(<<"state">>, {ref, <<"BetaTelemetryDestinationState">>}),
         ?REQUIRED(<<"traces">>, {ref, <<"BetaTelemetryDestinationTraces">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"telemetry_destination">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"workspaces">>, {ref, <<"BetaTelemetryDestinationWorkspaces">>})
     ]);
 declaration(<<"BetaTunnelCertificate">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?NULLABLE(<<"archived_at">>, string),
-        ?REQUIRED(<<"created_at">>, string),
-        ?NULLABLE(<<"expires_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
+        ?NULLABLE(<<"expires_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"fingerprint">>, string),
         ?REQUIRED(<<"tunnel_id">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"tunnel_certificate">>]})
@@ -12032,7 +12032,7 @@ declaration(<<"BetaManagedAgentsCredentialValidation">>) ->
         ?NULLABLE(<<"refresh">>, {ref, <<"BetaManagedAgentsRefreshObject">>}),
         ?REQUIRED(<<"status">>, {ref, <<"BetaManagedAgentsCredentialValidationStatus">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"vault_credential_validation">>]}),
-        ?REQUIRED(<<"validated_at">>, string),
+        ?REQUIRED(<<"validated_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"vault_id">>, string)
     ]);
 declaration(<<"BetaManagedAgentsRefreshObject">>) ->
@@ -14085,7 +14085,7 @@ declaration(<<"BetaManagedAgentsBedrockDocumentBlockParam">>) ->
     ]);
 declaration(<<"BetaBase64ImageSourceParam">>) ->
     request_fields([
-        ?REQUIRED(<<"data">>, string),
+        ?REQUIRED(<<"data">>, {formatted_string, byte}),
         ?REQUIRED(
             <<"media_type">>,
             {literal, [<<"image/jpeg">>, <<"image/png">>, <<"image/gif">>, <<"image/webp">>]}
@@ -14094,7 +14094,7 @@ declaration(<<"BetaBase64ImageSourceParam">>) ->
     ]);
 declaration(<<"BetaBase64PDFSourceParam">>) ->
     request_fields([
-        ?REQUIRED(<<"data">>, string),
+        ?REQUIRED(<<"data">>, {formatted_string, byte}),
         ?REQUIRED(<<"media_type">>, {literal, [<<"application/pdf">>]}),
         ?REQUIRED(<<"type">>, {literal, [<<"base64">>]})
     ]);
@@ -14277,8 +14277,8 @@ declaration(<<"BetaManagedAgentsBedrockAgent">>) ->
                 max => infinity
             }}
         ),
-        ?NULLABLE(<<"archived_at">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"created_by">>, {ref, <<"BetaManagedAgentsCallerIdentity">>}),
         ?NULLABLE(<<"description">>, string),
         ?REQUIRED(
@@ -14293,7 +14293,7 @@ declaration(<<"BetaManagedAgentsBedrockAgent">>) ->
         ?NULLABLE(<<"system">>, string),
         ?REQUIRED(<<"tools">>, {list, {ref, <<"BetaManagedAgentsBedrockAgentTool">>}}),
         ?REQUIRED(<<"type">>, {literal, [<<"agent">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"version">>, {integer_range, {-2147483648, 2147483647}}),
         ?NULLABLE(<<"execution_identity">>, {ref, <<"BetaManagedAgentsAWSRoleExecutionIdentity">>})
     ]);
@@ -14305,16 +14305,16 @@ declaration(<<"BetaManagedAgentsBedrockMemoryStore">>) ->
                 expression => <<"^memstore_(local_)?[0-9A-Za-z]{24}$">>, min => 0, max => infinity
             }}
         ),
-        ?NULLABLE(<<"archived_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"backend">>, {ref, <<"BetaManagedAgentsManagedMemoryStoreBackend">>}),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"created_by">>, {ref, <<"BetaManagedAgentsCallerIdentity">>}),
         ?REQUIRED(<<"description">>, string),
         ?REQUIRED(<<"metadata">>, {dictionary, string}),
         ?REQUIRED(<<"name">>, string),
         ?NULLABLE(<<"resource_arn">>, {string_max_length, 512}),
         ?REQUIRED(<<"type">>, {literal, [<<"memory_store">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaManagedAgentsBedrockMultiagentCoordinator">>) ->
     closed_response_fields([
@@ -14348,8 +14348,8 @@ declaration(<<"BetaManagedAgentsBedrockSessionListItem">>) ->
             }}
         ),
         ?REQUIRED(<<"agent">>, {ref, <<"BetaManagedAgentsBedrockSessionListItemAgent">>}),
-        ?NULLABLE(<<"archived_at">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"created_by_me">>, boolean),
         ?NULLABLE(<<"resource_arn">>, {string_max_length, 512}),
         ?REQUIRED(
@@ -14362,7 +14362,7 @@ declaration(<<"BetaManagedAgentsBedrockSessionListItem">>) ->
         ),
         ?NULLABLE(<<"title">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"session">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"usage">>, {ref, <<"BetaManagedAgentsBedrockSessionListItemUsage">>})
     ]);
 declaration(<<"BetaManagedAgentsBedrockSessionMultiagentCoordinator">>) ->
@@ -14404,7 +14404,7 @@ declaration(<<"BetaManagedAgentsBedrockAgentMCPElicitationEvent">>) ->
                 max => infinity
             }}
         ),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"request">>, {ref, <<"BetaManagedAgentsBedrockMCPElicitationURLRequest">>}),
         ?NULLABLE(
             <<"session_thread_id">>,
@@ -14466,10 +14466,10 @@ declaration(<<"BetaFederationRule">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"applies_to_all_workspaces">>, boolean),
-        ?NULLABLE(<<"archived_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"archived_by_actor_id">>, string),
         ?NULLABLE(<<"attributes">>, {dictionary, string}),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"created_by_actor_id">>, string),
         ?NULLABLE(<<"description">>, string),
         ?REQUIRED(<<"issuer_id">>, string),
@@ -14480,7 +14480,7 @@ declaration(<<"BetaFederationRule">>) ->
         ?REQUIRED(<<"target">>, {ref, <<"BetaServiceAccountTarget">>}),
         ?REQUIRED(<<"token_lifetime_seconds">>, integer),
         ?REQUIRED(<<"type">>, {literal, [<<"federation_rule">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"updated_by_actor_id">>, string),
         ?NULLABLE(<<"workspace_id">>, string),
         ?REQUIRED(<<"workspace_ids">>, {list, string})
@@ -14488,7 +14488,7 @@ declaration(<<"BetaFederationRule">>) ->
 declaration(<<"BetaManagedAgentsSessionStatusIdleEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"stop_details">>, {ref, <<"BetaManagedAgentsSessionRefusalStopDetails">>}),
         ?REQUIRED(
             <<"stop_reason">>, {ref, <<"BetaManagedAgentsSessionStatusIdleEvent.StopReason">>}
@@ -14499,7 +14499,7 @@ declaration(<<"BetaManagedAgentsSessionThreadStatusIdleEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"agent_name">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"session_thread_id">>, string),
         ?NULLABLE(<<"stop_details">>, {ref, <<"BetaManagedAgentsSessionRefusalStopDetails">>}),
         ?REQUIRED(
@@ -14531,12 +14531,12 @@ declaration(<<"RefusalStopDetails">>) ->
 declaration(<<"Skill">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"display_name">>, string),
         ?REQUIRED(<<"latest_version_id">>, string),
         ?REQUIRED(<<"source">>, {ref, <<"SkillSource">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"skill">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"WebSearchToolResultBlock">>) ->
     response_fields([
@@ -16716,12 +16716,12 @@ declaration(<<"BetaExternalKey">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"attachment">>, {ref, <<"BetaExternalKey.Attachment">>}),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"display_name">>, string),
         ?REQUIRED(<<"geo">>, string),
         ?REQUIRED(<<"provider_config">>, {ref, <<"BetaExternalKey.ProviderConfig">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"external_key">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"user_profile_id">>, string)
     ]);
 declaration(<<"BetaRBACRolePermission">>) ->
@@ -16879,7 +16879,7 @@ declaration(<<"BetaUserProfileExternalUserDetailsParams">>) ->
         ?REQUIRED(<<"name_hash">>, {string_length, {1, 255}}, #{
             required => false, nullable => true
         }),
-        ?REQUIRED(<<"onboarded_at">>, string, #{required => false}),
+        ?REQUIRED(<<"onboarded_at">>, {formatted_string, 'date-time'}, #{required => false}),
         ?REQUIRED(<<"reference_id">>, {string_length, {1, 255}}, #{
             required => false, nullable => true
         })
@@ -17261,7 +17261,7 @@ declaration(<<"UserProfileExternalUserDetailsParams">>) ->
         ?REQUIRED(<<"name_hash">>, {string_length, {1, 255}}, #{
             required => false, nullable => true
         }),
-        ?REQUIRED(<<"onboarded_at">>, string, #{required => false}),
+        ?REQUIRED(<<"onboarded_at">>, {formatted_string, 'date-time'}, #{required => false}),
         ?REQUIRED(<<"reference_id">>, {string_length, {1, 255}}, #{
             required => false, nullable => true
         })
@@ -17611,8 +17611,8 @@ declaration(<<"BetaManagedAgentsBedrockSessionThread">>) ->
             }}
         ),
         ?REQUIRED(<<"agent">>, {ref, <<"BetaManagedAgentsBedrockSessionThreadAgent">>}),
-        ?NULLABLE(<<"archived_at">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(
             <<"parent_thread_id">>,
             {string_pattern, #{
@@ -17625,7 +17625,7 @@ declaration(<<"BetaManagedAgentsBedrockSessionThread">>) ->
         ?NULLABLE(<<"stats">>, {ref, <<"BetaManagedAgentsSessionThreadStats">>}),
         ?REQUIRED(<<"status">>, {ref, <<"BetaManagedAgentsSessionThreadStatus">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"session_thread">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"usage">>, {ref, <<"BetaManagedAgentsSessionThreadUsage">>})
     ]);
 declaration(Id) when
@@ -17892,7 +17892,7 @@ declaration(<<"BetaTunnelToken">>) ->
     ]);
 declaration(<<"BetaUserProfileEnrollmentURL">>) ->
     closed_response_fields([
-        ?REQUIRED(<<"expires_at">>, string),
+        ?REQUIRED(<<"expires_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"enrollment_url">>]}),
         ?REQUIRED(<<"url">>, string)
     ]);
@@ -17924,9 +17924,9 @@ declaration(<<"BetaAnalyticsCostGroup">>) ->
 declaration(<<"BetaAnalyticsCostItem">>) ->
     response_fields([
         ?REQUIRED(<<"cost">>, {ref, <<"BetaAnalyticsCostMetrics">>}),
-        ?REQUIRED(<<"ending_at">>, string),
+        ?REQUIRED(<<"ending_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"group">>, {ref, <<"BetaAnalyticsCostGroup">>}),
-        ?REQUIRED(<<"starting_at">>, string)
+        ?REQUIRED(<<"starting_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaAnalyticsUsageGroup">>) ->
     response_fields([
@@ -17953,9 +17953,9 @@ declaration(<<"BetaAnalyticsUsageGroup">>) ->
     ]);
 declaration(<<"BetaAnalyticsUsageItem">>) ->
     response_fields([
-        ?REQUIRED(<<"ending_at">>, string),
+        ?REQUIRED(<<"ending_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"group">>, {ref, <<"BetaAnalyticsUsageGroup">>}),
-        ?REQUIRED(<<"starting_at">>, string),
+        ?REQUIRED(<<"starting_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"usage">>, {ref, <<"BetaAnalyticsUsageMetrics">>})
     ]);
 declaration(<<"BetaAnalyticsCostBucketedResult">>) ->
@@ -17978,9 +17978,9 @@ declaration(<<"BetaAnalyticsCostBucketedResult">>) ->
     ]);
 declaration(<<"BetaAnalyticsCostReportTimeBucket">>) ->
     response_fields([
-        ?REQUIRED(<<"ending_at">>, string),
+        ?REQUIRED(<<"ending_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"results">>, {list, {ref, <<"BetaAnalyticsCostBucketedResult">>}}),
-        ?REQUIRED(<<"starting_at">>, string)
+        ?REQUIRED(<<"starting_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaAnalyticsCostUsersItem">>) ->
     response_fields([
@@ -17991,7 +17991,7 @@ declaration(<<"BetaAnalyticsCostUsersItem">>) ->
         ?NULLABLE(<<"context_window">>, {ref, <<"BetaAnalyticsContextWindow">>}),
         ?NULLABLE(<<"cost_type">>, {ref, <<"BetaAnalyticsCostType">>}),
         ?REQUIRED(<<"currency">>, string),
-        ?NULLABLE(<<"ending_at">>, string),
+        ?NULLABLE(<<"ending_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"inference_geo">>, {literal, [<<"global">>, <<"us">>]}),
         ?REQUIRED(<<"list_amount">>, string),
         ?NULLABLE(<<"model">>, string),
@@ -18000,13 +18000,13 @@ declaration(<<"BetaAnalyticsCostUsersItem">>) ->
         ?NULLABLE(<<"requests">>, integer),
         ?NULLABLE(<<"slack_channel_id">>, string),
         ?NULLABLE(<<"speed">>, {literal, [<<"fast">>, <<"standard">>]}),
-        ?NULLABLE(<<"starting_at">>, string),
+        ?NULLABLE(<<"starting_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"token_type">>, {ref, <<"BetaAnalyticsTokenType">>})
     ]);
 declaration(<<"BetaAnalyticsSessionProjectActivity">>) ->
     response_fields([
         ?NULLABLE(<<"attributed_list_price">>, string),
-        ?NULLABLE(<<"created_at">>, string),
+        ?NULLABLE(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"created_by">>, {ref, <<"BetaAnalyticsProjectCreatorActor">>}),
         ?NULLABLE(<<"currency">>, string),
         ?NULLABLE(<<"distinct_session_count">>, integer),
@@ -18041,9 +18041,9 @@ declaration(<<"BetaAnalyticsUsageBucketedResult">>) ->
     ]);
 declaration(<<"BetaAnalyticsUsageReportTimeBucket">>) ->
     response_fields([
-        ?REQUIRED(<<"ending_at">>, string),
+        ?REQUIRED(<<"ending_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"results">>, {list, {ref, <<"BetaAnalyticsUsageBucketedResult">>}}),
-        ?REQUIRED(<<"starting_at">>, string)
+        ?REQUIRED(<<"starting_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaAnalyticsUsageUsersItem">>) ->
     response_fields([
@@ -18053,7 +18053,7 @@ declaration(<<"BetaAnalyticsUsageUsersItem">>) ->
         ?NULLABLE(<<"claude_tag_category">>, {ref, <<"BetaAnalyticsClaudeTagCategory">>}),
         ?NULLABLE(<<"claude_tag_user_id">>, string),
         ?NULLABLE(<<"context_window">>, {ref, <<"BetaAnalyticsContextWindow">>}),
-        ?NULLABLE(<<"ending_at">>, string),
+        ?NULLABLE(<<"ending_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"inference_geo">>, {literal, [<<"global">>, <<"us">>]}),
         ?NULLABLE(<<"model">>, string),
         ?REQUIRED(<<"output_tokens">>, integer),
@@ -18063,7 +18063,7 @@ declaration(<<"BetaAnalyticsUsageUsersItem">>) ->
         ?REQUIRED(<<"server_tool_use">>, {ref, <<"BetaAnalyticsServerToolUse">>}),
         ?NULLABLE(<<"slack_channel_id">>, string),
         ?NULLABLE(<<"speed">>, {literal, [<<"fast">>, <<"standard">>]}),
-        ?NULLABLE(<<"starting_at">>, string),
+        ?NULLABLE(<<"starting_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"total_tokens">>, integer),
         ?REQUIRED(<<"uncached_input_tokens">>, integer)
     ]);
@@ -18082,7 +18082,7 @@ declaration(<<"BetaAnalyticsUserActivity">>) ->
             <<"chat_cowork_unified_metrics">>, {ref, <<"BetaAnalyticsChatCoworkUnifiedMetrics">>}
         ),
         ?NULLABLE(<<"claude_tag_metrics">>, {ref, <<"BetaAnalyticsClaudeTagMetrics">>}),
-        ?NULLABLE(<<"last_activity_date">>, string),
+        ?NULLABLE(<<"last_activity_date">>, {formatted_string, date}),
         ?NULLABLE(<<"rbac_group_id">>, string),
         ?NULLABLE(<<"rbac_group_name">>, string)
     ]);
@@ -18098,10 +18098,10 @@ declaration(<<"BetaDataResidency">>) ->
 declaration(<<"BetaOrganizationInvite">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?NULLABLE(<<"accepted_at">>, string),
+        ?NULLABLE(<<"accepted_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"email">>, string),
-        ?REQUIRED(<<"expires_at">>, string),
-        ?REQUIRED(<<"invited_at">>, string),
+        ?REQUIRED(<<"expires_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"invited_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"rbac_group_ids">>, {list, string}),
         ?REQUIRED(<<"role">>, {ref, <<"BetaOrganizationRole">>}),
         ?REQUIRED(
@@ -18112,7 +18112,7 @@ declaration(<<"BetaOrganizationInvite">>) ->
 declaration(<<"BetaOrganizationUser">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"added_at">>, string),
+        ?REQUIRED(<<"added_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"email">>, string),
         ?REQUIRED(<<"name">>, string),
         ?REQUIRED(<<"role">>, {ref, <<"BetaOrganizationRole">>}),
@@ -18121,7 +18121,7 @@ declaration(<<"BetaOrganizationUser">>) ->
 declaration(<<"BetaOrganizationWebhookEndpoint">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"description">>, string),
         ?REQUIRED(<<"disabled_reason">>, string),
         ?REQUIRED(
@@ -18139,7 +18139,7 @@ declaration(<<"BetaOrganizationWebhookEndpoint">>) ->
         ),
         ?REQUIRED(<<"name">>, string),
         ?REQUIRED(<<"state">>, {ref, <<"BetaOrganizationWebhookEndpointState">>}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"url">>, string)
     ]);
 declaration(<<"BetaOrganizationWebhookEndpointSigningSecret">>) ->
@@ -18167,7 +18167,7 @@ declaration(Id) when
     Id =:= <<"UserProfileActionURL">>
 ->
     closed_response_fields([
-        ?REQUIRED(<<"expires_at">>, string),
+        ?REQUIRED(<<"expires_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"user_profile_action_url">>]}),
         ?REQUIRED(<<"url">>, string)
     ]);
@@ -18175,7 +18175,7 @@ declaration(<<"BetaManagedAgentsMCPOAuthAuthResponse">>) ->
     closed_response_fields([
         ?REQUIRED(<<"mcp_server_url">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"mcp_oauth">>]}),
-        ?NULLABLE(<<"expires_at">>, string),
+        ?NULLABLE(<<"expires_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"refresh">>, {ref, <<"BetaManagedAgentsMCPOAuthRefreshResponse">>})
     ]);
 declaration(<<"BetaManagedAgentsMCPOAuthRefreshResponse">>) ->
@@ -18209,7 +18209,7 @@ declaration(<<"AnalyticsUserActivity">>) ->
             <<"chat_cowork_unified_metrics">>, {ref, <<"AnalyticsChatCoworkUnifiedMetrics">>}
         ),
         ?NULLABLE(<<"claude_tag_metrics">>, {ref, <<"AnalyticsClaudeTagMetrics">>}),
-        ?NULLABLE(<<"last_activity_date">>, string),
+        ?NULLABLE(<<"last_activity_date">>, {formatted_string, date}),
         ?NULLABLE(<<"rbac_group_id">>, string),
         ?NULLABLE(<<"rbac_group_name">>, string)
     ]);
@@ -18225,10 +18225,10 @@ declaration(<<"DataResidency">>) ->
 declaration(<<"OrganizationInvite">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?NULLABLE(<<"accepted_at">>, string),
+        ?NULLABLE(<<"accepted_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"email">>, string),
-        ?REQUIRED(<<"expires_at">>, string),
-        ?REQUIRED(<<"invited_at">>, string),
+        ?REQUIRED(<<"expires_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"invited_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"rbac_group_ids">>, {list, string}),
         ?REQUIRED(<<"role">>, {ref, <<"OrganizationRole">>}),
         ?REQUIRED(
@@ -18239,7 +18239,7 @@ declaration(<<"OrganizationInvite">>) ->
 declaration(<<"OrganizationUser">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"added_at">>, string),
+        ?REQUIRED(<<"added_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"email">>, string),
         ?REQUIRED(<<"name">>, string),
         ?REQUIRED(<<"role">>, {ref, <<"OrganizationRole">>}),
@@ -18257,9 +18257,9 @@ declaration(<<"ServiceAccountWorkspaceMember">>) ->
 declaration(<<"Workspace">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?NULLABLE(<<"archived_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"compartment_id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"data_residency">>, {ref, <<"DataResidency">>}),
         ?REQUIRED(<<"display_color">>, string),
         ?NULLABLE(<<"external_key_id">>, string),
@@ -18571,12 +18571,12 @@ declaration(<<"BetaRawContentBlockDeltaEvent">>) ->
 declaration(<<"BetaManagedAgentsCredential">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?NULLABLE(<<"archived_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"auth">>, {ref, <<"BetaManagedAgentsCredential.Auth">>}),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"metadata">>, {dictionary, string}),
         ?REQUIRED(<<"type">>, {literal, [<<"vault_credential">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"vault_id">>, string),
         ?NULLABLE(<<"display_name">>, string)
     ]);
@@ -21543,7 +21543,7 @@ declaration(<<"BetaInferenceDataPrivacy">>) ->
 declaration(<<"BetaNewOrganizationWebhookEndpoint">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"description">>, string),
         ?REQUIRED(<<"disabled_reason">>, string),
         ?REQUIRED(
@@ -21562,15 +21562,15 @@ declaration(<<"BetaNewOrganizationWebhookEndpoint">>) ->
         ?REQUIRED(<<"name">>, string),
         ?REQUIRED(<<"signing_secret">>, string),
         ?REQUIRED(<<"state">>, {ref, <<"BetaOrganizationWebhookEndpointState">>}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"url">>, string)
     ]);
 declaration(<<"BetaWorkspace">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?NULLABLE(<<"archived_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"compartment_id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"data_residency">>, {ref, <<"BetaDataResidency">>}),
         ?REQUIRED(<<"display_color">>, string),
         ?NULLABLE(<<"external_key_id">>, string),
@@ -22449,9 +22449,9 @@ declaration(<<"BetaManagedAgentsBedrockSession">>) ->
             }}
         ),
         ?REQUIRED(<<"agent">>, {ref, <<"BetaManagedAgentsBedrockSessionAgent">>}),
-        ?NULLABLE(<<"archived_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"budget">>, {ref, <<"BetaManagedAgentsBudgetLimit">>}),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"created_by">>, {ref, <<"BetaManagedAgentsCallerIdentity">>}),
         ?REQUIRED(<<"environment_id">>, string),
         ?REQUIRED(<<"metadata">>, {dictionary, string}),
@@ -22468,7 +22468,7 @@ declaration(<<"BetaManagedAgentsBedrockSession">>) ->
         ),
         ?NULLABLE(<<"title">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"session">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"usage">>, {ref, <<"BetaManagedAgentsSessionUsage">>}),
         ?REQUIRED(<<"working_directory">>, string),
         ?NULLABLE(<<"execution_identity">>, {ref, <<"BetaManagedAgentsAWSRoleExecutionIdentity">>})
@@ -22483,7 +22483,7 @@ declaration(<<"BetaManagedAgentsBedrockSessionUpdatedEvent">>) ->
                 max => infinity
             }}
         ),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"sent_by">>, {ref, <<"BetaManagedAgentsCallerIdentity">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"session.updated">>]}),
         ?REQUIRED(<<"agent">>, {ref, <<"BetaManagedAgentsBedrockSessionAgent">>}, #{
@@ -22500,8 +22500,8 @@ declaration(<<"BetaManagedAgentsBedrockSessionUpdatedEvent">>) ->
 declaration(<<"BetaManagedAgentsAgent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?NULLABLE(<<"archived_at">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"description">>, string),
         ?REQUIRED(<<"execution_identity">>, {ref, <<"BetaManagedAgentsExecutionIdentity">>}),
         ?REQUIRED(<<"mcp_servers">>, {list, {ref, <<"BetaManagedAgentsMCPServerURLDefinition">>}}),
@@ -22513,7 +22513,7 @@ declaration(<<"BetaManagedAgentsAgent">>) ->
         ?NULLABLE(<<"system">>, string),
         ?REQUIRED(<<"tools">>, {list, {ref, <<"BetaManagedAgentsAgent.Tool">>}}),
         ?REQUIRED(<<"type">>, {literal, [<<"agent">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"version">>, {integer_range, {-2147483648, 2147483647}})
     ]);
 declaration(<<"BetaManagedAgentsDeltaEvent">>) ->
@@ -22550,7 +22550,7 @@ declaration(<<"BetaManagedAgentsSessionThreadAgent">>) ->
 declaration(<<"BetaManagedAgentsSessionUsageEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"session.usage">>]}),
         ?REQUIRED(<<"usage">>, {ref, <<"BetaManagedAgentsSessionUsageSnapshot">>}),
         ?NULLABLE(<<"budget">>, {ref, <<"BetaManagedAgentsBudgetLimit">>})
@@ -22559,8 +22559,8 @@ declaration(<<"BetaComplianceReviewItem">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?NULLABLE(<<"actor">>, {ref, <<"BetaComplianceReviewActor">>}),
-        ?REQUIRED(<<"content_expires_at">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"content_expires_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"details">>, {ref, <<"BetaComplianceReviewMessageDetails">>}),
         ?REQUIRED(<<"organization_id">>, string),
         ?REQUIRED(<<"read_reason">>, {ref, <<"BetaComplianceReviewSafeguardsReason">>}),
@@ -22842,9 +22842,9 @@ declaration(<<"BetaManagedAgentsScheduleParams">>) ->
 declaration(<<"BetaDream">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?NULLABLE(<<"archived_at">>, string),
-        ?REQUIRED(<<"created_at">>, string),
-        ?NULLABLE(<<"ended_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
+        ?NULLABLE(<<"ended_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"error">>, {ref, <<"BetaDreamErrorObject">>}),
         ?REQUIRED(<<"inputs">>, {list, {ref, <<"BetaDreamInput">>}}),
         ?NULLABLE(<<"instructions">>, string),
@@ -22866,8 +22866,8 @@ declaration(<<"BetaManagedAgentsSchedule">>) ->
         ?REQUIRED(<<"expression">>, {string_length, {1, 256}}),
         ?REQUIRED(<<"timezone">>, {string_length, {1, infinity}}),
         ?REQUIRED(<<"type">>, {literal, [<<"cron">>]}),
-        ?NULLABLE(<<"last_run_at">>, string),
-        ?REQUIRED(<<"upcoming_runs_at">>, {list, string}, #{
+        ?NULLABLE(<<"last_run_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"upcoming_runs_at">>, {list, {formatted_string, 'date-time'}}, #{
             required => false, default => null, default_source => response
         })
     ]);
@@ -23001,14 +23001,14 @@ declaration(<<"BetaManagedAgentsSessionThread">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"agent">>, {ref, <<"BetaManagedAgentsSessionThread.Agent">>}),
-        ?NULLABLE(<<"archived_at">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"parent_thread_id">>, string),
         ?REQUIRED(<<"session_id">>, string),
         ?NULLABLE(<<"stats">>, {ref, <<"BetaManagedAgentsSessionThreadStats">>}),
         ?REQUIRED(<<"status">>, {ref, <<"BetaManagedAgentsSessionThreadStatus">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"session_thread">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"usage">>, {ref, <<"BetaManagedAgentsSessionThreadUsage">>}),
         ?NULLABLE(<<"workflow_run_id">>, string)
     ]);
@@ -23115,7 +23115,7 @@ declaration(<<"BetaManagedAgentsSessionAgent">>) ->
 declaration(<<"BetaManagedAgentsSessionUpdatedEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"session.updated">>]}),
         ?NULLABLE(<<"agent">>, {ref, <<"BetaManagedAgentsSessionAgent">>}),
         ?NULLABLE(<<"budget">>, {ref, <<"BetaManagedAgentsBudgetLimit">>}),
@@ -23748,33 +23748,33 @@ declaration(<<"BetaSpendLimit">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
         ?NULLABLE(<<"amount">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"currency">>, string),
         ?REQUIRED(<<"is_enabled">>, boolean),
         ?REQUIRED(<<"period">>, {ref, <<"BetaSpendLimitPeriod">>}),
         ?REQUIRED(<<"scope">>, {ref, <<"BetaSpendLimit.Scope">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"spend_limit">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"SpendLimit">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
         ?NULLABLE(<<"amount">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"currency">>, string),
         ?REQUIRED(<<"is_enabled">>, boolean),
         ?REQUIRED(<<"period">>, {ref, <<"SpendLimitPeriod">>}),
         ?REQUIRED(<<"scope">>, {ref, <<"SpendLimit.Scope">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"spend_limit">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"Organization.SpendLimits.IncreaseRequestApproveResponse">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"actor">>, {ref, <<"SpendLimitIncreaseRequestActor">>}),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"period">>, {ref, <<"SpendLimitPeriod">>}),
-        ?NULLABLE(<<"resolved_at">>, string),
+        ?NULLABLE(<<"resolved_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"resolved_by">>, {ref, <<"SpendLimitIncreaseRequestResolvedBy">>}),
         ?NULLABLE(<<"spend_limit">>, {ref, <<"SpendLimit">>}),
         ?NULLABLE(<<"spend_summary">>, {ref, <<"SpendSummary">>}),
@@ -23785,9 +23785,9 @@ declaration(<<"SpendLimitIncreaseRequest">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"actor">>, {ref, <<"SpendLimitIncreaseRequestActor">>}),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"period">>, {ref, <<"SpendLimitPeriod">>}),
-        ?NULLABLE(<<"resolved_at">>, string),
+        ?NULLABLE(<<"resolved_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"resolved_by">>, {ref, <<"SpendLimitIncreaseRequestResolvedBy">>}),
         ?NULLABLE(<<"spend_summary">>, {ref, <<"SpendSummary">>}),
         ?REQUIRED(<<"status">>, {ref, <<"SpendLimitIncreaseRequestStatus">>}),
@@ -23840,9 +23840,9 @@ declaration(Id) when
 declaration(<<"BetaAPIKey">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"created_by">>, {ref, <<"BetaAPIKeyCreatedBy">>}),
-        ?NULLABLE(<<"expires_at">>, string),
+        ?NULLABLE(<<"expires_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"name">>, string),
         ?NULLABLE(<<"partial_key_hint">>, string),
         ?NULLABLE(<<"principal">>, {ref, <<"BetaAPIKey.Principal">>}),
@@ -23857,7 +23857,7 @@ declaration(<<"BetaPlugin">>) ->
         ?REQUIRED(<<"id">>, string),
         ?NULLABLE(<<"components">>, {list, {ref, <<"BetaPluginComponent">>}}),
         ?NULLABLE(<<"content_scan">>, {ref, <<"BetaPluginContentScan">>}),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"created_by">>, {ref, <<"BetaPlugin.CreatedBy">>}),
         ?NULLABLE(<<"description">>, string),
         ?NULLABLE(<<"display_name">>, string),
@@ -23875,14 +23875,14 @@ declaration(<<"BetaPlugin">>) ->
         ?REQUIRED(<<"served_version_id">>, string),
         ?REQUIRED(<<"served_version_pinned">>, boolean),
         ?REQUIRED(<<"type">>, {literal, [<<"plugin">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaPluginVersion">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
         ?NULLABLE(<<"components">>, {list, {ref, <<"BetaPluginComponent">>}}),
         ?NULLABLE(<<"content_scan">>, {ref, <<"BetaPluginContentScan">>}),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"created_by">>, {ref, <<"BetaPluginVersion.CreatedBy">>}),
         ?NULLABLE(<<"description">>, string),
         ?NULLABLE(<<"display_name">>, string),
@@ -23895,9 +23895,9 @@ declaration(<<"BetaPluginVersion">>) ->
 declaration(<<"APIKey">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"created_by">>, {ref, <<"APIKeyCreatedBy">>}),
-        ?NULLABLE(<<"expires_at">>, string),
+        ?NULLABLE(<<"expires_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"name">>, string),
         ?NULLABLE(<<"partial_key_hint">>, string),
         ?NULLABLE(<<"principal">>, {ref, <<"APIKey.Principal">>}),
@@ -23916,9 +23916,9 @@ declaration(<<"BetaGoogleManagedProjectCMEKRegionActive">>) ->
     response_fields([
         ?NULLABLE(<<"effective_external_key_id">>, string),
         ?NULLABLE(<<"error">>, string),
-        ?NULLABLE(<<"last_checked_at">>, string),
+        ?NULLABLE(<<"last_checked_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"active">>]}),
-        ?REQUIRED(<<"validated_at">>, string)
+        ?REQUIRED(<<"validated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaGoogleManagedProjectCMEKRegionFailed">>) ->
     response_fields([
@@ -23950,13 +23950,13 @@ declaration(<<"BetaGoogleManagedProjectEffectiveBucket">>) ->
 declaration(<<"BetaGoogleManagedProjectRetiredBucket">>) ->
     response_fields([
         ?REQUIRED(<<"bucket_name">>, string),
-        ?REQUIRED(<<"expires_at">>, string),
+        ?REQUIRED(<<"expires_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"project_number">>, string),
         ?REQUIRED(<<"region">>, string)
     ]);
 declaration(<<"BetaGoogleManagedProjectRetiredKey">>) ->
     response_fields([
-        ?REQUIRED(<<"expires_at">>, string),
+        ?REQUIRED(<<"expires_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"external_key_id">>, string),
         ?REQUIRED(<<"region">>, string)
     ]);
@@ -24008,7 +24008,7 @@ declaration(<<"BetaGoogleManagedProjectStorageRegionActive">>) ->
             <<"failed_checks">>, {list, {ref, <<"BetaGoogleManagedProjectStorageFailedCheck">>}}
         ),
         ?REQUIRED(<<"type">>, {literal, [<<"active">>]}),
-        ?REQUIRED(<<"validated_at">>, string)
+        ?REQUIRED(<<"validated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaGoogleManagedProjectStorageRegionFailed">>) ->
     response_fields([
@@ -24104,7 +24104,7 @@ declaration(<<"BetaGoogleManagedProjectDataControls">>) ->
         ?REQUIRED(<<"project_number">>, string),
         ?REQUIRED(<<"storage">>, {ref, <<"BetaGoogleManagedProjectStorageControl">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"google_managed_project_data_controls">>]}),
-        ?REQUIRED(<<"updated_at">>, string)
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaGoogleManagedProjectBucketReferenceParam">>) ->
     request_fields([
@@ -24247,9 +24247,9 @@ declaration(<<"BetaSpendLimitIncreaseRequest">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"actor">>, {ref, <<"BetaSpendLimitIncreaseRequestActor">>}),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"period">>, {ref, <<"BetaSpendLimitPeriod">>}),
-        ?NULLABLE(<<"resolved_at">>, string),
+        ?NULLABLE(<<"resolved_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"resolved_by">>, {ref, <<"BetaSpendLimitIncreaseRequestResolvedBy">>}),
         ?NULLABLE(<<"spend_summary">>, {ref, <<"BetaSpendSummary">>}),
         ?REQUIRED(<<"status">>, {ref, <<"BetaSpendLimitIncreaseRequestStatus">>}),
@@ -24259,9 +24259,9 @@ declaration(<<"Beta.Organization.SpendLimits.IncreaseRequestApproveResponse">>) 
     response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"actor">>, {ref, <<"BetaSpendLimitIncreaseRequestActor">>}),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"period">>, {ref, <<"BetaSpendLimitPeriod">>}),
-        ?NULLABLE(<<"resolved_at">>, string),
+        ?NULLABLE(<<"resolved_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"resolved_by">>, {ref, <<"BetaSpendLimitIncreaseRequestResolvedBy">>}),
         ?NULLABLE(<<"spend_limit">>, {ref, <<"BetaSpendLimit">>}),
         ?NULLABLE(<<"spend_summary">>, {ref, <<"BetaSpendSummary">>}),
@@ -24272,12 +24272,12 @@ declaration(<<"ExternalKey">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"attachment">>, {ref, <<"ExternalKey.Attachment">>}),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"display_name">>, string),
         ?REQUIRED(<<"geo">>, string),
         ?REQUIRED(<<"provider_config">>, {ref, <<"ExternalKey.ProviderConfig">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"external_key">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"user_profile_id">>, string)
     ]);
 declaration(<<"BetaSelfHostedWork">>) ->
@@ -24309,7 +24309,7 @@ declaration(<<"BetaManagedAgentsAgentCustomToolUseEvent">>) ->
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"input">>, {dictionary, any_json}),
         ?REQUIRED(<<"name">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"agent.custom_tool_use">>]}),
         ?NULLABLE(<<"session_thread_id">>, string)
     ]);
@@ -24319,7 +24319,7 @@ declaration(<<"BetaManagedAgentsAgentMCPToolUseEvent">>) ->
         ?REQUIRED(<<"input">>, {dictionary, any_json}),
         ?REQUIRED(<<"mcp_server_name">>, string),
         ?REQUIRED(<<"name">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"agent.mcp_tool_use">>]}),
         ?REQUIRED(
             <<"evaluated_permission">>,
@@ -24338,7 +24338,7 @@ declaration(<<"BetaManagedAgentsAgentToolUseEvent">>) ->
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"input">>, {dictionary, any_json}),
         ?REQUIRED(<<"name">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"agent.tool_use">>]}),
         ?REQUIRED(
             <<"evaluated_permission">>,
@@ -24390,7 +24390,7 @@ declaration(<<"BetaGoogleManagedDataControls">>) ->
         ?REQUIRED(<<"cmek">>, {ref, <<"BetaGoogleManagedCMEKControl">>}),
         ?REQUIRED(<<"storage">>, {ref, <<"BetaGoogleManagedStorageControl">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"google_managed_data_controls">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"user_profile_id">>, string)
     ]);
 declaration(<<"ParsedBetaTextBlock">>) ->
@@ -24506,7 +24506,7 @@ declaration(<<"BetaManagedAgentsBedrockSystemMessageEvent">>) ->
         ?REQUIRED(<<"content">>, {list, {ref, <<"BetaManagedAgentsSystemContentBlock">>}}),
         ?NULLABLE(<<"sent_by">>, {ref, <<"BetaManagedAgentsCallerIdentity">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"system.message">>]}),
-        ?REQUIRED(<<"processed_at">>, string, #{
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}, #{
             required => false, default => null, default_source => response
         })
     ]);
@@ -24525,7 +24525,7 @@ declaration(<<"BetaManagedAgentsSystemMessageEvent">>) ->
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"content">>, {list, {ref, <<"BetaManagedAgentsSystemContentBlock">>}}),
         ?REQUIRED(<<"type">>, {literal, [<<"system.message">>]}),
-        ?NULLABLE(<<"processed_at">>, string)
+        ?NULLABLE(<<"processed_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaManagedAgentsBedrockEventParams">>) ->
     definition(shared, #{
@@ -25247,7 +25247,7 @@ declaration(<<"BetaManagedAgentsDeploymentRun">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"agent">>, {ref, <<"BetaManagedAgentsAgentReference">>}),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"deployment_id">>, string),
         ?NULLABLE(<<"error">>, {ref, <<"BetaManagedAgentsDeploymentRun.Error">>}),
         ?NULLABLE(<<"session_id">>, string),
@@ -25266,10 +25266,10 @@ declaration(<<"BetaManagedAgentsGitHubRepositoryResourceConfig">>) ->
 declaration(<<"BetaManagedAgentsGitHubRepositoryResource">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"mount_path">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"github_repository">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"url">>, string),
         ?NULLABLE(<<"checkout">>, {ref, <<"BetaManagedAgentsGitHubRepositoryResource.Checkout">>})
     ]);
@@ -25301,9 +25301,9 @@ declaration(<<"BetaManagedAgentsSession">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"agent">>, {ref, <<"BetaManagedAgentsSessionAgent">>}),
-        ?NULLABLE(<<"archived_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"budget">>, {ref, <<"BetaManagedAgentsBudgetLimit">>}),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"environment_id">>, string),
         ?REQUIRED(<<"metadata">>, {dictionary, string}),
         ?REQUIRED(
@@ -25318,7 +25318,7 @@ declaration(<<"BetaManagedAgentsSession">>) ->
         ),
         ?NULLABLE(<<"title">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"session">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"usage">>, {ref, <<"BetaManagedAgentsSessionUsage">>}),
         ?REQUIRED(<<"vault_ids">>, {list, string}),
         ?NULLABLE(<<"deployment_id">>, string)
@@ -25819,7 +25819,9 @@ declaration(<<"BetaManagedAgentsMCPOAuthCreateParams">>) ->
         ),
         ?REQUIRED(<<"mcp_server_url">>, {string_length, {1, 2047}}),
         ?REQUIRED(<<"type">>, {literal, [<<"mcp_oauth">>]}),
-        ?REQUIRED(<<"expires_at">>, string, #{required => false, nullable => true}),
+        ?REQUIRED(<<"expires_at">>, {formatted_string, 'date-time'}, #{
+            required => false, nullable => true
+        }),
         ?REQUIRED(<<"refresh">>, {ref, <<"BetaManagedAgentsMCPOAuthRefreshParams">>}, #{
             required => false, nullable => true
         })
@@ -25862,7 +25864,9 @@ declaration(<<"BetaManagedAgentsMCPOAuthUpdateParams">>) ->
                 required => false, nullable => true
             }
         ),
-        ?REQUIRED(<<"expires_at">>, string, #{required => false, nullable => true}),
+        ?REQUIRED(<<"expires_at">>, {formatted_string, 'date-time'}, #{
+            required => false, nullable => true
+        }),
         ?REQUIRED(<<"refresh">>, {ref, <<"BetaManagedAgentsMCPOAuthRefreshUpdateParams">>}, #{
             required => false, nullable => true
         })
@@ -25986,7 +25990,7 @@ declaration(<<"BetaManagedAgentsBedrockUserMessageEvent">>) ->
         ),
         ?NULLABLE(<<"sent_by">>, {ref, <<"BetaManagedAgentsCallerIdentity">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"user.message">>]}),
-        ?REQUIRED(<<"processed_at">>, string, #{
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}, #{
             required => false, default => null, default_source => response
         })
     ]);
@@ -26001,7 +26005,7 @@ declaration(<<"BetaManagedAgentsAgentMessageEvent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"content">>, {list, {ref, <<"BetaManagedAgentsAgentMessageEvent.Content">>}}),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"agent.message">>]})
     ]);
 declaration(<<"BetaManagedAgentsAgentThreadMessageReceivedEvent">>) ->
@@ -26012,7 +26016,7 @@ declaration(<<"BetaManagedAgentsAgentThreadMessageReceivedEvent">>) ->
             {list, {ref, <<"BetaManagedAgentsAgentThreadMessageReceivedEvent.Content">>}}
         ),
         ?REQUIRED(<<"from_session_thread_id">>, string),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"type">>, {literal, [<<"agent.thread_message_received">>]}),
         ?NULLABLE(<<"from_agent_name">>, string)
     ]);
@@ -26022,7 +26026,7 @@ declaration(<<"BetaManagedAgentsAgentThreadMessageSentEvent">>) ->
         ?REQUIRED(
             <<"content">>, {list, {ref, <<"BetaManagedAgentsAgentThreadMessageSentEvent.Content">>}}
         ),
-        ?REQUIRED(<<"processed_at">>, string),
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"to_session_thread_id">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"agent.thread_message_sent">>]}),
         ?NULLABLE(<<"to_agent_name">>, string)
@@ -26032,7 +26036,7 @@ declaration(<<"BetaManagedAgentsUserMessageEvent">>) ->
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"content">>, {list, {ref, <<"BetaManagedAgentsUserMessageEvent.Content">>}}),
         ?REQUIRED(<<"type">>, {literal, [<<"user.message">>]}),
-        ?NULLABLE(<<"processed_at">>, string)
+        ?NULLABLE(<<"processed_at">>, {formatted_string, 'date-time'})
     ]);
 declaration(<<"BetaManagedAgentsDeploymentInitialEvent">>) ->
     definition(shared, #{
@@ -26203,7 +26207,7 @@ declaration(<<"BetaManagedAgentsBedrockUserToolConfirmationEvent">>) ->
         ?REQUIRED(<<"deny_message">>, string, #{
             required => false, default => null, default_source => response
         }),
-        ?REQUIRED(<<"processed_at">>, string, #{
+        ?REQUIRED(<<"processed_at">>, {formatted_string, 'date-time'}, #{
             required => false, default => null, default_source => response
         }),
         ?REQUIRED(
@@ -26503,8 +26507,8 @@ declaration(<<"BetaManagedAgentsDeployment">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"agent">>, {ref, <<"BetaManagedAgentsAgentReference">>}),
-        ?NULLABLE(<<"archived_at">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"description">>, string),
         ?REQUIRED(<<"environment_id">>, string),
         ?REQUIRED(
@@ -26517,7 +26521,7 @@ declaration(<<"BetaManagedAgentsDeployment">>) ->
         ?NULLABLE(<<"schedule">>, {ref, <<"BetaManagedAgentsSchedule">>}),
         ?REQUIRED(<<"status">>, {ref, <<"BetaManagedAgentsDeploymentStatus">>}),
         ?REQUIRED(<<"type">>, {literal, [<<"deployment">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(<<"vault_ids">>, {list, string}),
         ?NULLABLE(<<"budget">>, {ref, <<"BetaManagedAgentsBudgetLimit">>})
     ]);
@@ -26525,9 +26529,9 @@ declaration(<<"FederationRule">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
         ?REQUIRED(<<"applies_to_all_workspaces">>, boolean),
-        ?NULLABLE(<<"archived_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"archived_by_actor_id">>, string),
-        ?REQUIRED(<<"created_at">>, string),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"created_by_actor_id">>, string),
         ?NULLABLE(<<"description">>, string),
         ?REQUIRED(<<"issuer_id">>, string),
@@ -26538,7 +26542,7 @@ declaration(<<"FederationRule">>) ->
         ?REQUIRED(<<"target">>, {ref, <<"ServiceAccountTarget">>}),
         ?REQUIRED(<<"token_lifetime_seconds">>, integer),
         ?REQUIRED(<<"type">>, {literal, [<<"federation_rule">>]}),
-        ?REQUIRED(<<"updated_at">>, string),
+        ?REQUIRED(<<"updated_at">>, {formatted_string, 'date-time'}),
         ?NULLABLE(<<"updated_by_actor_id">>, string),
         ?REQUIRED(<<"workspace_ids">>, {list, string})
     ]);
@@ -32874,32 +32878,7 @@ component_declaration(<<"Wire.BetaManagedAgentsMemoryStoreBackend">>) ->
         }
     };
 component_declaration(<<"Wire.BetaManagedAgentsModel">>) ->
-    #{
-        direction => shared,
-        shape => #{
-            kind => value,
-            type =>
-                {union, [
-                    {literal, [<<"claude-fable-5-2">>]},
-                    {literal, [<<"claude-haiku-5-5">>]},
-                    {literal, [<<"claude-sonnet-5-5">>]},
-                    {literal, [<<"claude-opus-5-5">>]},
-                    {literal, [<<"claude-fable-5-1">>]},
-                    {literal, [<<"claude-sonnet-5">>]},
-                    {literal, [<<"claude-fable-5">>]},
-                    {literal, [<<"claude-opus-5">>]},
-                    {literal, [<<"claude-opus-4-8">>]},
-                    {literal, [<<"claude-opus-4-7">>]},
-                    {literal, [<<"claude-opus-4-6">>]},
-                    {literal, [<<"claude-sonnet-4-6">>]},
-                    {literal, [<<"claude-haiku-4-5">>]},
-                    {literal, [<<"claude-haiku-4-5-20251001">>]},
-                    {literal, [<<"claude-opus-4-5">>]},
-                    {literal, [<<"claude-opus-4-5-20251101">>]},
-                    string
-                ]}
-        }
-    };
+    #{direction => shared, shape => #{kind => value, type => string}};
 component_declaration(<<"Wire.BetaManagedAgentsModelParams">>) ->
     #{
         direction => shared,
@@ -36689,36 +36668,7 @@ component_declaration(<<"Wire.ListUserProfilesResponse">>) ->
         }
     };
 component_declaration(<<"Wire.Model">>) ->
-    #{
-        direction => shared,
-        shape => #{
-            kind => value,
-            type =>
-                {union, [
-                    {literal, [<<"claude-fable-5-2">>]},
-                    {literal, [<<"claude-mythos-5-2">>]},
-                    {literal, [<<"claude-haiku-5-5">>]},
-                    {literal, [<<"claude-sonnet-5-5">>]},
-                    {literal, [<<"claude-fable-5-1">>]},
-                    {literal, [<<"claude-opus-5-5">>]},
-                    {literal, [<<"claude-mythos-5-1">>]},
-                    {literal, [<<"claude-sonnet-5">>]},
-                    {literal, [<<"claude-fable-5">>]},
-                    {literal, [<<"claude-mythos-5">>]},
-                    {literal, [<<"claude-opus-5">>]},
-                    {literal, [<<"claude-opus-4-8">>]},
-                    {literal, [<<"claude-opus-4-7">>]},
-                    {literal, [<<"claude-mythos-preview">>]},
-                    {literal, [<<"claude-opus-4-6">>]},
-                    {literal, [<<"claude-sonnet-4-6">>]},
-                    {literal, [<<"claude-haiku-4-5">>]},
-                    {literal, [<<"claude-haiku-4-5-20251001">>]},
-                    {literal, [<<"claude-opus-4-5">>]},
-                    {literal, [<<"claude-opus-4-5-20251101">>]},
-                    string
-                ]}
-        }
-    };
+    #{direction => shared, shape => #{kind => value, type => string}};
 component_declaration(<<"Wire.NoBillingWorkspaceRoleSchema">>) ->
     #{
         direction => shared,
@@ -37316,11 +37266,11 @@ deleted_batch() ->
 batch(Counts) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
-        ?NULLABLE(<<"archived_at">>, string),
-        ?NULLABLE(<<"cancel_initiated_at">>, string),
-        ?REQUIRED(<<"created_at">>, string),
-        ?NULLABLE(<<"ended_at">>, string),
-        ?REQUIRED(<<"expires_at">>, string),
+        ?NULLABLE(<<"archived_at">>, {formatted_string, 'date-time'}),
+        ?NULLABLE(<<"cancel_initiated_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"created_at">>, {formatted_string, 'date-time'}),
+        ?NULLABLE(<<"ended_at">>, {formatted_string, 'date-time'}),
+        ?REQUIRED(<<"expires_at">>, {formatted_string, 'date-time'}),
         ?REQUIRED(
             <<"processing_status">>, {literal, [<<"in_progress">>, <<"canceling">>, <<"ended">>]}
         ),

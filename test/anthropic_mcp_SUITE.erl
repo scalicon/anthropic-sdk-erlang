@@ -6,12 +6,41 @@
 -moduledoc "Exercise MCP projections and an isolated borrowed adapter protocol.".
 
 -export([all/0, convert_resources/1, convert_tool_results/1, borrowed_call/1, borrowed_owner_down/1]).
+-export([description_presence/1]).
 
 -doc "Return the isolated conversion cases.".
 -spec all() ->
-    [convert_resources | convert_tool_results | borrowed_call | borrowed_owner_down, ...].
+    [
+        convert_resources
+        | convert_tool_results
+        | borrowed_call
+        | borrowed_owner_down
+        | description_presence,
+        ...
+    ].
 all() ->
-    [convert_resources, convert_tool_results, borrowed_call, borrowed_owner_down].
+    [
+        convert_resources,
+        convert_tool_results,
+        borrowed_call,
+        borrowed_owner_down,
+        description_presence
+    ].
+
+-doc "A beta MCP tool may send a null description, and omission has distinct presence.".
+-spec description_presence(list()) -> ok.
+description_presence(_) ->
+    Id = <<"BetaMCPTool">>,
+    Data = #{<<"name">> => <<"fixture">>, <<"input_schema">> => #{}},
+    {ok, Omitted} = anthropic_model:construct(Id, Data, #{validation => strict}),
+    {ok, Data} = anthropic_model:model_dump(Omitted, #{exclude_unset => true}),
+    {ok, #{<<"description">> := null}} = anthropic_model:model_dump(Omitted, #{}),
+    Explicit = Data#{<<"description">> => null},
+    {ok, Model} = anthropic_model:construct(Id, Explicit, #{validation => strict}),
+    {ok, Explicit} = anthropic_model:model_dump(Model, #{exclude_unset => true}),
+    {error, {model_error, #{path := [<<"name">>], reason := invalid_type}}} =
+        anthropic_model:construct(Id, Data#{<<"name">> := <<>>}, #{validation => strict}),
+    ok.
 
 -doc "Check resource selection, byte decoding, UTF-8 and unmodified media payloads.".
 -spec convert_resources(list()) -> ok.

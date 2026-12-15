@@ -30,6 +30,7 @@ models_wire_and_modes(_) ->
         routes => #{
             <<"/v1/models/a%2Fb">> => [
                 reply(<<>>, #{<<"anthropic-workspace-id">> => <<"workspace_fixture">>}, Model),
+                reply(<<>>, #{<<"anthropic-workspace-id">> => <<"header_override">>}, Model),
                 reply(<<>>, #{}, Model),
                 reply(<<>>, #{}, Model),
                 reply(<<>>, #{<<"anthropic-beta">> => <<"override">>}, Model)
@@ -51,6 +52,15 @@ models_wire_and_modes(_) ->
             Params = #{model_id => <<"a/b">>},
             {ok, Model} = anthropic_client_models:retrieve(Client, Params, #{
                 workspace_id => <<"workspace_fixture">>, extra_json => #{<<"unused">> => true}
+            }),
+            {ok, Model} = anthropic_client_models:retrieve(Client, Params, #{
+                workspace_id => <<"workspace_fixture">>,
+                headers => [
+                    #{name => <<"Anthropic-Workspace-Id">>, value => <<"header_override">>}
+                ]
+            }),
+            {error, invalid_bindings} = anthropic_client_models:retrieve(Client, #{
+                model_id => <<>>
             }),
             {ok, Raw} = anthropic_client_models:retrieve(Client, Params, #{mode => raw}),
             #{status := 200} = anthropic_response:metadata(Raw),

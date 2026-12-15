@@ -31,7 +31,10 @@
     betas => [binary()] | omit
 }.
 -type list_params() :: #{
-    limit => 1..100 | omit, page => binary() | null | omit, betas => [binary()] | omit
+    limit => 1..1000 | omit,
+    page => binary() | null | omit,
+    user_profile_ids => [binary()] | null | omit,
+    betas => [binary()] | omit
 }.
 -type result() :: anthropic_http:dispatch_result().
 -type list_result() :: result() | {ok, anthropic_page:page()}.
@@ -122,7 +125,8 @@ list(Client, Params, Options) when is_map(Params) ->
         page => page_cursor
     },
     Input = #{
-        query_params => maps:with([limit, page], Params), betas => maps:get(betas, Params, omit)
+        query_params => maps:with([limit, page, user_profile_ids], Params),
+        betas => maps:get(betas, Params, omit)
     },
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
 list(_, _, _) ->

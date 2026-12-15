@@ -1397,6 +1397,12 @@ report modules. Supply dates as ISO 8601 binaries. Artifacts requires `date`,
 and summaries requires `starting_date`. With `mode => page`, the SDK keeps the
 filters and options when following the service's opaque page cursor.
 
+`anthropic_client_beta_organization_external_storage:list/2,3` accepts
+`user_profile_ids => [ProfileId]` in Params. It sends one query entry per
+ID, in order, with a maximum of ten entries. An empty binary in the list
+matches storage without a profile. An omitted filter or `null` sends no
+profile filter.
+
 `anthropic_client_organization_workspaces` exposes `create`, `retrieve`,
 `update`, `archive` and `list` in arities 2 and 3. Member calls take
 `workspace_id` in Params. List accepts `after_id` or `before_id` and
@@ -1426,9 +1432,10 @@ leave failures reported by the service as HTTP errors.
 bytes and a list of binary-keyed header entries such as
 `#{name => <<"webhook-id">>, value => Id}`. It verifies an HMAC-SHA256 v1
 signature in a five-minute replay window and returns the decoded event or a
-tagged verification or decoding error. When given, `#{key => KeyBytes}`
-uses raw key bytes. Otherwise the client configuration supplies the
-textual signing key. `parse_unverified/1` decodes an independently
+tagged verification or decoding error. A binary `key` supplies raw key
+bytes and a string `key` supplies an ASCII base64 secret with an optional
+`whsec_` prefix. An omitted or `undefined` key falls back to the client
+configuration. `parse_unverified/1` decodes an independently
 authenticated payload.
 
 ## Beta Messages and Message Batches
@@ -2023,6 +2030,11 @@ field names or zero-based list indices. The output always contains native
 JSON-compatible values. Python dump options such as `mode` and `indent`
 are rejected with `invalid_option`. Computed Python fields and arbitrary
 Pydantic validators are outside the native descriptor interface.
+`date` and `date-time` descriptor formats retain their annotations in
+structured output schemas. Model values keep their original UTF-8 binary
+representation. Base64 data stays encoded until explicitly decoded by a
+consumer.
+
 `model_dump_json/2` produces compact UTF-8 JSON. Object key order and
 indentation can differ from Python output.
 

@@ -16,7 +16,7 @@ parsing are local operations. The SDK does not listen for incoming webhooks.
 -endif.
 
 -type event() :: #{binary() => json:decode_value()}.
--type unwrap_options() :: #{key => binary()}.
+-type unwrap_options() :: #{key => binary() | string() | undefined}.
 -type header_fields() :: [#{name := binary(), value := binary()}].
 -type signed_event() :: #{id := binary(), timestamp := binary(), signature := binary()}.
 -type webhook_error() ::
@@ -47,8 +47,9 @@ unwrap(Client, Payload, Headers) ->
 
 -doc """
 Verify an HMAC-SHA256 v1 signature over original JSON bytes within a five-minute
-window. An explicit binary key is used as raw bytes. When omitted, the SDK
-decodes the configured textual signing key. Errors contain no secret values.
+window. An explicit binary key is used as raw bytes. An explicit string is
+decoded as a textual signing key. An omitted or undefined key uses the
+configured signing key. Errors contain no secret values.
 """.
 -spec unwrap(anthropic_client:client(), binary(), header_fields(), unwrap_options()) ->
     {ok, event()} | {error, webhook_error()}.
@@ -78,23 +79,37 @@ unwrap_at(Payload, Headers, Key, Now) ->
     {ok, binary()} | {error, webhook_error()}.
 key(_, #{key := Key} = Options) when is_binary(Key), byte_size(Key) > 0, map_size(Options) =:= 1 ->
     {ok, Key};
+key(_, #{key := Key} = Options) when is_list(Key), map_size(Options) =:= 1 ->
+    decode_key(Key);
+key(Client, #{key := undefined} = Options) when map_size(Options) =:= 1 ->
+    key(Client, #{});
 key(Client, Options) when is_map(Options), map_size(Options) =:= 0 ->
     case anthropic_client:webhook_key(Client) of
         undefined ->
             {error, missing_webhook_key};
         Text ->
+            decode_key(Text)
+    end;
+key(_, _) ->
+    {error, {webhook_verification_failed, invalid_key}}.
+
+-doc "Decode an optional whsec_ prefix and a nonempty ASCII base64 signing key.".
+-spec decode_key(string()) -> {ok, binary()} | {error, webhook_error()}.
+decode_key(Text) ->
+    case lists:all(fun(Char) -> is_integer(Char) andalso Char >= 0 andalso Char < 128 end, Text) of
+        true ->
             Encoded =
-                case unicode:characters_to_binary(Text) of
+                case list_to_binary(Text) of
                     <<"whsec_", Value/binary>> -> Value;
-                    Value when is_binary(Value) -> Value
+                    Value -> Value
                 end,
             case anthropic_base64:decode(<<Encoded/binary, "==">>) of
                 {ok, Key} when byte_size(Key) > 0 -> {ok, Key};
                 _ -> {error, {webhook_verification_failed, invalid_key}}
-            end
-    end;
-key(_, _) ->
-    {error, {webhook_verification_failed, invalid_key}}.
+            end;
+        false ->
+            {error, {webhook_verification_failed, invalid_key}}
+    end.
 
 -doc "Select the last value for each signed header, case-insensitively.".
 -spec signed_headers(header_fields()) -> {ok, signed_event()} | error.
@@ -169,18 +184,48 @@ signatures([Candidate | Rest], Expected) ->
             false
     end.
 
--doc "Accept decimal seconds, including a fractional timestamp, and reject malformed values.".
+-doc "Accept the decimal and scientific timestamp forms used by the pinned verifier.".
 -spec seconds(binary()) -> {ok, number()} | error.
 seconds(Value) ->
+    Number = string:trim(Value),
     try
-        {ok, binary_to_integer(Value)}
+        {ok, binary_to_integer(Number)}
     catch
-        error:badarg ->
+        error:badarg -> fractional_seconds(Number)
+    end.
+
+-doc "Normalize the optional decimal point before converting to a finite Erlang float.".
+-spec fractional_seconds(binary()) -> {ok, float()} | error.
+fractional_seconds(Number) ->
+    case
+        re:run(Number, <<"^([+-]?)([0-9]*)(\\.[0-9]*)?([eE][+-]?[0-9]+)?$">>, [
+            {capture, [1, 2, 3, 4], binary}
+        ])
+    of
+        {match, [Sign, Whole, Fraction, Exponent]} when
+            Whole =/= <<>> orelse byte_size(Fraction) > 1
+        ->
+            IntegerPart =
+                case Whole of
+                    <<>> -> <<"0">>;
+                    _ -> Whole
+                end,
+            DecimalPart =
+                case Fraction of
+                    <<>> -> <<".0">>;
+                    <<".">> -> <<".0">>;
+                    _ -> Fraction
+                end,
             try
-                {ok, binary_to_float(Value)}
+                {ok,
+                    binary_to_float(
+                        <<Sign/binary, IntegerPart/binary, DecimalPart/binary, Exponent/binary>>
+                    )}
             catch
                 error:badarg -> error
-            end
+            end;
+        _ ->
+            error
     end.
 
 -doc "Check an input binary without performing Unicode replacement.".

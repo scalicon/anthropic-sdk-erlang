@@ -8,6 +8,7 @@
 -export([
     all/0,
     scalar_model/1,
+    open_model_names/1,
     model_validation/1,
     body_modes/1,
     response_parse_limits/1,
@@ -51,6 +52,7 @@
 -spec all() ->
     [
         scalar_model
+        | open_model_names
         | model_validation
         | body_modes
         | response_parse_limits
@@ -92,6 +94,7 @@
 all() ->
     [
         scalar_model,
+        open_model_names,
         model_validation,
         body_modes,
         response_parse_limits,
@@ -129,6 +132,25 @@ all() ->
         batch_results_owner_death,
         strict_messages_consumer
     ].
+
+-doc "Accept known and future model names in open model identifiers during strict projection.".
+-spec open_model_names(list()) -> ok.
+open_model_names(_) ->
+    Strict = #{validation => strict},
+    lists:foreach(
+        fun(Id) ->
+            lists:foreach(
+                fun(Name) ->
+                    {ok, Model} = anthropic_model:construct(Id, Name, Strict),
+                    {ok, Name} = anthropic_model:model_dump(Model, #{})
+                end,
+                [<<"claude-fable-5-2">>, <<"future-model">>]
+            ),
+            {error, {model_error, #{path := [], reason := invalid_type}}} =
+                anthropic_model:construct(Id, 42, Strict)
+        end,
+        [<<"Wire.Model">>, <<"Wire.BetaManagedAgentsModel">>]
+    ).
 
 -doc "Compare native strict/tolerant literal roots and JSON dumps.".
 -spec scalar_model(list()) -> ok.
