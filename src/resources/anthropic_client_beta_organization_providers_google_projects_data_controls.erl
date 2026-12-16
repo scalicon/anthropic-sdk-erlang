@@ -36,6 +36,7 @@ retrieve(Client, Params) ->
 ) -> result().
 retrieve(Client, #{project_number := ProjectNumber} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaGoogleManagedProjectDataControls">>,
         template =>
             <<"/v1/organizations/providers/google/projects/{project_number}/data_controls">>,
         method => get,
@@ -59,6 +60,7 @@ update(Client, Params) ->
 ) -> result().
 update(Client, #{project_number := ProjectNumber} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaGoogleManagedProjectDataControls">>,
         template =>
             <<"/v1/organizations/providers/google/projects/{project_number}/data_controls">>,
         method => post,

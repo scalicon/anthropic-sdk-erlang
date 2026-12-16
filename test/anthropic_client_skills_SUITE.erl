@@ -28,7 +28,9 @@ skill_multipart(_) ->
         }
     },
     Fixture = anthropic_https_fixture:start(#{
-        plain_http => true, observer => self(), routes => #{Path => [Step], VersionPath => [Step]}
+        plain_http => true,
+        observer => self(),
+        routes => #{Path => [Step, Step], VersionPath => [Step, Step]}
     }),
     try
         {ok, Client} = anthropic_client:new(#{
@@ -50,6 +52,15 @@ skill_multipart(_) ->
             {ok, #{}} = anthropic_client_skills_versions:create(
                 Client, #{skill_id => <<"skill_fixture">>, files => Files}
             ),
+            ok = assert_upload(version),
+            {ok, Strict} = anthropic_client:copy(Client, #{strict_response_validation => true}),
+            {error, {response_validation, {model_error, #{descriptor := <<"BetaSkill">>}}}} =
+                anthropic_client_beta_skills:create(Strict, #{files => Files}),
+            ok = assert_upload(skill),
+            {error, {response_validation, {model_error, #{descriptor := <<"BetaSkillVersion">>}}}} =
+                anthropic_client_beta_skills_versions:create(
+                    Strict, #{skill_id => <<"skill_fixture">>, files => Files}
+                ),
             ok = assert_upload(version),
             anthropic_https_fixture:assert_complete(Fixture)
         after

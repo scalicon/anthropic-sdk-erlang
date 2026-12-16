@@ -42,8 +42,8 @@ create(Client, Params) ->
 create(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_invites:create(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_invites:create_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"BetaOrganizationInvite">>
             );
         {error, _} = Error ->
             Error
@@ -62,8 +62,11 @@ delete(Client, Params) ->
 delete(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_invites:delete(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_invites:member(
+                Client, maps:remove(betas, Params), Resolved, #{
+                    method => delete,
+                    response_descriptor => <<"Beta.Organization.InviteDeleteResponse">>
+                }
             );
         {error, _} = Error ->
             Error
@@ -83,8 +86,8 @@ list(Client, Params) ->
 list(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_invites:list(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_invites:list_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"Beta.Organization.Invites.Page">>
             );
         {error, _} = Error ->
             Error
@@ -104,8 +107,10 @@ retrieve(Client, Params) ->
 retrieve(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_invites:retrieve(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_invites:member(
+                Client, maps:remove(betas, Params), Resolved, #{
+                    method => get, response_descriptor => <<"BetaOrganizationInvite">>
+                }
             );
         {error, _} = Error ->
             Error

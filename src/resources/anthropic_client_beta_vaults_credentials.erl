@@ -102,6 +102,7 @@ archive(Client, #{vault_id := VaultId, credential_id := CredentialId} = Params, 
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsCredential">>,
         required_beta => <<"managed-agents-2026-04-01">>,
         template => <<"/v1/vaults/{vault_id}/credentials/{credential_id}/archive">>,
         method => post
@@ -125,6 +126,7 @@ create(Client, Params) ->
 ) -> result().
 create(Client, #{vault_id := VaultId, auth := _} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsCredential">>,
         required_beta => <<"managed-agents-2026-04-01">>,
         template => <<"/v1/vaults/{vault_id}/credentials">>,
         method => post,
@@ -151,6 +153,7 @@ delete(Client, #{vault_id := VaultId, credential_id := CredentialId} = Params, O
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsDeletedCredential">>,
         required_beta => <<"managed-agents-2026-04-01">>,
         template => <<"/v1/vaults/{vault_id}/credentials/{credential_id}">>,
         method => delete
@@ -174,6 +177,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, #{vault_id := VaultId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.Vaults.Credentials.Page">>,
         required_beta => <<"managed-agents-2026-04-01">>,
         template => <<"/v1/vaults/{vault_id}/credentials">>,
         method => get,
@@ -202,6 +206,7 @@ mcp_oauth_validate(
     Client, #{vault_id := VaultId, credential_id := CredentialId} = Params, Options
 ) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsCredentialValidation">>,
         required_beta => <<"managed-agents-2026-04-01">>,
         template => <<"/v1/vaults/{vault_id}/credentials/{credential_id}/mcp_oauth_validate">>,
         method => post
@@ -227,6 +232,7 @@ retrieve(Client, #{vault_id := VaultId, credential_id := CredentialId} = Params,
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsCredential">>,
         required_beta => <<"managed-agents-2026-04-01">>,
         template => <<"/v1/vaults/{vault_id}/credentials/{credential_id}">>,
         method => get
@@ -252,6 +258,7 @@ update(Client, #{vault_id := VaultId, credential_id := CredentialId} = Params, O
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsCredential">>,
         required_beta => <<"managed-agents-2026-04-01">>,
         template => <<"/v1/vaults/{vault_id}/credentials/{credential_id}">>,
         method => post,

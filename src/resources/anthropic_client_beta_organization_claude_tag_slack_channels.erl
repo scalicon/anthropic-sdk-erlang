@@ -54,6 +54,7 @@ create(Client, Params) ->
 ) -> result().
 create(Client, #{slack := _} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaClaudeTagSlackChannel">>,
         template => <<"/v1/organizations/claude_tag/slack_channels">>,
         method => post,
         body_descriptor => <<"SlackChannelCreateParams">>,
@@ -74,6 +75,7 @@ delete(Client, Params) ->
     result().
 delete(Client, #{id := Id} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaClaudeTagDeletedSlackChannel">>,
         template => <<"/v1/organizations/claude_tag/slack_channels/{id}">>,
         method => delete,
         required_beta => <<"experimental-claude-tag-2026-10-21">>
@@ -94,6 +96,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, #{slack_workspace_id := _} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.Organization.ClaudeTag.SlackChannels.Page">>,
         template => <<"/v1/organizations/claude_tag/slack_channels">>,
         method => get,
         query_descriptor => <<"SlackChannelListParams">>,
@@ -121,6 +124,7 @@ retrieve(Client, Params) ->
 ) -> result().
 retrieve(Client, #{id := Id} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaClaudeTagSlackChannel">>,
         template => <<"/v1/organizations/claude_tag/slack_channels/{id}">>,
         method => get,
         query_descriptor => <<"SlackChannelRetrieveParams">>,
@@ -146,6 +150,7 @@ update(Client, Params) ->
 ) -> result().
 update(Client, #{id := Id, settings := _} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaClaudeTagSlackChannel">>,
         template => <<"/v1/organizations/claude_tag/slack_channels/{id}">>,
         method => post,
         body_descriptor => <<"SlackChannelUpdateParams">>,

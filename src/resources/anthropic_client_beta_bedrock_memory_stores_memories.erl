@@ -68,6 +68,7 @@ create(Client, #{memory_store_id := MemoryStoreId, content := _, path := _} = Pa
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsMemory">>,
         template => <<"/v1/memory_stores/{memory_store_id}/memories">>,
         method => post,
         body_descriptor => <<"BedrockMemoryCreateParams">>,
@@ -97,6 +98,7 @@ delete(Client, #{memory_store_id := MemoryStoreId, memory_id := MemoryId} = Para
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsDeletedMemory">>,
         template => <<"/v1/memory_stores/{memory_store_id}/memories/{memory_id}">>,
         method => delete,
         query_descriptor => <<"BedrockMemoryDeleteParams">>,
@@ -122,6 +124,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, #{memory_store_id := MemoryStoreId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.MemoryStores.Memories.Page">>,
         template => <<"/v1/memory_stores/{memory_store_id}/memories">>,
         method => get,
         query_descriptor => <<"BedrockMemoryListParams">>,
@@ -150,6 +153,7 @@ retrieve(Client, #{memory_store_id := MemoryStoreId, memory_id := MemoryId} = Pa
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsMemory">>,
         template => <<"/v1/memory_stores/{memory_store_id}/memories/{memory_id}">>,
         method => get,
         query_descriptor => <<"BedrockMemoryRetrieveParams">>,
@@ -177,6 +181,7 @@ update(Client, #{memory_store_id := MemoryStoreId, memory_id := MemoryId} = Para
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsMemory">>,
         template => <<"/v1/memory_stores/{memory_store_id}/memories/{memory_id}">>,
         method => post,
         body_descriptor => <<"BedrockMemoryUpdateParams">>,

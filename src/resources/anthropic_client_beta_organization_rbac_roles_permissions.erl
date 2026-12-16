@@ -29,8 +29,11 @@ list(Client, Params) ->
 list(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_rbac_roles_permissions:list(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_rbac_roles_permissions:list_resource(
+                Client,
+                maps:remove(betas, Params),
+                Resolved,
+                <<"Beta.Organization.RBAC.Roles.Permissions.Page">>
             );
         {error, _} = Error ->
             Error

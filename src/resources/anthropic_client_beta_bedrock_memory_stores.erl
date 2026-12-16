@@ -54,6 +54,7 @@ archive(Client, Params) ->
 ) -> result().
 archive(Client, #{memory_store_id := MemoryStoreId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsBedrockMemoryStore">>,
         template => <<"/v1/memory_stores/{memory_store_id}/archive">>,
         method => post,
         required_beta => <<"managed-agents-2026-04-01">>
@@ -76,6 +77,7 @@ create(Client, Params) ->
 ) -> result().
 create(Client, #{name := _} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsBedrockMemoryStore">>,
         template => <<"/v1/memory_stores">>,
         method => post,
         body_descriptor => <<"BedrockMemoryStoreCreateParams">>,
@@ -96,6 +98,7 @@ delete(Client, Params) ->
     result().
 delete(Client, #{memory_store_id := MemoryStoreId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsDeletedMemoryStore">>,
         template => <<"/v1/memory_stores/{memory_store_id}">>,
         method => delete,
         required_beta => <<"managed-agents-2026-04-01">>
@@ -118,6 +121,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.Bedrock.MemoryStores.Page">>,
         template => <<"/v1/memory_stores">>,
         method => get,
         query_descriptor => <<"BedrockMemoryStoreListParams">>,
@@ -145,6 +149,7 @@ retrieve(Client, Params) ->
 ) -> result().
 retrieve(Client, #{memory_store_id := MemoryStoreId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsBedrockMemoryStore">>,
         template => <<"/v1/memory_stores/{memory_store_id}">>,
         method => get,
         required_beta => <<"managed-agents-2026-04-01">>
@@ -167,6 +172,7 @@ update(Client, Params) ->
 ) -> result().
 update(Client, #{memory_store_id := MemoryStoreId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsBedrockMemoryStore">>,
         template => <<"/v1/memory_stores/{memory_store_id}">>,
         method => post,
         body_descriptor => <<"BedrockMemoryStoreUpdateParams">>,

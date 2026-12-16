@@ -7,7 +7,7 @@
 
 -export([construct/3, fields_set/1, model_dump/2, model_dump_json/2, to_map/2, to_json/2]).
 -export([construct_fragment/4]).
--export_type([model/0, construct_options/0, dump_options/0, model_error/0]).
+-export_type([model/0, construct_options/0, dump_options/0, model_error/0, reason/0]).
 
 -type value() :: json:decode_value().
 -type id() :: anthropic_schema:descriptor_id().
@@ -373,6 +373,13 @@ project(object, Value, Context) when is_map(Value) -> {json_value(Value, Context
 project(string, Value, Context) when is_binary(Value) -> {primitive(Value, Context), #{}};
 project({string_max_length, Max}, Value, Context) when is_binary(Value) ->
     project({string_length, {0, Max}}, Value, Context);
+project({formatted_string, 'date-time'}, Value, #{validation := strict} = Context) when
+    is_binary(Value), not is_map_key(request_part, Context)
+->
+    case valid_datetime(Value) of
+        true -> {Value, #{}};
+        false -> reject(Context, invalid_type)
+    end;
 project({formatted_string, _}, Value, _) when is_binary(Value) ->
     {Value, #{}};
 project({string_length, {Min, Max}}, Value, Context) when is_binary(Value) ->
@@ -470,6 +477,25 @@ project_union(Types, Value, Context) ->
         _ ->
             #{path := Path} = Context,
             throw({schema_error, #{reason => ambiguous_union, path => lists:reverse(Path)}})
+    end.
+
+-doc "Validate a native ISO date or date-time string without changing its spelling or offset.".
+-spec valid_datetime(binary()) -> boolean().
+valid_datetime(Value) ->
+    Pattern =
+        <<
+            "\\A([0-9]{4})-([0-9]{2})-([0-9]{2})"
+            "(?:[Tt ](?:[01][0-9]|2[0-3]):[0-5][0-9]"
+            "(?::[0-5][0-9](?:[.,][0-9]+)?)?"
+            "(?:[Zz]|[+-](?:[01][0-9]|2[0-3]):?[0-5][0-9])?)?\\z"
+        >>,
+    case re:run(Value, Pattern, [{capture, [1, 2, 3], binary}]) of
+        {match, [Year, Month, Day]} ->
+            calendar:valid_date(
+                binary_to_integer(Year), binary_to_integer(Month), binary_to_integer(Day)
+            );
+        nomatch ->
+            false
     end.
 
 -doc "Retain valid JSON for tolerant mismatches or report a strict validation error.".

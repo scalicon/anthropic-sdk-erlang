@@ -6,6 +6,7 @@
 -moduledoc "Read the rate limit groups visible to the organization.".
 
 -export([list/2, list/3]).
+-export([list_resource/4]).
 -export_type([list_params/0]).
 
 -type list_params() :: #{
@@ -27,9 +28,20 @@ list(Client, Params) ->
     anthropic_client:client(), list_params(), anthropic_resource_request:batch_list_options()
 ) -> list_result().
 list(Client, Params, Options) ->
+    list_resource(Client, Params, Options, <<"Organization.RateLimits.Page">>).
+
+-doc "Fetch a rate-limit page with the caller's response model.".
+-spec list_resource(
+    anthropic_client:client(),
+    list_params(),
+    anthropic_resource_request:batch_list_options(),
+    anthropic_schema:descriptor_id()
+) -> list_result().
+list_resource(Client, Params, Options, Descriptor) ->
     Target = #{
         path => <<"/v1/organizations/rate_limits">>,
         query_descriptor => <<"Organization.RateLimitListParams">>,
+        response_descriptor => Descriptor,
         page => page_cursor
     },
     anthropic_resource_request:list_endpoint(Client, Target, Params, Options).

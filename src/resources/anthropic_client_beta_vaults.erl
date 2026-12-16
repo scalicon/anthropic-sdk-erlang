@@ -47,7 +47,11 @@ archive(Client, #{vault_id := Id} = Params, Options) when is_map(Params) ->
         )
     of
         {ok, Resolved} ->
-            Target = #{method => post, template => <<"/v1/vaults/{vault_id}/archive">>},
+            Target = #{
+                method => post,
+                template => <<"/v1/vaults/{vault_id}/archive">>,
+                response_descriptor => <<"BetaManagedAgentsVault">>
+            },
             anthropic_resource_request:member(Client, Target, #{vault_id => Id}, none, Resolved);
         {error, _} = Error ->
             Error
@@ -73,7 +77,8 @@ create(Client, #{display_name := _} = Params, Options) when is_map(Params) ->
                 method => post,
                 path => ?COLLECTION,
                 mode => parsed,
-                descriptor => <<"VaultCreateParams">>
+                descriptor => <<"VaultCreateParams">>,
+                response_descriptor => <<"BetaManagedAgentsVault">>
             },
             anthropic_resource_request:dispatch(
                 Client, Target, maps:remove(betas, Params), Resolved, none
@@ -98,7 +103,11 @@ delete(Client, #{vault_id := Id} = Params, Options) when is_map(Params) ->
         )
     of
         {ok, Resolved} ->
-            Target = #{method => delete, template => ?MEMBER},
+            Target = #{
+                method => delete,
+                template => ?MEMBER,
+                response_descriptor => <<"BetaManagedAgentsDeletedVault">>
+            },
             anthropic_resource_request:member(Client, Target, #{vault_id => Id}, none, Resolved);
         {error, _} = Error ->
             Error
@@ -121,7 +130,10 @@ list(Client, Params, Options) when is_map(Params) ->
     of
         {ok, Resolved} ->
             Target = #{
-                path => ?COLLECTION, query_descriptor => <<"VaultListParams">>, page => page_cursor
+                path => ?COLLECTION,
+                query_descriptor => <<"VaultListParams">>,
+                page => page_cursor,
+                response_descriptor => <<"Beta.Vaults.Page">>
             },
             anthropic_resource_request:list_endpoint(
                 Client, Target, maps:remove(betas, Params), Resolved
@@ -146,7 +158,11 @@ retrieve(Client, #{vault_id := Id} = Params, Options) when is_map(Params) ->
         )
     of
         {ok, Resolved} ->
-            Target = #{method => get, template => ?MEMBER},
+            Target = #{
+                method => get,
+                template => ?MEMBER,
+                response_descriptor => <<"BetaManagedAgentsVault">>
+            },
             anthropic_resource_request:member(Client, Target, #{vault_id => Id}, none, Resolved);
         {error, _} = Error ->
             Error
@@ -168,7 +184,12 @@ update(Client, #{vault_id := Id} = Params, Options) when is_map(Params) ->
         )
     of
         {ok, Resolved} ->
-            Target = #{method => post, template => ?MEMBER, descriptor => <<"VaultUpdateParams">>},
+            Target = #{
+                method => post,
+                template => ?MEMBER,
+                descriptor => <<"VaultUpdateParams">>,
+                response_descriptor => <<"BetaManagedAgentsVault">>
+            },
             Body = maps:without([vault_id, betas], Params),
             anthropic_resource_request:member(Client, Target, #{vault_id => Id}, Body, Resolved);
         {error, _} = Error ->

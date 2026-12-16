@@ -34,8 +34,8 @@ add(Client, Params) ->
 add(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_rbac_groups_members:add(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_rbac_groups_members:add_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"BetaRBACGroupMember">>
             );
         {error, _} = Error ->
             Error
@@ -55,8 +55,11 @@ list(Client, Params) ->
 list(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_rbac_groups_members:list(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_rbac_groups_members:list_resource(
+                Client,
+                maps:remove(betas, Params),
+                Resolved,
+                <<"Beta.Organization.RBAC.Groups.Members.Page">>
             );
         {error, _} = Error ->
             Error
@@ -76,8 +79,8 @@ remove(Client, Params) ->
 remove(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_rbac_groups_members:remove(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_rbac_groups_members:remove_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"BetaDeletedRBACGroupMember">>
             );
         {error, _} = Error ->
             Error

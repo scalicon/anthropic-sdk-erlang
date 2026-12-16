@@ -6,6 +6,7 @@
 -moduledoc "Manage invitations to an organization.".
 
 -export([create/2, create/3, delete/2, delete/3, list/2, list/3, retrieve/2, retrieve/3]).
+-export([create_resource/4, list_resource/4, member/4]).
 -export_type([create_params/0, id_params/0, list_params/0]).
 
 -type create_params() :: #{
@@ -32,15 +33,26 @@ create(Client, Params) ->
 -spec create(
     anthropic_client:client(), create_params(), anthropic_resource_request:batch_id_options()
 ) -> response().
-create(Client, #{email := _, role := _} = Params, Options) ->
+create(Client, Params, Options) ->
+    create_resource(Client, Params, Options, <<"OrganizationInvite">>).
+
+-doc "Create an invitation using the selected response model.".
+-spec create_resource(
+    anthropic_client:client(),
+    create_params(),
+    anthropic_resource_request:batch_id_options(),
+    anthropic_schema:descriptor_id()
+) -> response().
+create_resource(Client, #{email := _, role := _} = Params, Options, Descriptor) ->
     Target = #{
         method => post,
         path => <<"/v1/organizations/invites">>,
         mode => parsed,
-        descriptor => <<"Organization.InviteCreateParams">>
+        descriptor => <<"Organization.InviteCreateParams">>,
+        response_descriptor => Descriptor
     },
     anthropic_resource_request:dispatch(Client, Target, Params, Options, none);
-create(_, _, _) ->
+create_resource(_, _, _, _) ->
     {error, {invalid_option, invite_params}}.
 
 -doc "Delete an invitation by identifier using default client options.".
@@ -51,11 +63,10 @@ delete(Client, Params) ->
 -doc "Delete an invitation by identifier and return the selected representation.".
 -spec delete(anthropic_client:client(), id_params(), anthropic_resource_request:batch_id_options()) ->
     response().
-delete(Client, #{invite_id := Id}, Options) ->
-    Target = #{method => delete, template => <<"/v1/organizations/invites/{invite_id}">>},
-    anthropic_resource_request:member(Client, Target, #{invite_id => Id}, none, Options);
-delete(_, _, _) ->
-    {error, {invalid_option, invite_id}}.
+delete(Client, Params, Options) ->
+    member(Client, Params, Options, #{
+        method => delete, response_descriptor => <<"Organization.InviteDeleteResponse">>
+    }).
 
 -doc "List invitations with role, status and cursor filters using default client options.".
 -spec list(anthropic_client:client(), list_params()) -> list_result().
@@ -67,10 +78,21 @@ list(Client, Params) ->
     anthropic_client:client(), list_params(), anthropic_resource_request:batch_list_options()
 ) -> list_result().
 list(Client, Params, Options) ->
+    list_resource(Client, Params, Options, <<"Organization.Invites.Page">>).
+
+-doc "Fetch invitations with the page model of the calling namespace.".
+-spec list_resource(
+    anthropic_client:client(),
+    list_params(),
+    anthropic_resource_request:batch_list_options(),
+    anthropic_schema:descriptor_id()
+) -> list_result().
+list_resource(Client, Params, Options, Descriptor) ->
     Target = #{
         path => <<"/v1/organizations/invites">>,
         query_descriptor => <<"Organization.InviteListParams">>,
-        page => cursor
+        page => cursor,
+        response_descriptor => Descriptor
     },
     anthropic_resource_request:list_endpoint(Client, Target, Params, Options).
 
@@ -83,8 +105,20 @@ retrieve(Client, Params) ->
 -spec retrieve(
     anthropic_client:client(), id_params(), anthropic_resource_request:batch_id_options()
 ) -> response().
-retrieve(Client, #{invite_id := Id}, Options) ->
-    Target = #{method => get, template => <<"/v1/organizations/invites/{invite_id}">>},
+retrieve(Client, Params, Options) ->
+    member(Client, Params, Options, #{
+        method => get, response_descriptor => <<"OrganizationInvite">>
+    }).
+
+-doc "Bind an invitation ID and use the supplied read or deletion model.".
+-spec member(
+    anthropic_client:client(),
+    id_params(),
+    anthropic_resource_request:batch_id_options(),
+    #{method := get | delete, response_descriptor := anthropic_schema:descriptor_id()}
+) -> response().
+member(Client, #{invite_id := Id}, Options, Binding) ->
+    Target = Binding#{template => <<"/v1/organizations/invites/{invite_id}">>},
     anthropic_resource_request:member(Client, Target, #{invite_id => Id}, none, Options);
-retrieve(_, _, _) ->
+member(_, _, _, _) ->
     {error, {invalid_option, invite_id}}.

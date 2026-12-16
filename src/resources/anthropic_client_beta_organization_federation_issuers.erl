@@ -65,8 +65,8 @@ archive(Client, Params) ->
 archive(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_federation_issuers:archive(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_federation_issuers:archive_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"BetaFederationIssuer">>
             );
         {error, _} = Error ->
             Error
@@ -86,8 +86,8 @@ create(Client, Params) ->
 create(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_federation_issuers:create(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_federation_issuers:create_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"BetaFederationIssuer">>
             );
         {error, _} = Error ->
             Error
@@ -107,8 +107,11 @@ list(Client, Params) ->
 list(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_federation_issuers:list(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_federation_issuers:list_resource(
+                Client,
+                maps:remove(betas, Params),
+                Resolved,
+                <<"Beta.Organization.Federation.Issuers.Page">>
             );
         {error, _} = Error ->
             Error
@@ -128,8 +131,8 @@ retrieve(Client, Params) ->
 retrieve(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_federation_issuers:retrieve(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_federation_issuers:retrieve_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"BetaFederationIssuer">>
             );
         {error, _} = Error ->
             Error
@@ -149,8 +152,8 @@ update(Client, Params) ->
 update(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_federation_issuers:update(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_federation_issuers:update_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"BetaFederationIssuer">>
             );
         {error, _} = Error ->
             Error

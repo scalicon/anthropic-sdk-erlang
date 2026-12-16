@@ -3,6 +3,8 @@
 
 -module(anthropic_client_organization_service_accounts_workspaces).
 
+-export([add_resource/4, list_resource/4, remove_resource/4]).
+
 -moduledoc "Manage the workspaces of an organization service account.".
 
 -export([add/2, add/3, list/2, list/3, remove/2, remove/3]).
@@ -26,12 +28,25 @@ add(Client, Params) ->
 -doc "Assign a service account to a workspace role and return the requested response representation.".
 -spec add(anthropic_client:client(), add_params(), anthropic_resource_request:batch_id_options()) ->
     result().
-add(
+add(Client, Params, Options) ->
+    add_resource(Client, Params, Options, <<"ServiceAccountWorkspaceMember">>).
+
+-doc "Dispatch add with the response model of the caller's namespace.".
+-spec add_resource(
+    anthropic_client:client(),
+    add_params(),
+    anthropic_resource_request:batch_id_options(),
+    anthropic_schema:descriptor_id()
+) ->
+    result().
+add_resource(
     Client,
     #{service_account_id := ServiceAccountId, workspace_id := _, workspace_role := _} = Params,
-    Options
+    Options,
+    Descriptor
 ) when is_map(Params) ->
     Target = #{
+        response_descriptor => Descriptor,
         template => <<"/v1/organizations/service_accounts/{service_account_id}/workspaces">>,
         method => post,
         body_descriptor => <<"Organization.ServiceAccounts.WorkspaceAddParams">>
@@ -41,7 +56,7 @@ add(
         body => maps:without([service_account_id, betas], Params)
     },
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-add(_, _, _) ->
+add_resource(_, _, _, _) ->
     {error, {invalid_option, service_account_id}}.
 
 -doc "List the workspaces assigned to a service account with default client options.".
@@ -53,8 +68,21 @@ list(Client, Params) ->
 -spec list(
     anthropic_client:client(), list_params(), anthropic_resource_request:batch_list_options()
 ) -> list_result().
-list(Client, #{service_account_id := ServiceAccountId} = Params, Options) when is_map(Params) ->
+list(Client, Params, Options) ->
+    list_resource(Client, Params, Options, <<"Organization.ServiceAccounts.Workspaces.Page">>).
+
+-doc "Dispatch list with the response model of the caller's namespace.".
+-spec list_resource(
+    anthropic_client:client(),
+    list_params(),
+    anthropic_resource_request:batch_list_options(),
+    anthropic_schema:descriptor_id()
+) -> list_result().
+list_resource(Client, #{service_account_id := ServiceAccountId} = Params, Options, Descriptor) when
+    is_map(Params)
+->
     Target = #{
+        response_descriptor => Descriptor,
         template => <<"/v1/organizations/service_accounts/{service_account_id}/workspaces">>,
         method => get,
         query_descriptor => <<"Organization.ServiceAccounts.WorkspaceListParams">>,
@@ -65,7 +93,7 @@ list(Client, #{service_account_id := ServiceAccountId} = Params, Options) when i
         query_params => maps:with([limit, page], Params)
     },
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-list(_, _, _) ->
+list_resource(_, _, _, _) ->
     {error, {invalid_option, service_account_id}}.
 
 -doc "Remove a service account from a workspace with default client options.".
@@ -76,15 +104,32 @@ remove(Client, Params) ->
 -doc "Remove a service account from a workspace and return the requested response representation.".
 -spec remove(anthropic_client:client(), id_params(), anthropic_resource_request:batch_id_options()) ->
     result().
-remove(
-    Client, #{service_account_id := ServiceAccountId, workspace_id := WorkspaceId} = Params, Options
+remove(Client, Params, Options) ->
+    remove_resource(
+        Client, Params, Options, <<"Organization.ServiceAccounts.WorkspaceRemoveResponse">>
+    ).
+
+-doc "Dispatch remove with the response model of the caller's namespace.".
+-spec remove_resource(
+    anthropic_client:client(),
+    id_params(),
+    anthropic_resource_request:batch_id_options(),
+    anthropic_schema:descriptor_id()
+) ->
+    result().
+remove_resource(
+    Client,
+    #{service_account_id := ServiceAccountId, workspace_id := WorkspaceId} = Params,
+    Options,
+    Descriptor
 ) when is_map(Params) ->
     Target = #{
+        response_descriptor => Descriptor,
         template =>
             <<"/v1/organizations/service_accounts/{service_account_id}/workspaces/{workspace_id}">>,
         method => delete
     },
     Input = #{bindings => #{service_account_id => ServiceAccountId, workspace_id => WorkspaceId}},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-remove(_, _, _) ->
+remove_resource(_, _, _, _) ->
     {error, {invalid_option, workspace_id}}.

@@ -61,7 +61,11 @@ create(Client, #{files := Files} = Params, Options) ->
                 <<"release_notes">> => maps:get(release_notes, Params, omit)
             },
             anthropic_client_skills:upload_skill(
-                Client, <<"/v1/organizations/plugins">>, Files, Fields, Resolved
+                Client,
+                #{path => <<"/v1/organizations/plugins">>, response_descriptor => <<"BetaPlugin">>},
+                Files,
+                Fields,
+                Resolved
             );
         {error, _} = Error ->
             Error
@@ -81,6 +85,7 @@ delete(Client, #{plugin_id := PluginId} = Params, Options) when is_map(Params) -
     Target = #{
         template => <<"/v1/organizations/plugins/{plugin_id}">>,
         method => delete,
+        response_descriptor => <<"BetaDeletedPlugin">>,
         required_beta => <<"ce-plugins-2026-09-01">>
     },
     Input = #{bindings => #{plugin_id => PluginId}, betas => maps:get(betas, Params, omit)},
@@ -102,6 +107,7 @@ list(Client, Params, Options) when is_map(Params) ->
         template => <<"/v1/organizations/plugins">>,
         method => get,
         query_descriptor => <<"Beta.Organization.PluginListParams">>,
+        response_descriptor => <<"Beta.Organization.Plugins.Page">>,
         required_beta => <<"ce-plugins-2026-09-01">>,
         page => page_cursor
     },
@@ -141,6 +147,7 @@ retrieve(Client, #{plugin_id := PluginId} = Params, Options) when is_map(Params)
         template => <<"/v1/organizations/plugins/{plugin_id}">>,
         method => get,
         query_descriptor => <<"PluginRetrieveParams">>,
+        response_descriptor => <<"BetaPlugin">>,
         required_beta => <<"ce-plugins-2026-09-01">>
     },
     Input = #{
@@ -168,6 +175,7 @@ update(Client, #{plugin_id := PluginId, served_version_id := _} = Params, Option
         template => <<"/v1/organizations/plugins/{plugin_id}">>,
         method => post,
         body_descriptor => <<"PluginUpdateParams">>,
+        response_descriptor => <<"BetaPlugin">>,
         required_beta => <<"ce-plugins-2026-09-01">>
     },
     Input = #{

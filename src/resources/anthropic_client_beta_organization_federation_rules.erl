@@ -73,8 +73,8 @@ archive(Client, Params) ->
 archive(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_federation_rules:archive(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_federation_rules:archive_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"BetaFederationRule">>
             );
         {error, _} = Error ->
             Error
@@ -94,8 +94,11 @@ list(Client, Params) ->
 list(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_federation_rules:list(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_federation_rules:list_resource(
+                Client,
+                maps:remove(betas, Params),
+                Resolved,
+                <<"Beta.Organization.Federation.Rules.Page">>
             );
         {error, _} = Error ->
             Error
@@ -115,8 +118,8 @@ retrieve(Client, Params) ->
 retrieve(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_federation_rules:retrieve(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_federation_rules:retrieve_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"BetaFederationRule">>
             );
         {error, _} = Error ->
             Error
@@ -141,7 +144,8 @@ create(
     Target = #{
         template => <<"/v1/organizations/federation_rules">>,
         method => post,
-        body_descriptor => <<"Beta.Organization.Federation.RuleCreateParams">>
+        body_descriptor => <<"Beta.Organization.Federation.RuleCreateParams">>,
+        response_descriptor => <<"BetaFederationRule">>
     },
     Input = #{body => maps:without([betas], Params), betas => maps:get(betas, Params, omit)},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
@@ -161,7 +165,8 @@ update(Client, #{federation_rule_id := Id} = Params, Options) ->
     Target = #{
         template => <<"/v1/organizations/federation_rules/{federation_rule_id}">>,
         method => post,
-        body_descriptor => <<"Beta.Organization.Federation.RuleUpdateParams">>
+        body_descriptor => <<"Beta.Organization.Federation.RuleUpdateParams">>,
+        response_descriptor => <<"BetaFederationRule">>
     },
     Input = #{
         bindings => #{federation_rule_id => Id},

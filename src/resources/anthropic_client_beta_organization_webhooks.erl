@@ -53,6 +53,7 @@ create(Client, Params) ->
 ) -> result().
 create(Client, #{enabled_events := _, url := _} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaNewOrganizationWebhookEndpoint">>,
         template => <<"/v1/organizations/webhooks">>,
         method => post,
         body_descriptor => <<"WebhookCreateParams">>,
@@ -73,6 +74,7 @@ delete(Client, Params) ->
     result().
 delete(Client, #{webhook_endpoint_id := WebhookEndpointId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaDeletedOrganizationWebhookEndpoint">>,
         template => <<"/v1/organizations/webhooks/{webhook_endpoint_id}">>,
         method => delete,
         required_beta => <<"webhooks-2026-10-07">>
@@ -96,6 +98,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.Organization.Webhooks.Page">>,
         template => <<"/v1/organizations/webhooks">>,
         method => get,
         query_descriptor => <<"WebhookListParams">>,
@@ -123,6 +126,7 @@ regenerate_signing_secret(
     Client, #{webhook_endpoint_id := WebhookEndpointId} = Params, Options
 ) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaOrganizationWebhookEndpointSigningSecret">>,
         template =>
             <<"/v1/organizations/webhooks/{webhook_endpoint_id}/regenerate_signing_secret">>,
         method => post,
@@ -149,6 +153,7 @@ retrieve(Client, #{webhook_endpoint_id := WebhookEndpointId} = Params, Options) 
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaOrganizationWebhookEndpoint">>,
         template => <<"/v1/organizations/webhooks/{webhook_endpoint_id}">>,
         method => get,
         required_beta => <<"webhooks-2026-10-07">>
@@ -172,6 +177,7 @@ update(Client, Params) ->
 ) -> result().
 update(Client, #{webhook_endpoint_id := WebhookEndpointId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaOrganizationWebhookEndpoint">>,
         template => <<"/v1/organizations/webhooks/{webhook_endpoint_id}">>,
         method => post,
         body_descriptor => <<"WebhookUpdateParams">>,

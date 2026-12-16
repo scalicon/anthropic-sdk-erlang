@@ -81,3 +81,14 @@ closes both the file Body and the Client after consumption.
 
 For an Anthropic HTTPS smoke test, use the streaming examples above. The
 Models and Files example requires the fixture's downloadable file ID.
+
+For a local computer toolset with no credentials or server, load
+`c("examples/local_toolset_example").` and call
+`local_toolset_example:run().`. Its fixture driver reports a cursor position
+for a single local action. The example also dispatches a lazily acquired
+function tool and closes both owned handles.
+
+Compile `examples/local_workspace_example.erl` in the project shell and call
+`local_workspace_example:run(ParentDirectory).` with an existing writable
+directory as a binary. It registers the native file tools, verifies a
+write and a line-range read, and removes its own private example directory.

@@ -67,6 +67,7 @@ create(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
             Target = #{
+                response_descriptor => <<"BetaUserProfile">>,
                 method => post,
                 path => ?COLLECTION,
                 mode => parsed,
@@ -92,6 +93,7 @@ update(Client, #{user_profile_id := Id} = Params, Options) when is_map(Params) -
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
             Target = #{
+                response_descriptor => <<"BetaUserProfile">>,
                 method => post,
                 template => ?MEMBER,
                 descriptor => <<"Beta.UserProfileUpdateParams">>
@@ -117,6 +119,7 @@ list(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
             Target = #{
+                response_descriptor => <<"Beta.UserProfiles.Page">>,
                 path => ?COLLECTION,
                 query_descriptor => <<"Beta.UserProfileListParams">>,
                 page => page_cursor
@@ -140,7 +143,9 @@ retrieve(Client, Params) ->
 retrieve(Client, #{user_profile_id := Id} = Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            Target = #{method => get, template => ?MEMBER},
+            Target = #{
+                response_descriptor => <<"BetaUserProfile">>, method => get, template => ?MEMBER
+            },
             anthropic_resource_request:member(
                 Client, Target, #{user_profile_id => Id}, none, Resolved
             );
@@ -160,7 +165,11 @@ delete(Client, Params) ->
 delete(Client, #{user_profile_id := Id} = Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            Target = #{method => delete, template => ?MEMBER},
+            Target = #{
+                response_descriptor => <<"BetaDeletedUserProfile">>,
+                method => delete,
+                template => ?MEMBER
+            },
             anthropic_resource_request:member(
                 Client, Target, #{user_profile_id => Id}, none, Resolved
             );
@@ -181,7 +190,9 @@ create_enrollment_url(Client, #{user_profile_id := Id} = Params, Options) when i
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
             Target = #{
-                method => post, template => <<"/v1/user_profiles/{user_profile_id}/enrollment_url">>
+                response_descriptor => <<"BetaUserProfileEnrollmentURL">>,
+                method => post,
+                template => <<"/v1/user_profiles/{user_profile_id}/enrollment_url">>
             },
             anthropic_resource_request:member(
                 Client, Target, #{user_profile_id => Id}, none, Resolved

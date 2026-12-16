@@ -41,6 +41,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.Organization.ClaudeTag.SlackWorkspaces.Page">>,
         template => <<"/v1/organizations/claude_tag/slack_workspaces">>,
         method => get,
         query_descriptor => <<"SlackWorkspaceListParams">>,
@@ -66,6 +67,7 @@ retrieve(Client, Params) ->
 ) -> result().
 retrieve(Client, #{id := Id} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaClaudeTagSlackWorkspace">>,
         template => <<"/v1/organizations/claude_tag/slack_workspaces/{id}">>,
         method => get,
         query_descriptor => <<"SlackWorkspaceRetrieveParams">>,
@@ -91,6 +93,7 @@ update(Client, Params) ->
 ) -> result().
 update(Client, #{id := Id, settings := _} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaClaudeTagSlackWorkspace">>,
         template => <<"/v1/organizations/claude_tag/slack_workspaces/{id}">>,
         method => post,
         body_descriptor => <<"SlackWorkspaceUpdateParams">>,

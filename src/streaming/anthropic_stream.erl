@@ -26,6 +26,7 @@ process. Each Gun lease is retained until end of body, close, or owner exit.
 ]).
 -export_type([stream/0, event/0]).
 -export([tool_mode/1, request_tool_mode/1]).
+-export([operation_ref/1]).
 
 -type error() :: {api_error, json:decode_value() | binary()} | {invalid_event, binary()}.
 -type event() :: #{binary() => json:decode_value()}.
@@ -73,6 +74,13 @@ from_wire(Handle, Timeout, Options) ->
 -spec metadata(stream()) -> anthropic_http:metadata().
 metadata(#{metadata := Metadata}) ->
     Metadata.
+
+-doc false.
+-spec operation_ref(stream()) -> reference() | undefined.
+operation_ref(#{handle := undefined}) ->
+    undefined;
+operation_ref(#{handle := Handle}) ->
+    anthropic_http:stream_operation(Handle).
 
 -doc false.
 -spec tool_mode(stream()) -> anthropic_partial_json:mode().

@@ -34,7 +34,8 @@ archive(Client, #{session_id := SessionId, thread_id := ThreadId} = Params, Opti
     Target = #{
         required_beta => <<"managed-agents-2026-04-01">>,
         template => <<"/v1/sessions/{session_id}/threads/{thread_id}/archive">>,
-        method => post
+        method => post,
+        response_descriptor => <<"BetaManagedAgentsSessionThread">>
     },
     Input = #{
         bindings => #{session_id => SessionId, thread_id => ThreadId},
@@ -59,6 +60,7 @@ list(Client, #{session_id := SessionId} = Params, Options) when is_map(Params) -
         template => <<"/v1/sessions/{session_id}/threads">>,
         method => get,
         query_descriptor => <<"ThreadListParams">>,
+        response_descriptor => <<"Wire.BetaManagedAgentsListSessionThreads">>,
         page => page_cursor
     },
     Input = #{
@@ -85,7 +87,8 @@ retrieve(Client, #{session_id := SessionId, thread_id := ThreadId} = Params, Opt
     Target = #{
         required_beta => <<"managed-agents-2026-04-01">>,
         template => <<"/v1/sessions/{session_id}/threads/{thread_id}">>,
-        method => get
+        method => get,
+        response_descriptor => <<"BetaManagedAgentsSessionThread">>
     },
     Input = #{
         bindings => #{session_id => SessionId, thread_id => ThreadId},

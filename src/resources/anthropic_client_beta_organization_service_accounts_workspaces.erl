@@ -39,8 +39,11 @@ add(Client, Params) ->
 add(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_service_accounts_workspaces:add(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_service_accounts_workspaces:add_resource(
+                Client,
+                maps:remove(betas, Params),
+                Resolved,
+                <<"BetaServiceAccountWorkspaceMember">>
             );
         {error, _} = Error ->
             Error
@@ -60,8 +63,11 @@ list(Client, Params) ->
 list(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_service_accounts_workspaces:list(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_service_accounts_workspaces:list_resource(
+                Client,
+                maps:remove(betas, Params),
+                Resolved,
+                <<"Beta.Organization.ServiceAccounts.Workspaces.Page">>
             );
         {error, _} = Error ->
             Error
@@ -80,8 +86,11 @@ remove(Client, Params) ->
 remove(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_service_accounts_workspaces:remove(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_service_accounts_workspaces:remove_resource(
+                Client,
+                maps:remove(betas, Params),
+                Resolved,
+                <<"Beta.Organization.ServiceAccounts.WorkspaceRemoveResponse">>
             );
         {error, _} = Error ->
             Error

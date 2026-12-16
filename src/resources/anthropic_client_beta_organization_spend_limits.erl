@@ -38,7 +38,11 @@ delete(Client, Params) ->
 -spec delete(anthropic_client:client(), id_params(), anthropic_resource_request:batch_id_options()) ->
     result().
 delete(Client, #{spend_limit_id := SpendLimitId} = Params, Options) when is_map(Params) ->
-    Target = #{template => <<"/v1/organizations/spend_limits/{spend_limit_id}">>, method => delete},
+    Target = #{
+        template => <<"/v1/organizations/spend_limits/{spend_limit_id}">>,
+        method => delete,
+        response_descriptor => <<"SpendLimitDeleteResponse">>
+    },
     Input = #{
         bindings => #{spend_limit_id => SpendLimitId}, betas => maps:get(betas, Params, omit)
     },
@@ -60,6 +64,7 @@ list(Client, Params, Options) when is_map(Params) ->
         template => <<"/v1/organizations/spend_limits">>,
         method => get,
         query_descriptor => <<"SpendLimitListParams">>,
+        response_descriptor => <<"Beta.Organization.SpendLimits.Page">>,
         required_beta => <<"spend-limit-reads-2026-09-26">>,
         page => page_cursor
     },
@@ -81,7 +86,11 @@ retrieve(Client, Params) ->
     anthropic_client:client(), id_params(), anthropic_resource_request:batch_id_options()
 ) -> result().
 retrieve(Client, #{spend_limit_id := SpendLimitId} = Params, Options) when is_map(Params) ->
-    Target = #{template => <<"/v1/organizations/spend_limits/{spend_limit_id}">>, method => get},
+    Target = #{
+        template => <<"/v1/organizations/spend_limits/{spend_limit_id}">>,
+        method => get,
+        response_descriptor => <<"BetaSpendLimit">>
+    },
     Input = #{
         bindings => #{spend_limit_id => SpendLimitId}, betas => maps:get(betas, Params, omit)
     },
@@ -101,6 +110,7 @@ set(Client, #{amount := _, scope := _} = Params, Options) when is_map(Params) ->
     Target = #{
         template => <<"/v1/organizations/spend_limits">>,
         method => post,
+        response_descriptor => <<"BetaSpendLimit">>,
         body_descriptor => <<"SpendLimitSetParams">>
     },
     Input = #{body => maps:without([betas], Params), betas => maps:get(betas, Params, omit)},

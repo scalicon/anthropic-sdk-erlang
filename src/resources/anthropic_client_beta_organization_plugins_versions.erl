@@ -51,7 +51,13 @@ create(Client, #{plugin_id := Id, files := Files} = Params, Options) ->
     },
     Fields = #{<<"release_notes">> => maps:get(release_notes, Params, omit)},
     Upload = fun(View, Path, Resolved) ->
-        anthropic_client_skills:upload_skill(View, Path, Files, Fields, Resolved)
+        anthropic_client_skills:upload_skill(
+            View,
+            #{path => Path, response_descriptor => <<"BetaPluginVersion">>},
+            Files,
+            Fields,
+            Resolved
+        )
     end,
     anthropic_resource_request:with_endpoint(Client, Endpoint, Options, Upload);
 create(_, _, _) ->
@@ -99,6 +105,7 @@ list(Client, #{plugin_id := PluginId} = Params, Options) when is_map(Params) ->
         template => <<"/v1/organizations/plugins/{plugin_id}/versions">>,
         method => get,
         query_descriptor => <<"Beta.Organization.Plugins.VersionListParams">>,
+        response_descriptor => <<"Beta.Organization.Plugins.Versions.Page">>,
         required_beta => <<"ce-plugins-2026-09-01">>,
         page => page_cursor
     },
@@ -127,6 +134,7 @@ retrieve(Client, #{plugin_id := PluginId, version := Version} = Params, Options)
         template => <<"/v1/organizations/plugins/{plugin_id}/versions/{version}">>,
         method => get,
         query_descriptor => <<"VersionRetrieveParams">>,
+        response_descriptor => <<"BetaPluginVersion">>,
         required_beta => <<"ce-plugins-2026-09-01">>
     },
     Input = #{

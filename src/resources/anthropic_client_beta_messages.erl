@@ -13,7 +13,12 @@ the selected descriptor while the original Message is kept in the result.
 -export([wire_params/1]).
 -export([thread/2, thread/3, tool_runner/2, tool_runner/3]).
 -export_type([
-    create_params/0, count_params/0, beta_parse_options/0, beta_count_options/0, mcp_server/0
+    create_params/0,
+    count_params/0,
+    beta_parse_options/0,
+    beta_count_options/0,
+    mcp_server/0,
+    compaction/0
 ]).
 
 -type json_object() :: #{binary() | atom() => json:encode_value() | omit}.
@@ -92,7 +97,12 @@ the selected descriptor while the original Message is kept in the result.
 -type effect() :: create | count_tokens | parse | stream.
 
 -doc "Create an immutable beta Messages thread with default recovery behavior.".
--spec thread(anthropic_client:client(), create_params() | anthropic_message_thread:empty_params()) ->
+-spec thread(
+    anthropic_client:client(),
+    create_params()
+    | anthropic_message_thread:empty_params()
+    | anthropic_message_thread:candidate_params()
+) ->
     {ok, anthropic_message_thread:thread()} | {error, invalid_thread_options}.
 thread(Client, Params) ->
     thread(Client, Params, #{}).
@@ -100,7 +110,9 @@ thread(Client, Params) ->
 -doc "Create a beta thread, accepting optional history and deferring network I/O until the first turn.".
 -spec thread(
     anthropic_client:client(),
-    create_params() | anthropic_message_thread:empty_params(),
+    create_params()
+    | anthropic_message_thread:empty_params()
+    | anthropic_message_thread:candidate_params(),
     anthropic_message_thread:thread_options()
 ) ->
     {ok, anthropic_message_thread:thread()} | {error, invalid_thread_options}.

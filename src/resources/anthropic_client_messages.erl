@@ -240,7 +240,10 @@ invoke_variant(Client, Variant, Effect, Params, Options) when is_map(Options) ->
                     _ = warn(
                         Effect, maps:get(model, Params), maps:get(thinking, Params, undefined)
                     ),
-                    dispatch_resource(Client, Request, #{
+                    Prepared = Request#{
+                        response_descriptor => response_descriptor(Variant, Effect)
+                    },
+                    dispatch_resource(Client, Prepared, #{
                         effect => Effect,
                         mode => Mode,
                         streaming => Streaming,
@@ -255,6 +258,13 @@ invoke_variant(Client, Variant, Effect, Params, Options) when is_map(Options) ->
     end;
 invoke_variant(_, _, _, _, _) ->
     {error, {invalid_option, resource_options}}.
+
+-doc "Select the response model separately from the outbound request descriptor.".
+-spec response_descriptor(variant(), effect()) -> anthropic_schema:descriptor_id().
+response_descriptor(stable, count_tokens) -> <<"MessageTokensCount">>;
+response_descriptor(beta, count_tokens) -> <<"BetaMessageTokensCount">>;
+response_descriptor(stable, _) -> <<"Message">>;
+response_descriptor(beta, _) -> <<"BetaMessage">>.
 
 -doc "Reject representation and format options unsupported by the selected resource operation.".
 -spec validate_mode(variant(), effect(), boolean(), anthropic_resource_request:mode(), options()) ->
@@ -381,7 +391,7 @@ target(_, Mode, _) ->
 ) ->
     result().
 dispatch_resource(Client, Request, #{effect := stream, options := Options, variant := Variant}) ->
-    case anthropic_http:open_stream(Client, Request) of
+    case anthropic_http:open_stream(Client, maps:remove(response_descriptor, Request)) of
         {ok, Raw} ->
             case
                 anthropic_message_stream:new(
@@ -401,7 +411,7 @@ dispatch_resource(Client, Request, #{effect := stream, options := Options, varia
             Error
     end;
 dispatch_resource(Client, Request, #{effect := create, mode := parsed, streaming := true}) ->
-    anthropic_http:open_stream(Client, Request);
+    anthropic_http:open_stream(Client, maps:remove(response_descriptor, Request));
 dispatch_resource(Client, Request, #{effect := parse, mode := raw, options := Options}) ->
     case anthropic_client:request(Client, Request) of
         {ok, Response} ->

@@ -6,7 +6,17 @@
 -moduledoc "Side-effect-free view of the calls a managed session is still accepting.".
 
 -export([
-    new/0, apply_event/2, ready/1, handled/2, ended/1, idle_since/1, accepted/2, result_event/2
+    new/0,
+    rebuild/2,
+    apply_event/2,
+    ready/1,
+    handled/2,
+    ended/1,
+    idle_since/1,
+    record_activity/1,
+    accepted/2,
+    accepts_stopped_result/2,
+    result_event/2
 ]).
 -export_type([view/0, call_event/0, choice/0, event_params/0]).
 
@@ -35,7 +45,7 @@
 -type view() :: #{
     calls := #{binary() => tracked()},
     order := [binary()],
-    seen := #{binary() => true},
+    seen := #{binary() => integer()},
     handled := #{binary() => true},
     terminated := #{binary() => true},
     idle_since := integer() | undefined,
@@ -66,15 +76,34 @@ new() ->
 
 -doc "Apply only new complete events. Fragments and replayed event IDs cannot re-run a tool.".
 -spec apply_event(event(), view()) -> view().
-apply_event(#{<<"type">> := Type}, View) when
+apply_event(Event, View) ->
+    apply_event_at(Event, View, erlang:monotonic_time(millisecond)).
+
+-doc "Rebuild from authoritative history, preserving prior observation times and locally handled call IDs.".
+-spec rebuild([event()], view()) -> view().
+rebuild(Events, #{seen := Before, handled := Handled}) ->
+    lists:foldl(
+        fun(Event, Current) ->
+            Timestamp = maps:get(
+                maps:get(<<"id">>, Event, undefined), Before, erlang:monotonic_time(millisecond)
+            ),
+            apply_event_at(Event, Current, Timestamp)
+        end,
+        (new())#{handled := Handled},
+        Events
+    ).
+
+-doc "Apply each complete event at most once per view, using its original observation time during replay.".
+-spec apply_event_at(event(), view(), integer()) -> view().
+apply_event_at(#{<<"type">> := Type}, View, _) when
     Type =:= <<"event_start">>; Type =:= <<"event_delta">>
 ->
     View;
-apply_event(#{<<"id">> := Id}, #{seen := Seen} = View) when is_map_key(Id, Seen) ->
+apply_event_at(#{<<"id">> := Id}, #{seen := Seen} = View, _) when is_map_key(Id, Seen) ->
     View;
-apply_event(#{<<"id">> := Id} = Event, #{seen := Seen} = View) when is_binary(Id) ->
-    event(Event, View#{seen := Seen#{Id => true}});
-apply_event(_, View) ->
+apply_event_at(#{<<"id">> := Id} = Event, #{seen := Seen} = View, Timestamp) when is_binary(Id) ->
+    event(Event, View#{seen := Seen#{Id => Timestamp}});
+apply_event_at(_, View, _) ->
     View.
 
 -doc "Return eligible allowed and denied calls in server event order.".
@@ -109,6 +138,11 @@ ended(#{ended := Ended}) -> Ended.
 -spec idle_since(view()) -> integer() | undefined.
 idle_since(#{idle_since := Since}) -> Since.
 
+-doc "Invalidate a historical idle observation when newer status reports active work.".
+-spec record_activity(view()) -> view().
+record_activity(View) ->
+    View#{idle_since := undefined}.
+
 -doc "Confirm that a result can still be accepted for the original call.".
 -spec accepted(binary(), view()) -> boolean().
 accepted(Id, #{calls := Calls, ended := false, terminated := Dead}) ->
@@ -119,6 +153,18 @@ accepted(Id, #{calls := Calls, ended := false, terminated := Dead}) ->
             false
     end;
 accepted(_, _) ->
+    false.
+
+-doc "Allow reporting a stopped tool to an idle subagent that has not terminated or resolved the call.".
+-spec accepts_stopped_result(binary(), view()) -> boolean().
+accepts_stopped_result(Id, #{calls := Calls, ended := false, terminated := Dead}) ->
+    case maps:get(Id, Calls, undefined) of
+        #{stopped := true, call := #{thread := Thread}} when is_binary(Thread) ->
+            not maps:is_key(Thread, Dead);
+        _ ->
+            false
+    end;
+accepts_stopped_result(_, _) ->
     false.
 
 -doc "Apply the first permission confirmation and preserve event order and call identity.".
@@ -201,15 +247,15 @@ event(
 ) when is_list(Ids) ->
     listed(Ids, View#{idle_since := undefined});
 event(
-    #{<<"type">> := <<"session.status_idle">>, <<"stop_reason">> := Reason},
-    #{calls := Calls} = View
+    #{<<"id">> := Id, <<"type">> := <<"session.status_idle">>, <<"stop_reason">> := Reason},
+    #{calls := Calls, seen := Seen} = View
 ) ->
     Waiting =
         case Reason of
             #{<<"type">> := <<"retries_exhausted">>} -> Calls;
             _ -> maps:map(fun(_, Call) -> Call#{waiting := false} end, Calls)
         end,
-    View#{idle_since := erlang:monotonic_time(millisecond), calls := Waiting};
+    View#{idle_since := maps:get(Id, Seen), calls := Waiting};
 event(#{<<"type">> := Type, <<"session_thread_id">> := Thread} = Event, View) when
     Type =:= <<"session.thread_status_idle">>;
     Type =:= <<"session.thread_status_terminated">>;
@@ -259,12 +305,19 @@ resolved(Id, #{calls := Calls, order := Order} = View) ->
         _ -> View#{calls := maps:remove(Id, Calls), order := lists:delete(Id, Order)}
     end.
 
--doc "Revoke absent thread calls after idle or termination and allow listed calls to continue.".
+-doc "Revoke calls after thread idle or termination, except when retries were exhausted.".
 -spec thread_event(binary(), json:decode_value(), event(), view()) -> view().
 thread_event(Type, Thread, Event, #{calls := Calls, terminated := Dead} = View) ->
     Stopped =
-        Type =:= <<"session.thread_status_idle">> orelse
-            Type =:= <<"session.thread_status_terminated">>,
+        case {Type, Event} of
+            {<<"session.thread_status_idle">>, #{
+                <<"stop_reason">> := #{<<"type">> := <<"retries_exhausted">>}
+            }} ->
+                false;
+            _ ->
+                Type =:= <<"session.thread_status_idle">> orelse
+                    Type =:= <<"session.thread_status_terminated">>
+        end,
     Updated =
         case Stopped of
             true ->
@@ -325,7 +378,7 @@ result_event(#{kind := Kind, id := Id}, #{content := Content} = Block) ->
     end.
 
 -doc "Convert supported content to Sessions blocks and represent empty output as text.".
--spec session_content(binary() | [anthropic_mcp:projected_content()]) ->
+-spec session_content(binary() | [anthropic_beta_toolset:content()]) ->
     [#{atom() | binary() => json:encode_value()}].
 session_content(<<>>) ->
     [#{type => <<"text">>, text => <<"(no output)">>}];
@@ -337,6 +390,8 @@ session_content(Blocks) ->
                 #{type => <<"text">>, text => <<"(no output)">>};
             (#{type := text, text := Text}) ->
                 #{type => <<"text">>, text => Text};
+            (#{type := browser_state} = Block) ->
+                Block#{type := <<"browser_state">>};
             (#{type := Kind, source := #{type := SourceType} = Source}) ->
                 #{
                     type => atom_to_binary(Kind),

@@ -35,8 +35,11 @@ list(Client, Params) ->
 list(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_analytics_connectors:list(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_analytics_connectors:list_resource(
+                Client,
+                maps:remove(betas, Params),
+                Resolved,
+                <<"Beta.Organization.Analytics.ConnectorActivity.Page">>
             );
         {error, _} = Error ->
             Error

@@ -33,6 +33,7 @@ retrieve(Client, #{item_id := Id} = Params, Options) ->
             Target = #{
                 method => get,
                 template => <<"/v1/compliance/review/items/{item_id}">>,
+                response_descriptor => <<"BetaComplianceReviewItem">>,
                 headers => Headers
             },
             Input = #{bindings => #{item_id => Id}, betas => maps:get(betas, Params, omit)},

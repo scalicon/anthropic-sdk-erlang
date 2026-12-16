@@ -42,7 +42,9 @@ create(Client, Params) ->
 create(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_skills_versions:create(Client, maps:remove(betas, Params), Resolved);
+            anthropic_client_skills_versions:create_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"BetaSkillVersion">>
+            );
         {error, _} = Error ->
             Error
     end;
@@ -59,7 +61,9 @@ list(Client, Params) ->
 list(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_skills_versions:list(Client, maps:remove(betas, Params), Resolved);
+            anthropic_client_skills_versions:list_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"Beta.Skills.Versions.Page">>
+            );
         {error, _} = Error ->
             Error
     end;
@@ -76,7 +80,11 @@ retrieve(Client, Params) ->
 retrieve(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_skills_versions:retrieve(Client, maps:remove(betas, Params), Resolved);
+            anthropic_client_skills_versions:member(
+                Client, maps:remove(betas, Params), Resolved, #{
+                    method => get, response_descriptor => <<"BetaSkillVersion">>
+                }
+            );
         {error, _} = Error ->
             Error
     end;
@@ -93,7 +101,11 @@ delete(Client, Params) ->
 delete(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_skills_versions:delete(Client, maps:remove(betas, Params), Resolved);
+            anthropic_client_skills_versions:member(
+                Client, maps:remove(betas, Params), Resolved, #{
+                    method => delete, response_descriptor => <<"BetaDeletedSkillVersion">>
+                }
+            );
         {error, _} = Error ->
             Error
     end;

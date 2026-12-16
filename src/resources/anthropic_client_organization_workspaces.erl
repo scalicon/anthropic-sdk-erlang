@@ -7,6 +7,7 @@
 
 -export([archive/2, archive/3, create/2, create/3, list/2, list/3]).
 -export([retrieve/2, retrieve/3, update/2, update/3]).
+-export([list_resource/4, lookup_resource/4]).
 -export_type([id_params/0, create_params/0, list_params/0, update_params/0]).
 
 -type optional_string() :: binary() | null | omit.
@@ -61,13 +62,12 @@ archive(Client, Params) ->
 
 -doc "Archive a workspace and return the selected representation of its response.".
 -spec archive(anthropic_client:client(), id_params(), options()) -> response().
-archive(Client, #{workspace_id := Id}, Options) ->
-    Target = #{
-        method => post, template => <<"/v1/organizations/workspaces/{workspace_id}/archive">>
-    },
-    anthropic_resource_request:member(Client, Target, #{workspace_id => Id}, none, Options);
-archive(_, _, _) ->
-    {error, {invalid_option, workspace_id}}.
+archive(Client, Params, Options) ->
+    lookup_resource(Client, Params, Options, #{
+        method => post,
+        template => <<"/v1/organizations/workspaces/{workspace_id}/archive">>,
+        response_descriptor => <<"Workspace">>
+    }).
 
 -doc "Create a workspace with default request options.".
 -spec create(anthropic_client:client(), create_params()) -> response().
@@ -81,7 +81,8 @@ create(Client, #{name := Name} = Params, Options) when is_binary(Name) ->
         method => post,
         path => ?COLLECTION,
         mode => parsed,
-        descriptor => <<"Organization.WorkspaceCreateParams">>
+        descriptor => <<"Organization.WorkspaceCreateParams">>,
+        response_descriptor => <<"Workspace">>
     },
     anthropic_resource_request:dispatch(Client, Target, Params, Options, none);
 create(_, _, _) ->
@@ -95,10 +96,21 @@ list(Client, Params) ->
 -doc "List workspaces with optional filters and forward or backward continuation.".
 -spec list(anthropic_client:client(), list_params(), list_options()) -> list_result().
 list(Client, Params, Options) ->
+    list_resource(Client, Params, Options, <<"Organization.Workspaces.Page">>).
+
+-doc "Fetch a workspace list using the response model of the calling namespace.".
+-spec list_resource(
+    anthropic_client:client(),
+    list_params(),
+    list_options(),
+    anthropic_schema:descriptor_id()
+) -> list_result().
+list_resource(Client, Params, Options, Descriptor) ->
     Target = #{
         path => ?COLLECTION,
         query_descriptor => <<"Organization.WorkspaceListParams">>,
-        page => cursor
+        page => cursor,
+        response_descriptor => Descriptor
     },
     anthropic_resource_request:list_endpoint(Client, Target, Params, Options).
 
@@ -109,10 +121,25 @@ retrieve(Client, Params) ->
 
 -doc "Retrieve the identified workspace, encoding the ID as one path segment.".
 -spec retrieve(anthropic_client:client(), id_params(), options()) -> response().
-retrieve(Client, #{workspace_id := Id}, Options) ->
-    Target = #{method => get, template => ?MEMBER},
+retrieve(Client, Params, Options) ->
+    lookup_resource(Client, Params, Options, #{
+        method => get, template => ?MEMBER, response_descriptor => <<"Workspace">>
+    }).
+
+-doc "Resolve the workspace ID and validate the selected lookup or archive response.".
+-spec lookup_resource(
+    anthropic_client:client(),
+    id_params(),
+    options(),
+    #{
+        method := get | post,
+        template := binary(),
+        response_descriptor := anthropic_schema:descriptor_id()
+    }
+) -> response().
+lookup_resource(Client, #{workspace_id := Id}, Options, Target) ->
     anthropic_resource_request:member(Client, Target, #{workspace_id => Id}, none, Options);
-retrieve(_, _, _) ->
+lookup_resource(_, _, _, _) ->
     {error, {invalid_option, workspace_id}}.
 
 -doc "Update selected workspace settings using default request options.".
@@ -124,7 +151,10 @@ update(Client, Params) ->
 -spec update(anthropic_client:client(), update_params(), options()) -> response().
 update(Client, #{workspace_id := Id} = Params, Options) ->
     Target = #{
-        method => post, template => ?MEMBER, descriptor => <<"Organization.WorkspaceUpdateParams">>
+        method => post,
+        template => ?MEMBER,
+        descriptor => <<"Organization.WorkspaceUpdateParams">>,
+        response_descriptor => <<"Workspace">>
     },
     anthropic_resource_request:member(
         Client, Target, #{workspace_id => Id}, maps:remove(workspace_id, Params), Options

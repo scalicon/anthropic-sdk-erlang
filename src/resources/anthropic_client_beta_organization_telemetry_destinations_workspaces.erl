@@ -32,6 +32,7 @@ add(Client, #{destination_id := DestinationId, workspace_id := WorkspaceId} = Pa
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaTelemetryDestinationWorkspace">>,
         template =>
             <<"/v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}">>,
         method => post,
@@ -56,6 +57,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, #{destination_id := DestinationId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.Organization.TelemetryDestinations.Workspaces.Page">>,
         template => <<"/v1/organizations/telemetry_destinations/{destination_id}/workspaces">>,
         method => get,
         query_descriptor => <<"Beta.Organization.TelemetryDestinations.WorkspaceListParams">>,
@@ -83,6 +85,7 @@ remove(
     Client, #{destination_id := DestinationId, workspace_id := WorkspaceId} = Params, Options
 ) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaDeletedTelemetryDestinationWorkspace">>,
         template =>
             <<"/v1/organizations/telemetry_destinations/{destination_id}/workspaces/{workspace_id}">>,
         method => delete,

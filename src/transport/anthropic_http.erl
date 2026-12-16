@@ -3,6 +3,8 @@
 
 -module(anthropic_http).
 
+-export([trace/3]).
+
 -moduledoc "Build and dispatch Anthropic HTTP requests using supervised Gun connection leases.".
 
 -export([
@@ -46,6 +48,13 @@
 
 -type trace_event() ::
     stream_trace_event()
+    | #{
+        event := work_received | work_ack | work_processing | work_stop | work_end,
+        request_id := reference(),
+        work_id := binary(),
+        environment_id := binary(),
+        outcome => ok | error
+    }
     | #{
         event := operation_start | attempt_start | attempt_stop | operation_stop,
         request_id := reference(),
@@ -134,6 +143,7 @@
 -type api_request() :: #{
     method := method(),
     path := binary(),
+    response_descriptor => anthropic_schema:descriptor_id(),
     query => query(),
     headers => [anthropic_client:header()],
     body => body(),

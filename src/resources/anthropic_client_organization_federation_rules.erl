@@ -3,6 +3,8 @@
 
 -module(anthropic_client_organization_federation_rules).
 
+-export([archive_resource/4, list_resource/4, retrieve_resource/4]).
+
 -moduledoc "Configure the organization's federated claims matching and target rules.".
 
 -export([
@@ -65,14 +67,27 @@ archive(Client, Params) ->
 -spec archive(
     anthropic_client:client(), id_params(), anthropic_resource_request:batch_id_options()
 ) -> result().
-archive(Client, #{federation_rule_id := FederationRuleId} = Params, Options) when is_map(Params) ->
+archive(Client, Params, Options) ->
+    archive_resource(Client, Params, Options, <<"FederationRule">>).
+
+-doc "Dispatch the Federation archive request with the caller's response model.".
+-spec archive_resource(
+    anthropic_client:client(),
+    id_params(),
+    anthropic_resource_request:batch_id_options(),
+    anthropic_schema:descriptor_id()
+) -> result().
+archive_resource(
+    Client, #{federation_rule_id := FederationRuleId} = Params, Options, Descriptor
+) when is_map(Params) ->
     Target = #{
+        response_descriptor => Descriptor,
         template => <<"/v1/organizations/federation_rules/{federation_rule_id}/archive">>,
         method => post
     },
     Input = #{bindings => #{federation_rule_id => FederationRuleId}},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-archive(_, _, _) ->
+archive_resource(_, _, _, _) ->
     {error, {invalid_option, federation_rule_id}}.
 
 -doc "Create a claims matching rule and service account target with default client options.".
@@ -92,7 +107,8 @@ create(
     Target = #{
         template => <<"/v1/organizations/federation_rules">>,
         method => post,
-        body_descriptor => <<"Organization.Federation.RuleCreateParams">>
+        body_descriptor => <<"Organization.Federation.RuleCreateParams">>,
+        response_descriptor => <<"FederationRule">>
     },
     Input = #{body => maps:without([betas], Params)},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
@@ -108,8 +124,19 @@ list(Client, Params) ->
 -spec list(
     anthropic_client:client(), list_params(), anthropic_resource_request:batch_list_options()
 ) -> list_result().
-list(Client, Params, Options) when is_map(Params) ->
+list(Client, Params, Options) ->
+    list_resource(Client, Params, Options, <<"Organization.Federation.Rules.Page">>).
+
+-doc "Dispatch the Federation list request with the caller's response model.".
+-spec list_resource(
+    anthropic_client:client(),
+    list_params(),
+    anthropic_resource_request:batch_list_options(),
+    anthropic_schema:descriptor_id()
+) -> list_result().
+list_resource(Client, Params, Options, Descriptor) when is_map(Params) ->
     Target = #{
+        response_descriptor => Descriptor,
         template => <<"/v1/organizations/federation_rules">>,
         method => get,
         query_descriptor => <<"Organization.Federation.RuleListParams">>,
@@ -117,7 +144,7 @@ list(Client, Params, Options) when is_map(Params) ->
     },
     Input = #{query_params => maps:with([include_archived, issuer_id, limit, page], Params)},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-list(_, _, _) ->
+list_resource(_, _, _, _) ->
     {error, {invalid_option, params}}.
 
 -doc "Retrieve an organization federation rule with default client options.".
@@ -129,13 +156,27 @@ retrieve(Client, Params) ->
 -spec retrieve(
     anthropic_client:client(), id_params(), anthropic_resource_request:batch_id_options()
 ) -> result().
-retrieve(Client, #{federation_rule_id := FederationRuleId} = Params, Options) when is_map(Params) ->
+retrieve(Client, Params, Options) ->
+    retrieve_resource(Client, Params, Options, <<"FederationRule">>).
+
+-doc "Dispatch the Federation retrieve request with the caller's response model.".
+-spec retrieve_resource(
+    anthropic_client:client(),
+    id_params(),
+    anthropic_resource_request:batch_id_options(),
+    anthropic_schema:descriptor_id()
+) -> result().
+retrieve_resource(
+    Client, #{federation_rule_id := FederationRuleId} = Params, Options, Descriptor
+) when is_map(Params) ->
     Target = #{
-        template => <<"/v1/organizations/federation_rules/{federation_rule_id}">>, method => get
+        response_descriptor => Descriptor,
+        template => <<"/v1/organizations/federation_rules/{federation_rule_id}">>,
+        method => get
     },
     Input = #{bindings => #{federation_rule_id => FederationRuleId}},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-retrieve(_, _, _) ->
+retrieve_resource(_, _, _, _) ->
     {error, {invalid_option, federation_rule_id}}.
 
 -doc "Modify the supplied federation rule fields with default client options.".
@@ -151,7 +192,8 @@ update(Client, #{federation_rule_id := FederationRuleId} = Params, Options) when
     Target = #{
         template => <<"/v1/organizations/federation_rules/{federation_rule_id}">>,
         method => post,
-        body_descriptor => <<"Organization.Federation.RuleUpdateParams">>
+        body_descriptor => <<"Organization.Federation.RuleUpdateParams">>,
+        response_descriptor => <<"FederationRule">>
     },
     Input = #{
         bindings => #{federation_rule_id => FederationRuleId},

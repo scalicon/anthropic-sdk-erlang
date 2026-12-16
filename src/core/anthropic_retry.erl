@@ -34,7 +34,7 @@ Gun uses retry=0. The SDK owns retry decisions and the per-request budget.
 -define(MAX_SLEEP_MS, 4294967000).
 
 -type opts() :: #{
-    max_retries => non_neg_integer(),
+    max_retries => non_neg_integer() | infinity,
     retry_first_401 => fun(() -> boolean()),
     read_deadline => fun(() -> integer() | infinity)
 }.
@@ -43,7 +43,7 @@ Gun uses retry=0. The SDK owns retry decisions and the per-request budget.
     read_deadline := fun(() -> integer() | infinity),
     ref := reference(),
     retries := non_neg_integer(),
-    limit := non_neg_integer(),
+    limit := non_neg_integer() | infinity,
     discard := fun((Result) -> ok),
     retry_first_401 := fun(() -> boolean())
 }.
@@ -138,7 +138,7 @@ finish(
             ok = Discard(Result),
             Error;
         ok ->
-            case Retries < Limit andalso retry_attempt(Result, State) of
+            case (Limit =:= infinity orelse Retries < Limit) andalso retry_attempt(Result, State) of
                 true ->
                     Wait = min(remaining(Deadline), delay(Result, Retries)),
                     receive

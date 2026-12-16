@@ -31,6 +31,7 @@ list(Client, #{agent_id := AgentId} = Params, Options) when is_map(Params) ->
         template => <<"/v1/agents/{agent_id}/versions">>,
         method => get,
         query_descriptor => <<"BedrockVersionListParams">>,
+        response_descriptor => <<"Beta.Bedrock.Agents.Page">>,
         required_beta => <<"managed-agents-2026-04-01">>,
         page => page_cursor
     },

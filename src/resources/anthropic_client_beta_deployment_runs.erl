@@ -43,7 +43,10 @@ list(Client, Params, Options) when is_map(Params) ->
     Fields = maps:remove(betas, Params),
     Request = fun(View, Path, Resolved) ->
         Target = #{
-            path => Path, query_descriptor => <<"DeploymentRunListParams">>, page => page_cursor
+            path => Path,
+            query_descriptor => <<"DeploymentRunListParams">>,
+            page => page_cursor,
+            response_descriptor => <<"Beta.DeploymentRuns.Page">>
         },
         anthropic_resource_request:list_endpoint(View, Target, Fields, Resolved)
     end,
@@ -61,7 +64,11 @@ retrieve(Client, Params) ->
     anthropic_client:client(), retrieve_params(), anthropic_resource_request:batch_id_options()
 ) -> result().
 retrieve(Client, #{deployment_run_id := Id} = Params, Options) ->
-    Target = #{method => get, template => <<"/v1/deployment_runs/{deployment_run_id}">>},
+    Target = #{
+        method => get,
+        template => <<"/v1/deployment_runs/{deployment_run_id}">>,
+        response_descriptor => <<"BetaManagedAgentsDeploymentRun">>
+    },
     case
         anthropic_resource_request:with_betas(
             maps:get(betas, Params, omit), <<"managed-agents-2026-04-01">>, Options

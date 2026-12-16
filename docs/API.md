@@ -429,6 +429,54 @@ the first pull emits only the terminal event. Raw pulls do not emit start
 or item events. Stream hooks use a separate bounded callback after handoff.
 
 The Erlang tracing option accepts `disabled` or a unary event callback.
+Environment pollers report `work_received`, `work_ack`, `work_processing`,
+`work_stop` and `work_end` under a single `request_id` per item. Events
+contain the work and environment IDs and, when available, an outcome. A
+poller ends the correlation at the next item or on close. Application code
+is responsible for its own trace context.
+
+`strict_response_validation` defaults to `false` and is inherited by
+Client copies unless overridden. Messages, Count Tokens, Models, Organization
+Users, Beta Environments, Environment Work and Beta Sessions validate parsed
+responses against their response model when enabled. An empty Environment Work
+poll still returns `null` in parsed mode. A generic
+`anthropic_client:request/2` can supply a `response_descriptor`. A mismatch
+returns `{error, {response_validation, Reason}}`; successful values keep their
+normal shape, including `with_metadata`. Raw responses keep their bytes.
+A Page reports a response validation failure as
+`{error, {page_error, #{reason := {dispatch, {response_validation, Reason}}}}}`.
+Message Batches validate creation, retrieval, cancellation, deletion and list pages
+against their stable or beta model. Results applies that model to its
+preliminary batch lookup. As in the Python JSONL decoder, records in the
+separate download bypass the Client's strict model validation.
+Stable and beta Files validate list pages, metadata, upload and deletion
+responses against their respective models. File downloads retain their binary
+response contract.
+Managed Agents and Bedrock Agents use their own metadata and version-list
+models, even where the endpoint paths coincide.
+Skills and Skill Versions validate JSON responses using the selected stable
+or beta model, including after multipart uploads. Binary version downloads
+retain their existing response modes.
+Organization Plugins, versions, shares and installation settings validate their
+JSON responses against operation-specific models. Plugin version downloads
+return the original bytes.
+Managed and Bedrock Memory Stores share the model for individual memory
+records. Store and memory-version responses use their respective provider's
+models.
+Vaults and Credentials validate JSON responses using the operation's model,
+including the dedicated result for MCP OAuth validation. Organization Webhooks
+likewise uses a dedicated response model for signing-secret regeneration.
+Managed and Bedrock Sessions use their own event and session models for
+buffered JSON. The event streams retain their SSE contract.
+Compliance Review and Tunnels also validate their buffered results,
+including the distinct tunnel token and certificate models.
+Organization API Keys, Compliance Settings, Invites and Workspaces select the stable or beta
+response model explicitly where they share a request path.
+An explicit model parse on a raw response inherits strict validation unless
+the target overrides it. Lazy bodies and SSE remain unparsed streams. Request
+validation and credential source selection have their own controls.
+The Python pin exposes the strict flag as a private constructor argument and
+its plain copy resets it. Erlang treats the option as a Client view setting.
 Python's `open_telemetry` configuration has different semantics. Its
 resolved propagation defaults to true when configured. Its trace options
 default to enabled, `metadata_only` and a 750000-byte content limit.
@@ -1326,6 +1374,24 @@ explicit beta header in `headers` overrides the named flags.
 
 ## Files and Skills
 
+`anthropic_session_skills:download(Client, Params, Options)` prepares
+local copies of a managed session's skill files. Supply an existing,
+application-owned binary `workdir` and either a parsed `session` or a
+`session_id`. The helper resolves version aliases before fetching archive
+bytes. It returns `{ok, Installation, Failures}` so an unavailable skill
+does not discard another skill that was installed. Use
+`anthropic_session_skills:directories/1` to read the installed paths.
+`close/1` removes the installation's own directories. Owner death also
+initiates cleanup. The caller still owns the Client.
+
+Archives use the existing Body buffer limit and separate `max_entries`
+and `max_unpacked_bytes` bounds. Defaults are 4096 entries and 32 MiB of
+unpacked regular-file data. ZIP32, TAR and gzip-compressed TAR are
+supported. The Erlang helper reports bzip2, xz and ZIP64 as unsupported.
+It leaves pre-existing destinations intact and reports a collision.
+Archive member paths are checked before writing, and archived links and
+special files are skipped.
+
 `anthropic_client_files:list/2,3` accepts `ids`, `limit` and `page`.
 Select `mode => page` for the service's opaque cursor. The
 `retrieve_metadata/2,3`, `download/2,3` and `delete/2,3` functions take
@@ -1477,7 +1543,15 @@ Turn = #{messages => [#{role => <<"user">>, content => <<"Hello">>}]},
 {ok, Message, Next} = anthropic_message_thread:send(Initial, Turn, #{}).
 ```
 
-Construction and `append/2`, `update/2`, `fork/1` and `state/1` are local.
+Construction and `append/2`, `update/2`, `fork/1`, `state/1` and `params/1`
+are local. The fork starts a new server thread on its first turn, with the
+copied history, staged messages and request settings. An unthreaded fork
+stays unthreaded. `params/1` returns `#{params := Params, options := Options}`
+with full staged and recorded history. The inner `params` map contains wire
+tool definitions. The optional outer `tools` list retains runnable bindings
+and wire-only definitions in order. Pass `tools` to `update/2` to replace
+the registered tool list. Definitions are kept in the supplied wire order.
+If more than one registered callable has a name, the last callable handles it.
 `send/3` and `parse/3` return the new view on success. A continuing thread
 sends staged input with the preceding Message ID. A recognized thread rejection
 can replay recorded history within the original total deadline. The default
@@ -1486,12 +1560,227 @@ continue without a server thread when a specific unsupported-request response
 arrives or the server loses a just-recreated thread. Close the shared Client
 through its owner.
 
+If local structured validation fails after a complete server reply, `parse/3`
+returns `{error, {thread_request, Failure}}`. `Failure.reason` contains the
+structured output error and successful earlier projections. `Failure.partial`
+holds the unmodified Message, and `Failure.thread` advances past its ID.
+Continue from that returned view to follow the server's conversation. The
+input view remains unchanged.
+
+`anthropic_message_thread:stream/3` returns an owned message stream and
+a `finish` function. Pass the current cursor to `finish` to get the final
+parsed message and the next view. If the stream ends after a message
+starts, a failed `finish` can return `{error, {thread_request, Failure}}`
+with `reason`, `cleanup`, `partial` and a recovery `thread`. The partial
+snapshot contains the observed Message and the count of completed blocks.
+The recovery view keeps complete blocks and any unfinished text while
+discarding unfinished tool input. A new turn with no additional messages
+retries the unanswered input on a new server thread. A turn with additional
+messages keeps the partial reply in history. The thread passed to
+`stream/3` remains immutable.
+
+### Scheduled conversation compaction
+
+`anthropic_tool_runner:compact_before_next_turn(Runner, Config)` schedules
+one summary request. Pass `null` for the default configuration or
+`#{type => <<"summarize">>, instructions => Text}` to supply instructions.
+A second call replaces the pending configuration. A conflicting
+server-side compaction edit returns `{error, conflicting_compaction_edit}`.
+Invalid instructions or a different type return `{error, invalid_compaction}`.
+
+The call performs no I/O. Supply the compaction beta in the runner's
+Messages parameters as required by the API. The runner resumes unfinished
+turns before summarizing and includes completed tool results in the history.
+The summary is yielded through the runner's selected buffered or streaming
+mode. A summary with no content preserves the original history.
+
+Use `anthropic_message_thread:tool_runner(Thread, Options)` to start a runner
+from an existing thread view. The options are `stream` (default `false`),
+`max_iterations` (default `infinity`) and `request` for turn options.
+The runner uses the existing continuation without changing the original
+Erlang view. It borrows the Client. Close the runner with
+`anthropic_tool_runner:close/1`.
+
+When the service records a `fallback_message` iteration, the next Thread
+turn starts a fresh server thread with the recorded history. A returned
+container ID is reused if no ID was selected. When the request supplies a
+container map, the SDK fills an absent, null or empty ID and preserves the
+other fields, including skills.
+
+### Memory tool with application storage
+
+`anthropic_memory_tool:new(Handlers, Options)` returns `{ok, Tool}` for use
+in beta runner `tools`. The required handler keys are `view`, `create`,
+`str_replace`, `insert`, `delete` and `rename`. Each callback receives a
+typed command map and the tool context containing its cancellation reference
+and monotonic deadline. It returns an ordinary tool result. An invalid
+command produces an error block without invoking a handler.
+
+`Options` accepts an optional `cache_control` wire map. The constructor
+does no I/O. The application owns storage, resolves paths and applies its
+storage limits. `anthropic_memory_tool:clear/2` invokes the optional
+administrative callback under the supplied tool context. Without that
+callback it returns `{error, clear_not_supported}`.
+
+`anthropic_local_memory:open(BaseDir, #{max_file_bytes => Max})` provides a
+filesystem-backed store. `BaseDir` is a trusted existing directory supplied
+by the application. The store creates its `memories` child when needed.
+Call `anthropic_local_memory:open(Options)` to explicitly open the default
+`./memory/memories` relative to the BEAM working directory. Opening creates
+missing directories and keeps existing contents. Client creation does not
+open a local memory store.
+File reads and writes default to a 1 MiB limit per file. Use
+`anthropic_local_memory:tool/1` in the runner's tool list. Symlinks, special
+files and traversal components are rejected as command targets. Recursive
+delete unlinks any symbolic links inside the selected directory without
+following them. Edits and new files publish
+completed bytes from temporary siblings. The application coordinates other
+writers to the same directory. `anthropic_local_memory:clear/2` explicitly
+removes the store's contents within the supplied tool operation context.
+
+### Resource-backed function tools
+
+`anthropic_tool:factory(Definition, Callbacks)` accepts `acquire/1`,
+`execute/3` and `release/2` functions in the callback map. Acquire receives a tool
+context and returns `{ok, Resource}` or `{error, Reason}`. Execute receives
+the resource, the observed call and its context. Release receives the resource
+and its cleanup context. The default `acquisition => lazy` shares one
+resource across calls to the tool instance. Use `eager` to acquire during
+construction. Call `anthropic_tool:close/1` for an application-owned tool.
+It returns `{error, busy}` while a call uses the resource. Owner termination
+stops new calls and waits for existing users to release their checkout.
+By default a Session runner has permission to release a registered factory
+tool. Set `ownership => borrowed` to leave explicit close to the application.
+Ordinary tools and MCP sessions remain borrowed.
+
+### Local workspace file tools
+
+`anthropic_agent_toolset:new(#{root => Root}, Options)` returns
+`{ok, Workspace}` or `{error, invalid_workspace}`. The required binary
+`Root` names an existing application-owned directory. An optional binary
+`workdir` defaults to the root. Relative file paths start at the workdir.
+Absolute paths must resolve within the root or a directory explicitly
+listed in `allowed_roots`. Relative paths start at the workdir.
+The SDK follows symbolic links for explicitly named file paths and checks
+the final target against the permitted roots before opening or creating it.
+Directory searches do not recurse into symlinks. Special files and link
+cycles are rejected. The application coordinates other writers to the
+workspace.
+
+Pass `anthropic_agent_toolset:tools(Workspace)` to a Messages or Session
+runner. The returned tools are `read`, `write`, `edit`, `glob` and `grep`.
+To prepare Session Skills first, call
+`anthropic_agent_toolset:setup_skills(Workspace, #{client => Client, session => Session})`.
+It returns `{ok, Prepared, Findings}` or `{error, Reason}`. The Session
+snapshot takes precedence over an optional `session_id`, which otherwise
+requires a lookup. Missing Client or Session information leaves the workspace
+as-is. Repeated setup of the returned prepared view reuses its installation.
+Skill setup supports ZIP, TAR and TAR.GZ archives. TAR.BZ2 and TAR.XZ
+produce a per-skill finding with `reason => unsupported_archive`.
+Setup preserves existing directories it does not own.
+Call `anthropic_agent_toolset:close(Prepared)` to confirm cleanup of owned
+Skill directories. The Client and original workspace remain application-owned.
+
+`read` returns UTF-8 text or a base64 image or document block from a recognized
+file signature. A text `view_range` selects inclusive one-based line numbers.
+Omitting it, passing `null` or passing `[]` reads the whole file. A nonempty
+range requires two integers. A nonpositive end reads through EOF. If a
+selected range exceeds the text budget, the error distinguishes one line
+that cannot be narrowed from a multi-line range. Writes
+create missing parents and publish through an atomic temporary file. Writes
+and edits preserve existing regular-file read, write and execute permissions.
+New workspace files use private permissions. Edits
+require one exact occurrence unless `replace_all` is true. An omitted or
+`null` value uses the single-occurrence rule.
+
+Glob patterns are relative to the selected directory. A leading `./` is
+optional. A trailing slash selects directories, and a terminal `**` selects
+directories recursively, including the matching starting directory.
+
+`Options` accepts positive byte limits up to 4294967295. Without
+`max_file_bytes`, reads default to 110,000 bytes and writes and edits to
+256 KiB. A supplied limit also caps the raw media bytes. The separate
+`max_image_base64_bytes` and `max_pdf_bytes` default to 5 MiB of encoded
+image data and 20 MiB of raw PDF data.
+
+`glob` and `grep` default an omitted or `null` search path to the working
+directory. `glob` accepts relative patterns with `*`, `?`, bracket classes and
+whole-component `**`. It returns up to 200 paths, newest first. `grep`
+uses the OTP regular-expression engine, returns path and line number, and
+skips binary files and lines over 2000 bytes. Searches visit up to 50000
+entries. Grep returns a truncation marker when output would exceed 100 KiB.
+The runnable tools borrow the workspace. They do not open a shell or own a
+network session. Requests use their runner's cancellation reference and deadline.
+
+### Browser and computer toolsets
+
+`anthropic_beta_toolsets:browser(Driver, Options)` and
+`anthropic_beta_toolsets:computer(Driver, Options)` construct borrowed-driver
+toolsets for beta Messages. Drivers declare the member names they implement
+and a function `execute(Action, Context)`. Browser drivers also provide
+`state(Context)` for current tabs and state changes. The SDK never opens a
+browser or desktop on the application's behalf.
+
+`Options` accepts per-member `configs`, a `confirm` callback, and browser
+`url_policy` and `file_policy` callbacks. Set `tool_configs => #{cache_control => Value}`
+to configure the toolset definition's cache control. `null` is sent as JSON
+null, and omitting the key leaves it absent. The input descriptor is selected by
+family and member. The SDK validates it and applies the policies before
+invoking the driver. Invalid input reports the first field problem without
+repeating the rejected value. The action exposes the validated `input` and
+the original `raw_input` separately. A call from a Messages runner also
+includes its observed `tool_use` block, including caller metadata when present.
+Drivers use `input` for execution,
+including normalized history commands and approved upload paths. For local execution the driver determines
+coordinate-list lengths and supported durations and scroll amounts. The
+OpenAPI bounds still apply to strict validation of API payloads.
+The confirmation callback can return `true`,
+`false`, or `{error, Text}` for an application-supplied refusal.
+Screenshot driver results require binary `data`. Omit `media_type` for
+`image/png`, or supply `image/jpeg`, `image/gif` or `image/webp`.
+The driver supplies the base64 data. The SDK forwards that binary unchanged.
+Browser upload paths and document IDs require an explicit
+file policy. URL and upload policies receive the validated input's named
+`tab_id`, or `undefined` when absent or empty. Browser confirmation receives
+`tab_id` and `tab_url` from the last validated state report. If the input
+names no tab, confirmation uses the active tab. A named tab absent from the
+report keeps its ID and has `undefined` for the URL.
+Browser state is read after a refused action as well as after a successful
+one. Download paths are disclosed only when the file policy approves them.
+
+`anthropic_browser_file_policy:new/1` builds a default-deny policy for
+application-owned Unix directories. Pass its `callbacks/1` result as the
+Browser `file_policy` option. Configure existing absolute `upload_roots`,
+an `upload_document_ids` allowlist and a separate existing `download_dir`.
+Download path disclosure requires `expose_download_paths => true`. The
+constructor rejects overlap in either direction. Upload and disclosure
+checks refuse symlinks and traversal. Relative paths are refused. The driver
+still owns the browser and decides where downloads are written.
+
+Pass the handle in a Messages runner's `tools` list or call
+`anthropic_beta_toolset:execute/3` directly. The runner routes a member by
+`toolset_name` without shadowing a named custom tool. A call naming a tab
+is passed to the driver even if the current tab report omits it. The driver
+can return `{error, Text}` for a missing tab, and the runner publishes that
+text as an ordinary tool failure. A driver may also return
+`{error, Blocks}` with ordered text or media blocks. Error results sent
+to Messages contain only text. Decoder and driver contract errors such as
+`{toolset_usage, invalid_browser_state}` terminate the runner without sending
+a fabricated tool result. Close the SDK handle
+with `anthropic_beta_toolset:close/1`. It cancels an active local callback and
+waits for its termination, returning `{error, cleanup_timeout}` if the
+barrier does not complete. A close from the callback itself returns
+`{ok, pending}` once the toolset stops admission. It gives the callback
+time to return and discards its result. An external close can wait for
+confirmed termination within the same budget. Driver session cleanup
+remains with the application.
+
 ### Environment work cursor
 
 `anthropic_client_beta_environments_work:poller/2,3` requires
 `#{environment_id => Id, environment_key => Key}`. It returns an owned cursor
 that borrows the Client and scopes requests to the supplied Bearer credential.
-The optional `worker_id` is generated once if omitted. The `block_ms` option
+The optional `worker_id` is generated once if omitted or empty. The `block_ms` option
 defaults to 999, accepts 1–999 milliseconds, and uses `null` to omit the wire
 query field. `reclaim_older_than_ms` optionally forwards a positive duration.
 
@@ -1499,9 +1788,16 @@ query field. `reclaim_older_than_ms` optionally forwards a positive duration.
 `{ok, Item}`. With `drain => true`, the first empty poll yields `eof`.
 `auto_stop` defaults to `true`. The cursor then releases its previous item
 before the next poll or when closed. Use `auto_stop => false` to hand item
-ownership to an application process. Close the cursor with
+ownership to an application process after delivery. A cursor that loses its
+owner during acknowledgment attempts to stop the item before exiting. Close the cursor with
 `anthropic_environment_poller:close/1` and separately close the borrowed Client
 when its other views are finished.
+
+The cursor emits OTP Logger reports for an empty queue, periodic idle,
+successful claims and retry backoff. The reports contain event, attempt and
+timing fields where applicable. They omit credentials, server IDs and
+response content. Configure the Logger domain `[anthropic, environment, poller]`
+for these reports.
 
 ### Session tools and work leases
 
@@ -1509,20 +1805,102 @@ when its other views are finished.
 `#{session_id => Id, tools => Tools}`. It opens the event stream when first
 advanced, reads status and history, and dispatches recognized calls. The default
 `max_idle` is 60000 milliseconds and the default `max_concurrent_calls` is 1.
+Idle expiry triggers a fresh status and history check on the borrowed Client.
+A newer live event supersedes that check. Refreshed active status clears an older
+idle observation. The native runner keeps its SSE reader during the check.
 An optional `environment_key` scopes its requests. Each
 `anthropic_session_tool_runner:next/1` returns `{ok, Dispatch}`, `eof`
 or `{error, Reason}`. `Dispatch` includes the observed event, tool-use ID,
 confirmation, result and posted flag. A denied call yields an observation
 without invoking a tool.
+`anthropic_session_tool_runner:until_done/1` drives the same runner to
+completion or confirmed idle, discards per-call observations, and returns
+`ok` or the first runner error. Use `close/1` to release the handle.
+
+When an idle subagent stops accepting a running tool, the runner cancels its
+callback and reports a stopped-tool error after confirming callback cleanup.
+It can publish that error to an idle thread, while a terminated thread gets
+only the local observation. Other active threads can still publish.
+
+Transient publication failures can be retried without running the tool
+again. While the runner is active, backoff is bounded and each send has its
+own timeout, additionally capped by an explicit `timeout.total_ms`. Each
+send inherits the Client's `max_retries`, while the runner independently
+retries transient publication failures. When
+stopping, the standalone send window is 300 seconds from the first attempt.
+A worker uses the current lease TTL. Graceful shutdown allows up to 30 seconds
+for already started publications to drain before cancelling outstanding work.
+Owner death and lease replacement cancel publication. A Session name shared
+by several callables dispatches to the last declared callable.
+An Erlang function tool can explicitly supply `on_close => fun(Context) -> ok end`
+in its definition. This local callback is omitted from the wire definition.
+Session runners invoke registered hooks in declaration order during close,
+with a cleanup deadline and cancellation reference in the callback context.
+A raised hook is logged without its payload, and later hooks can still run.
+Only register a hook when the runner has permission to release that resource.
+Messages runners and borrowed MCP sessions keep their existing ownership.
+
+If the service rejects a tool result with HTTP 400 or 413, the runner can
+submit one replacement error event for the same tool-use ID within the same
+retry sequence. It returns that event if accepted, or the
+original result with `posted => false` if the replacement fails. The error
+text uses the observed native response body and JSON representation. Python
+appends its exception metadata, such as the request path.
+
+To display a preview while reading a Session or Bedrock Session stream, pass
+each observed event to
+`anthropic_session_event:accumulate_managed_agents_event(Snapshot, Event)`.
+Start with `undefined`. The function returns `{ok, SnapshotOrUndefined}` or a
+tagged error for an out-of-order delta. The buffered `agent.message` replaces
+the preview, including its temporary epoch timestamp.
 
 `anthropic_client_beta_environments_work:worker/2,3` creates a worker with
-an explicit tool list. `anthropic_environment_worker:run/1` consumes environment
+an explicit tool list or an application-owned `workdir` for local file tools.
+With a work directory, the worker installs available Session Skills and can
+call a `tools` factory after retrieving the Session. The factory receives
+`client`, `session`, `workdir`, `skill_directories` and `memory_roots`. The SDK
+releases owned installations within the lease cleanup budget and leaves the
+caller's workspace and Client open. `anthropic_environment_worker:run/1` consumes environment
 work, while `handle_item/2` claims one supplied item before running its Session.
 If a work secret carries a session token, the worker uses that token for
 item-scoped requests. The initial heartbeat checks ownership before any tools
-run. Memory synchronization and automatic filesystem tool setup are outside
-this worker mode. Close the worker and the borrowed Client through their
-respective APIs.
+run. An expired heartbeat cannot start a Session. A completed Session cannot
+stop work after its last observed lease expires. Close the worker and the
+borrowed Client through their respective APIs.
+
+With a `workdir`, attached memories require a scoped Sessions token in the work
+item. The SDK confines service mount paths to that workspace, refuses existing
+mount directories and installs UTF-8 records. `memory_sync_interval` defaults
+to 15000 milliseconds and accepts integers from 5000 through 4294967295.
+Set it to `null` to skip attached memories. Built-in workspace tools enforce
+each mount's read-only access. Application tool factories receive the access
+mode as `#{path => Path, read_only => Boolean}` and enforce it for their own tools.
+
+After a yielded tool call, a due reconciliation checks local and remote digests.
+Conditional updates use the observed remote digest. A remote conflicting edit
+wins unless the observed digest confirms an earlier unacknowledged local write.
+Each synchronization pass has a 30000-millisecond total budget.
+When the Session reports idle without a locally active tool, the worker
+flushes changed files while the runner is still open. The flush never deletes.
+Built-in `write` and `edit` for an attached read-write store wait for service
+acceptance before replacing local bytes. Edits also check their original local
+bytes. `memory_conflict` reports a changed remote version,
+`memory_not_confirmed` reports an unconfirmed write, and
+`memory_saved_locally_unconfirmed` means the service accepted the write but
+the SDK could not confirm local publication. The mount serializes these tool
+writes with reconciliation. Tools outside the mount still publish locally.
+`memory_sync_deletions` defaults to `enabled`, also accepts `log_only`
+and `disabled`, and checks the mount marker before deleting a remote record.
+A regular pass waits at least 30000 milliseconds after first observing the
+file's absence. A clean final pass can confirm deletion immediately, while
+the write flush never deletes. The worker reports final synchronization
+or flush errors separately from the Session outcome.
+
+Closing a worker with an active operation returns `{ok, pending}` while it
+cancels the operation. The blocked operation reports the outcome. If a heartbeat
+is interrupted before its result is known, the operation reports cancellation
+with `cleanup => {error, lease_unconfirmed}`. The SDK does not send an unchecked
+stop for that lease.
 
 ### Local MCP adapters
 
@@ -1532,7 +1910,9 @@ tool definition and borrows a local adapter process. `Definition` requires
 `null` description is published as the empty string. An explicit binary
 description is preserved. Optional tool settings
 include `cache_control`, `defer_loading`, `allowed_callers`,
-`eager_input_streaming`, `input_examples` and `strict`.
+`eager_input_streaming`, `input_examples` and `strict`. A setting of `null` is
+omitted from the wire definition. Explicit `false` and empty lists are retained.
+The content conversion helpers also omit an explicit `null` cache setting.
 `anthropic_mcp:call_tool/3` sends one invocation over the supplied adapter.
 The application owns discovery, the connected session and its teardown.
 The calling process can supply an absolute monotonic millisecond deadline.
@@ -1547,15 +1927,33 @@ Params includes `model`, `max_tokens`, `messages` and `tools`. The runner
 supports `thread => false` to send full history, `max_iterations` to bound
 the number of turns, and `request` for common request options. The first
 request starts at `anthropic_tool_runner:next/1`.
+A local function definition omits a null `cache_control` and preserves
+explicit false options such as `strict` and `eager_input_streaming`. A
+built-in callback with an MCP server name registers under that alias. A
+wire-only MCP toolset definition still has no local callback.
+A zero turn limit yields EOF without opening a request. When a turn exhausts
+the limit with `tool_use`, advancing or draining the runner still resolves its
+local tool calls once. The runner keeps the last Message and sends no extra
+turn.
 `generate_tool_call_response/1` returns the cached results for the current
-turn. A normal tool failure is sent in a result block with `is_error => true`.
+turn. A rejected follow-up preserves the last observed Message and its
+cached tool result so consulting either accessor does not rerun the tool.
+A normal tool failure is sent in a result block with `is_error => true`.
+A callback can return `{error, {tool_error, Content}}` with binary text or
+ordered content blocks. The SDK preserves the blocks and replaces malformed
+UTF-8 in tool text with U+FFFD before publishing.
 Buffered turns are the default. Use `stream => true` to receive a process-owned
 Message Stream per turn. The owner can read a stream before advancing the
 runner. Advancing finalizes the prior turn and then dispatches its tools.
-With `run_tools_eagerly => true`, a completed tool block runs as it is read.
+With `run_tools_eagerly => true`, a completed tool call becomes eligible
+after the model advances to the next block or ends with `tool_use`.
 Call `anthropic_tool_runner:defer_tool_call(Runner, ToolUseId)` before that
-block completes to hold the invocation for later result generation.
-`deferred_tool_calls/1` returns the completed held calls in observed order.
+eligible call is dispatched to hold the invocation for later result generation.
+The function also accepts a map with the call's `id`. A late deferral or
+a deferral outside an eager turn has no effect. Later calls in the same
+toolset wait for the explicitly deferred call.
+`deferred_tool_calls/1` returns the completed held calls in observed order
+and clears them after results are generated.
 Results of eager calls are retained for the same turn and are not recomputed.
 Use `add_tools/2` and `remove_tools/2` with the inline-tools beta to stage
 definition changes without rewriting the initial tools field.
@@ -2032,7 +2430,10 @@ are rejected with `invalid_option`. Computed Python fields and arbitrary
 Pydantic validators are outside the native descriptor interface.
 `date` and `date-time` descriptor formats retain their annotations in
 structured output schemas. Model values keep their original UTF-8 binary
-representation. Base64 data stays encoded until explicitly decoded by a
+representation. Strict model construction checks that a `date-time` string
+contains a valid calendar date and, if present, a valid time and offset.
+The SDK keeps the original string, including the offset and fractional seconds.
+Base64 data stays encoded until explicitly decoded by a
 consumer.
 
 `model_dump_json/2` produces compact UTF-8 JSON. Object key order and

@@ -52,6 +52,7 @@ activate(Client, #{external_storage_id := ExternalStorageId} = Params, Options) 
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaExternalStorage">>,
         template => <<"/v1/organizations/external_storage/{external_storage_id}/activate">>,
         method => post,
         required_beta => <<"efs-2026-10-01">>
@@ -75,6 +76,7 @@ create(Client, Params) ->
 ) -> result().
 create(Client, #{provider_config := _} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaExternalStorage">>,
         template => <<"/v1/organizations/external_storage">>,
         method => post,
         body_descriptor => <<"ExternalStorageCreateParams">>,
@@ -95,6 +97,7 @@ delete(Client, Params) ->
     result().
 delete(Client, #{external_storage_id := ExternalStorageId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaDeletedExternalStorage">>,
         template => <<"/v1/organizations/external_storage/{external_storage_id}">>,
         method => delete,
         required_beta => <<"efs-2026-10-01">>
@@ -118,6 +121,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.Organization.ExternalStorage.Page">>,
         template => <<"/v1/organizations/external_storage">>,
         method => get,
         query_descriptor => <<"ExternalStorageListParams">>,
@@ -145,6 +149,7 @@ retrieve(Client, #{external_storage_id := ExternalStorageId} = Params, Options) 
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaExternalStorage">>,
         template => <<"/v1/organizations/external_storage/{external_storage_id}">>,
         method => get,
         required_beta => <<"efs-2026-10-01">>
@@ -168,6 +173,7 @@ update(Client, Params) ->
 ) -> result().
 update(Client, #{external_storage_id := ExternalStorageId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaExternalStorage">>,
         template => <<"/v1/organizations/external_storage/{external_storage_id}">>,
         method => post,
         body_descriptor => <<"ExternalStorageUpdateParams">>,

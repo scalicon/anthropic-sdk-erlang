@@ -29,6 +29,10 @@ Cases:
     all/0,
     cancel/1,
     create/1,
+    strict_create/1,
+    strict_members/1,
+    strict_list/1,
+    strict_results_jsonl/1,
     delete/1,
     empty_id/1,
     end_per_suite/1,
@@ -52,6 +56,10 @@ Cases:
 all() ->
     [
         create,
+        strict_create,
+        strict_members,
+        strict_list,
+        strict_results_jsonl,
         retrieve,
         list,
         cancel,
@@ -78,6 +86,24 @@ end_per_suite(_) ->
 
 init_per_testcase(Case, Config) when Case =:= path_segments; Case =:= invalid_path ->
     start(response(retrieve), Config);
+init_per_testcase(strict_create, Config) ->
+    Reply = json_response(#{id => <<"incomplete_batch">>}),
+    start([Reply, Reply], Config);
+init_per_testcase(strict_members, Config) ->
+    Reply = json_response(#{id => <<"incomplete_batch">>}),
+    start(lists:duplicate(7, Reply), Config);
+init_per_testcase(strict_list, Config) ->
+    Good = json_response(#{data => []}),
+    Bad = json_response(#{data => [#{id => <<"incomplete_batch">>}]}),
+    start([Good, Bad, Bad], Config);
+init_per_testcase(strict_results_jsonl, Config) ->
+    start(
+        [
+            json_response((batch_a_ended())#{<<"results_url">> => <<"files/{message_batch_id}">>}),
+            {200, [{content_type, "application/binary"}], <<"{\"custom_id\":\"fixture\"}\n">>}
+        ],
+        Config
+    );
 init_per_testcase(results_template, Config) ->
     start(
         [
@@ -107,6 +133,84 @@ create(Config) ->
         <<"request_counts">> := #{<<"processing">> := 2},
         <<"results_url">> := null
     }} = anthropic_client_messages_batches:create(client(Config), #{requests => requests()}).
+
+-doc "Stable and beta batch creation validate incomplete server replies against their own models.".
+-spec strict_create(list()) -> ok.
+strict_create(Config) ->
+    Client = client(Config),
+    try
+        {ok, Strict} = anthropic_client:copy(Client, #{strict_response_validation => true}),
+        Params = #{requests => requests()},
+        {error, {response_validation, {model_error, #{descriptor := <<"MessageBatch">>}}}} =
+            anthropic_client_messages_batches:create(Strict, Params),
+        {error, {response_validation, {model_error, #{descriptor := <<"BetaMessageBatch">>}}}} =
+            anthropic_client_beta_messages_batches:create(Strict, Params),
+        ok
+    after
+        ok = anthropic_client:close(Client)
+    end.
+
+-doc "Buffered stable calls and beta member calls reject malformed batches with namespace-specific models.".
+-spec strict_members(list()) -> ok.
+strict_members(Config) ->
+    Client = client(Config),
+    try
+        {ok, Strict} = anthropic_client:copy(Client, #{strict_response_validation => true}),
+        Id = batch_a_id(),
+        Params = #{message_batch_id => Id},
+        {error, {response_validation, {model_error, #{descriptor := <<"MessageBatch">>}}}} =
+            anthropic_client_messages_batches:retrieve(Strict, Id),
+        {error, {response_validation, {model_error, #{descriptor := <<"MessageBatch">>}}}} =
+            anthropic_client_messages_batches:cancel(Strict, Id),
+        {error, {response_validation, {model_error, #{descriptor := <<"DeletedMessageBatch">>}}}} =
+            anthropic_client_messages_batches:delete(Strict, Id),
+        {error, {response_validation, {model_error, #{descriptor := <<"BetaMessageBatch">>}}}} =
+            anthropic_client_beta_messages_batches:retrieve(Strict, Params),
+        {error, {response_validation, {model_error, #{descriptor := <<"BetaMessageBatch">>}}}} =
+            anthropic_client_beta_messages_batches:cancel(Strict, Params),
+        {error,
+            {response_validation, {model_error, #{descriptor := <<"BetaDeletedMessageBatch">>}}}} =
+            anthropic_client_beta_messages_batches:delete(Strict, Params),
+        {error, {response_validation, {model_error, #{descriptor := <<"BetaMessageBatch">>}}}} =
+            anthropic_client_beta_messages_batches:results(Strict, Params),
+        ok
+    after
+        ok = anthropic_client:close(Client)
+    end.
+
+-doc "Strict list accepts omitted cursors and checks malformed items in buffered and Page modes.".
+-spec strict_list(list()) -> ok.
+strict_list(Config) ->
+    Client = client(Config),
+    try
+        {ok, Strict} = anthropic_client:copy(Client, #{strict_response_validation => true}),
+        {ok, #{<<"data">> := []}} = anthropic_client_messages_batches:list(Strict),
+        {error, {response_validation, {model_error, #{descriptor := <<"Messages.BatchPage">>}}}} =
+            anthropic_client_messages_batches:list(Strict),
+        {error,
+            {page_error, #{
+                reason :=
+                    {dispatch,
+                        {response_validation,
+                            {model_error, #{descriptor := <<"Beta.Messages.BatchPage">>}}}}
+            }}} = anthropic_client_beta_messages_batches:list(Strict, #{}, #{mode => page}),
+        ok
+    after
+        ok = anthropic_client:close(Client)
+    end.
+
+-doc "A strict Client validates the lookup and keeps JSONL records with missing model fields.".
+-spec strict_results_jsonl(list()) -> ok.
+strict_results_jsonl(Config) ->
+    Client = client(Config),
+    try
+        {ok, Strict} = anthropic_client:copy(Client, #{strict_response_validation => true}),
+        {ok, [#{<<"custom_id">> := <<"fixture">>}]} =
+            anthropic_client_messages_batches:results(Strict, batch_a_id(), #{}),
+        ok
+    after
+        ok = anthropic_client:close(Client)
+    end.
 
 -doc "a 200 answer gives the batch.".
 retrieve(Config) ->

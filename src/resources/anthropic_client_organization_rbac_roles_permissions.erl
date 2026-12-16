@@ -3,6 +3,8 @@
 
 -module(anthropic_client_organization_rbac_roles_permissions).
 
+-export([list_resource/4]).
+
 -moduledoc "List permissions for one organization RBAC role.".
 
 -export([list/2, list/3]).
@@ -23,8 +25,21 @@ list(Client, Params) ->
 -spec list(
     anthropic_client:client(), list_params(), anthropic_resource_request:batch_list_options()
 ) -> list_result().
-list(Client, #{rbac_role_id := RbacRoleId} = Params, Options) when is_map(Params) ->
+list(Client, Params, Options) ->
+    list_resource(Client, Params, Options, <<"Organization.RBAC.Roles.Permissions.Page">>).
+
+-doc "Dispatch RBAC list using the calling namespace's response model.".
+-spec list_resource(
+    anthropic_client:client(),
+    list_params(),
+    anthropic_resource_request:batch_list_options(),
+    anthropic_schema:descriptor_id()
+) -> list_result().
+list_resource(Client, #{rbac_role_id := RbacRoleId} = Params, Options, Descriptor) when
+    is_map(Params)
+->
     Target = #{
+        response_descriptor => Descriptor,
         template => <<"/v1/organizations/rbac_roles/{rbac_role_id}/permissions">>,
         method => get,
         query_descriptor => <<"Organization.RbacRoles.PermissionListParams">>,
@@ -34,5 +49,5 @@ list(Client, #{rbac_role_id := RbacRoleId} = Params, Options) when is_map(Params
         bindings => #{rbac_role_id => RbacRoleId}, query_params => maps:with([limit, page], Params)
     },
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-list(_, _, _) ->
+list_resource(_, _, _, _) ->
     {error, {invalid_option, rbac_role_id}}.

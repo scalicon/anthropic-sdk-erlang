@@ -42,6 +42,7 @@ list(Client, #{session_id := SessionId, thread_id := ThreadId} = Params, Options
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"Beta.Bedrock.Sessions.Events.Page">>,
         template => <<"/v1/sessions/{session_id}/threads/{thread_id}/events">>,
         method => get,
         query_descriptor => <<"Beta.Bedrock.Sessions.Threads.BedrockEventListParams">>,

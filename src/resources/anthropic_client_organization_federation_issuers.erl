@@ -3,6 +3,10 @@
 
 -module(anthropic_client_organization_federation_issuers).
 
+-export([
+    archive_resource/4, create_resource/4, list_resource/4, retrieve_resource/4, update_resource/4
+]).
+
 -moduledoc "Configure the organization's federated token issuers.".
 
 -export([
@@ -54,16 +58,29 @@ archive(Client, Params) ->
 -spec archive(
     anthropic_client:client(), id_params(), anthropic_resource_request:batch_id_options()
 ) -> result().
-archive(Client, #{federation_issuer_id := FederationIssuerId} = Params, Options) when
+archive(Client, Params, Options) ->
+    archive_resource(Client, Params, Options, <<"FederationIssuer">>).
+
+-doc "Dispatch the Federation archive request with the caller's response model.".
+-spec archive_resource(
+    anthropic_client:client(),
+    id_params(),
+    anthropic_resource_request:batch_id_options(),
+    anthropic_schema:descriptor_id()
+) -> result().
+archive_resource(
+    Client, #{federation_issuer_id := FederationIssuerId} = Params, Options, Descriptor
+) when
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => Descriptor,
         template => <<"/v1/organizations/federation_issuers/{federation_issuer_id}/archive">>,
         method => post
     },
     Input = #{bindings => #{federation_issuer_id => FederationIssuerId}},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-archive(_, _, _) ->
+archive_resource(_, _, _, _) ->
     {error, {invalid_option, federation_issuer_id}}.
 
 -doc "Create an issuer with explicit verification settings with default client options.".
@@ -75,15 +92,28 @@ create(Client, Params) ->
 -spec create(
     anthropic_client:client(), create_params(), anthropic_resource_request:batch_id_options()
 ) -> result().
-create(Client, #{issuer_url := _, name := _} = Params, Options) when is_map(Params) ->
+create(Client, Params, Options) ->
+    create_resource(Client, Params, Options, <<"FederationIssuer">>).
+
+-doc "Dispatch the Federation create request with the caller's response model.".
+-spec create_resource(
+    anthropic_client:client(),
+    create_params(),
+    anthropic_resource_request:batch_id_options(),
+    anthropic_schema:descriptor_id()
+) -> result().
+create_resource(Client, #{issuer_url := _, name := _} = Params, Options, Descriptor) when
+    is_map(Params)
+->
     Target = #{
+        response_descriptor => Descriptor,
         template => <<"/v1/organizations/federation_issuers">>,
         method => post,
         body_descriptor => <<"Organization.Federation.IssuerCreateParams">>
     },
     Input = #{body => maps:without([betas], Params)},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-create(_, _, _) ->
+create_resource(_, _, _, _) ->
     {error, {invalid_option, params}}.
 
 -doc "List the registered federation issuers with default client options.".
@@ -95,8 +125,19 @@ list(Client, Params) ->
 -spec list(
     anthropic_client:client(), list_params(), anthropic_resource_request:batch_list_options()
 ) -> list_result().
-list(Client, Params, Options) when is_map(Params) ->
+list(Client, Params, Options) ->
+    list_resource(Client, Params, Options, <<"Organization.Federation.Issuers.Page">>).
+
+-doc "Dispatch the Federation list request with the caller's response model.".
+-spec list_resource(
+    anthropic_client:client(),
+    list_params(),
+    anthropic_resource_request:batch_list_options(),
+    anthropic_schema:descriptor_id()
+) -> list_result().
+list_resource(Client, Params, Options, Descriptor) when is_map(Params) ->
     Target = #{
+        response_descriptor => Descriptor,
         template => <<"/v1/organizations/federation_issuers">>,
         method => get,
         query_descriptor => <<"Organization.Federation.IssuerListParams">>,
@@ -104,7 +145,7 @@ list(Client, Params, Options) when is_map(Params) ->
     },
     Input = #{query_params => maps:with([include_archived, limit, page], Params)},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-list(_, _, _) ->
+list_resource(_, _, _, _) ->
     {error, {invalid_option, params}}.
 
 -doc "Retrieve one federation issuer with default client options.".
@@ -116,15 +157,29 @@ retrieve(Client, Params) ->
 -spec retrieve(
     anthropic_client:client(), id_params(), anthropic_resource_request:batch_id_options()
 ) -> result().
-retrieve(Client, #{federation_issuer_id := FederationIssuerId} = Params, Options) when
+retrieve(Client, Params, Options) ->
+    retrieve_resource(Client, Params, Options, <<"FederationIssuer">>).
+
+-doc "Dispatch the Federation retrieve request with the caller's response model.".
+-spec retrieve_resource(
+    anthropic_client:client(),
+    id_params(),
+    anthropic_resource_request:batch_id_options(),
+    anthropic_schema:descriptor_id()
+) -> result().
+retrieve_resource(
+    Client, #{federation_issuer_id := FederationIssuerId} = Params, Options, Descriptor
+) when
     is_map(Params)
 ->
     Target = #{
-        template => <<"/v1/organizations/federation_issuers/{federation_issuer_id}">>, method => get
+        response_descriptor => Descriptor,
+        template => <<"/v1/organizations/federation_issuers/{federation_issuer_id}">>,
+        method => get
     },
     Input = #{bindings => #{federation_issuer_id => FederationIssuerId}},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-retrieve(_, _, _) ->
+retrieve_resource(_, _, _, _) ->
     {error, {invalid_option, federation_issuer_id}}.
 
 -doc "Update a federation issuer's configuration with default client options.".
@@ -136,10 +191,23 @@ update(Client, Params) ->
 -spec update(
     anthropic_client:client(), update_params(), anthropic_resource_request:batch_id_options()
 ) -> result().
-update(Client, #{federation_issuer_id := FederationIssuerId} = Params, Options) when
+update(Client, Params, Options) ->
+    update_resource(Client, Params, Options, <<"FederationIssuer">>).
+
+-doc "Dispatch the Federation update request with the caller's response model.".
+-spec update_resource(
+    anthropic_client:client(),
+    update_params(),
+    anthropic_resource_request:batch_id_options(),
+    anthropic_schema:descriptor_id()
+) -> result().
+update_resource(
+    Client, #{federation_issuer_id := FederationIssuerId} = Params, Options, Descriptor
+) when
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => Descriptor,
         template => <<"/v1/organizations/federation_issuers/{federation_issuer_id}">>,
         method => post,
         body_descriptor => <<"Organization.Federation.IssuerUpdateParams">>
@@ -149,5 +217,5 @@ update(Client, #{federation_issuer_id := FederationIssuerId} = Params, Options) 
         body => maps:without([federation_issuer_id, betas], Params)
     },
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-update(_, _, _) ->
+update_resource(_, _, _, _) ->
     {error, {invalid_option, federation_issuer_id}}.

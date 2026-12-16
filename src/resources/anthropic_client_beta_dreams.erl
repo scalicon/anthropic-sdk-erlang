@@ -71,7 +71,8 @@ create(Client, #{inputs := _, model := _} = Params, Options) ->
         method => post,
         path => <<"/v1/dreams">>,
         mode => parsed,
-        descriptor => <<"DreamCreateParams">>
+        descriptor => <<"DreamCreateParams">>,
+        response_descriptor => <<"BetaDream">>
     },
     case
         anthropic_resource_request:with_betas(
@@ -97,7 +98,10 @@ list(Client, Params) ->
 -spec list(anthropic_client:client(), list_params(), list_options()) -> list_result().
 list(Client, Params, Options) when is_map(Params) ->
     Target = #{
-        path => <<"/v1/dreams">>, query_descriptor => <<"DreamListParams">>, page => page_cursor
+        path => <<"/v1/dreams">>,
+        query_descriptor => <<"DreamListParams">>,
+        page => page_cursor,
+        response_descriptor => <<"Beta.Dreams.Page">>
     },
     case
         anthropic_resource_request:with_betas(
@@ -134,7 +138,13 @@ member(Client, Target, #{dream_id := Id} = Params, Options) ->
         )
     of
         {ok, Resolved} ->
-            anthropic_resource_request:member(Client, Target, #{dream_id => Id}, none, Resolved);
+            anthropic_resource_request:member(
+                Client,
+                Target#{response_descriptor => <<"BetaDream">>},
+                #{dream_id => Id},
+                none,
+                Resolved
+            );
         {error, _} = Error ->
             Error
     end;

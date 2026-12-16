@@ -35,7 +35,9 @@ create(Client, Params) ->
 create(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_skills:create(Client, maps:remove(betas, Params), Resolved);
+            anthropic_client_skills:create_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"BetaSkill">>
+            );
         {error, _} = Error ->
             Error
     end;
@@ -52,7 +54,9 @@ list(Client, Params) ->
 list(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_skills:list(Client, maps:remove(betas, Params), Resolved);
+            anthropic_client_skills:list_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"Beta.Skills.Page">>
+            );
         {error, _} = Error ->
             Error
     end;
@@ -69,7 +73,9 @@ retrieve(Client, Params) ->
 retrieve(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_skills:retrieve(Client, maps:remove(betas, Params), Resolved);
+            anthropic_client_skills:member(Client, maps:remove(betas, Params), Resolved, #{
+                method => get, response_descriptor => <<"BetaSkill">>
+            });
         {error, _} = Error ->
             Error
     end;
@@ -86,7 +92,9 @@ delete(Client, Params) ->
 delete(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_skills:delete(Client, maps:remove(betas, Params), Resolved);
+            anthropic_client_skills:member(Client, maps:remove(betas, Params), Resolved, #{
+                method => delete, response_descriptor => <<"BetaDeletedSkill">>
+            });
         {error, _} = Error ->
             Error
     end;

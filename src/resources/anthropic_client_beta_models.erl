@@ -54,7 +54,7 @@ retrieve(Client, Params) ->
 retrieve(Client, #{model_id := Id} = Params, Options) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_models:retrieve(Client, #{model_id => Id}, Resolved);
+            anthropic_client_models:retrieve_resource(Client, Id, Resolved, <<"BetaModelInfo">>);
         {error, _} = Error ->
             Error
     end;

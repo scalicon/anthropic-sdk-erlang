@@ -77,7 +77,12 @@ archive(Client, #{agent_id := Id} = Params, Options) when is_map(Params) ->
         betas => maps:get(betas, Params, omit)
     },
     Request = fun(View, Path, Resolved) ->
-        Target = #{method => post, path => Path, mode => parsed},
+        Target = #{
+            method => post,
+            path => Path,
+            mode => parsed,
+            response_descriptor => <<"BetaManagedAgentsAgent">>
+        },
         anthropic_resource_request:dispatch(View, Target, none, Resolved, none)
     end,
     anthropic_resource_request:with_endpoint(Client, Endpoint, Options, Request);
@@ -100,7 +105,11 @@ create(Client, #{model := _, name := _} = Params, Options) when is_map(Params) -
     Body = maps:remove(betas, Params),
     Request = fun(View, Path, Resolved) ->
         Target = #{
-            method => post, path => Path, mode => parsed, descriptor => <<"AgentCreateParams">>
+            method => post,
+            path => Path,
+            mode => parsed,
+            descriptor => <<"AgentCreateParams">>,
+            response_descriptor => <<"BetaManagedAgentsAgent">>
         },
         anthropic_resource_request:dispatch(View, Target, Body, Resolved, none)
     end,
@@ -123,7 +132,12 @@ list(Client, Params, Options) when is_map(Params) ->
     },
     Fields = maps:remove(betas, Params),
     Request = fun(View, Path, Resolved) ->
-        Target = #{path => Path, query_descriptor => <<"AgentListParams">>, page => page_cursor},
+        Target = #{
+            path => Path,
+            query_descriptor => <<"AgentListParams">>,
+            page => page_cursor,
+            response_descriptor => <<"Beta.Agents.Page">>
+        },
         anthropic_resource_request:list_endpoint(View, Target, Fields, Resolved)
     end,
     anthropic_resource_request:with_endpoint(Client, Endpoint, Options, Request);
@@ -148,7 +162,13 @@ retrieve(Client, #{agent_id := Id} = Params, Options) when is_map(Params) ->
     Request = fun(View, Path, Resolved) ->
         case anthropic_resource_request:query_fields(<<"AgentRetrieveParams">>, Fields) of
             {ok, Query} ->
-                Target = #{method => get, path => Path, mode => parsed, query => Query},
+                Target = #{
+                    method => get,
+                    path => Path,
+                    mode => parsed,
+                    query => Query,
+                    response_descriptor => <<"BetaManagedAgentsAgent">>
+                },
                 anthropic_resource_request:dispatch(View, Target, none, Resolved, none);
             {error, _} = Error ->
                 Error
@@ -175,7 +195,11 @@ update(Client, #{agent_id := Id} = Params, Options) when is_map(Params) ->
     Body = maps:without([agent_id, betas], Params),
     Request = fun(View, Path, Resolved) ->
         Target = #{
-            method => post, path => Path, mode => parsed, descriptor => <<"AgentUpdateParams">>
+            method => post,
+            path => Path,
+            mode => parsed,
+            descriptor => <<"AgentUpdateParams">>,
+            response_descriptor => <<"BetaManagedAgentsAgent">>
         },
         anthropic_resource_request:dispatch(View, Target, Body, Resolved, none)
     end,

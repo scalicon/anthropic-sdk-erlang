@@ -62,6 +62,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, #{session_id := SessionId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.Sessions.Events.Page">>,
         required_beta => <<"managed-agents-2026-04-01">>,
         template => <<"/v1/sessions/{session_id}/events">>,
         method => get,
@@ -129,6 +130,7 @@ send(Client, Params) ->
     result().
 send(Client, #{session_id := SessionId, events := _} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsSendSessionEvents">>,
         required_beta => <<"managed-agents-2026-04-01">>,
         template => <<"/v1/sessions/{session_id}/events">>,
         method => post,

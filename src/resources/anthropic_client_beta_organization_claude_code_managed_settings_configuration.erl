@@ -28,6 +28,7 @@ retrieve(Client, Params) ->
 ) -> result().
 retrieve(Client, Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaClaudeCodeManagedSettingsConfiguration">>,
         template => <<"/v1/organizations/claude_code/managed_settings/configuration">>,
         method => get,
         required_beta => <<"ce-claude-code-managed-settings-2026-10-06">>
@@ -48,6 +49,7 @@ update(Client, Params) ->
 ) -> result().
 update(Client, Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaClaudeCodeManagedSettingsConfiguration">>,
         template => <<"/v1/organizations/claude_code/managed_settings/configuration">>,
         method => post,
         body_descriptor => <<"ConfigurationUpdateParams">>,

@@ -43,6 +43,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, #{starting_at := _} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.Organization.Analytics.UsageUsersItem.Page">>,
         template => <<"/v1/organizations/analytics/user_usage_report">>,
         method => get,
         query_descriptor => <<"UserUsageReportListParams">>,

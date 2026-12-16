@@ -27,7 +27,8 @@ create(Client, #{user_profile_id := Id, action := Action}, Options) ->
                 method => post,
                 path => Path,
                 mode => parsed,
-                descriptor => <<"UserProfiles.ActionURLCreateParams">>
+                descriptor => <<"UserProfiles.ActionURLCreateParams">>,
+                response_descriptor => <<"UserProfileActionURL">>
             },
             anthropic_resource_request:dispatch(Client, Target, #{action => Action}, Options, none);
         {error, _} = Error ->

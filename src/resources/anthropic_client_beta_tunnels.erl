@@ -40,6 +40,7 @@ archive(Client, Params) ->
 ) -> result().
 archive(Client, #{tunnel_id := TunnelId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaTunnel">>,
         required_beta => <<"mcp-tunnels-2026-06-22">>,
         template => <<"/v1/tunnels/{tunnel_id}/archive">>,
         method => post
@@ -60,6 +61,7 @@ create(Client, Params) ->
 ) -> result().
 create(Client, Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaTunnel">>,
         required_beta => <<"mcp-tunnels-2026-06-22">>,
         template => <<"/v1/tunnels">>,
         method => post,
@@ -81,6 +83,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.Tunnels.Page">>,
         required_beta => <<"mcp-tunnels-2026-06-22">>,
         template => <<"/v1/tunnels">>,
         method => get,
@@ -106,6 +109,7 @@ retrieve(Client, Params) ->
 ) -> result().
 retrieve(Client, #{tunnel_id := TunnelId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaTunnel">>,
         required_beta => <<"mcp-tunnels-2026-06-22">>,
         template => <<"/v1/tunnels/{tunnel_id}">>,
         method => get
@@ -126,6 +130,7 @@ reveal_token(Client, Params) ->
 ) -> result().
 reveal_token(Client, #{tunnel_id := TunnelId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaTunnelToken">>,
         required_beta => <<"mcp-tunnels-2026-06-22">>,
         template => <<"/v1/tunnels/{tunnel_id}/reveal_token">>,
         method => post
@@ -146,6 +151,7 @@ rotate_token(Client, Params) ->
 ) -> result().
 rotate_token(Client, #{tunnel_id := TunnelId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaTunnelToken">>,
         required_beta => <<"mcp-tunnels-2026-06-22">>,
         template => <<"/v1/tunnels/{tunnel_id}/rotate_token">>,
         method => post,

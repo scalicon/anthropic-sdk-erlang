@@ -46,8 +46,11 @@ approve(Client, Params) ->
 approve(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_spend_limits_increase_requests:approve(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_spend_limits_increase_requests:approve_resource(
+                Client,
+                maps:remove(betas, Params),
+                Resolved,
+                <<"Beta.Organization.SpendLimits.IncreaseRequestApproveResponse">>
             );
         {error, _} = Error ->
             Error
@@ -66,8 +69,8 @@ deny(Client, Params) ->
 deny(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_spend_limits_increase_requests:deny(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_spend_limits_increase_requests:deny_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"BetaSpendLimitIncreaseRequest">>
             );
         {error, _} = Error ->
             Error
@@ -87,8 +90,11 @@ list(Client, Params) ->
 list(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_spend_limits_increase_requests:list(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_spend_limits_increase_requests:list_resource(
+                Client,
+                maps:remove(betas, Params),
+                Resolved,
+                <<"Beta.Organization.SpendLimits.IncreaseRequests.Page">>
             );
         {error, _} = Error ->
             Error
@@ -108,8 +114,8 @@ retrieve(Client, Params) ->
 retrieve(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_spend_limits_increase_requests:retrieve(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_spend_limits_increase_requests:retrieve_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"BetaSpendLimitIncreaseRequest">>
             );
         {error, _} = Error ->
             Error

@@ -62,6 +62,7 @@ create(Client, Params) ->
 ) -> result().
 create(Client, #{endpoint_url := _, workspaces := _} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaTelemetryDestination">>,
         template => <<"/v1/organizations/telemetry_destinations">>,
         method => post,
         body_descriptor => <<"TelemetryDestinationCreateParams">>,
@@ -82,6 +83,7 @@ delete(Client, Params) ->
     result().
 delete(Client, #{destination_id := DestinationId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaDeletedTelemetryDestination">>,
         template => <<"/v1/organizations/telemetry_destinations/{destination_id}">>,
         method => delete,
         required_beta => <<"telemetry-destinations-2026-08-11">>
@@ -104,6 +106,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.Organization.TelemetryDestinations.Page">>,
         template => <<"/v1/organizations/telemetry_destinations">>,
         method => get,
         query_descriptor => <<"TelemetryDestinationListParams">>,
@@ -129,6 +132,7 @@ retrieve(Client, Params) ->
 ) -> result().
 retrieve(Client, #{destination_id := DestinationId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaTelemetryDestination">>,
         template => <<"/v1/organizations/telemetry_destinations/{destination_id}">>,
         method => get,
         required_beta => <<"telemetry-destinations-2026-08-11">>
@@ -150,6 +154,7 @@ test(Client, Params) ->
     result().
 test(Client, #{destination_id := DestinationId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaTelemetryDestinationTestResponse">>,
         template => <<"/v1/organizations/telemetry_destinations/{destination_id}/test">>,
         method => post,
         required_beta => <<"telemetry-destinations-2026-08-11">>
@@ -172,6 +177,7 @@ update(Client, Params) ->
 ) -> result().
 update(Client, #{destination_id := DestinationId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaTelemetryDestination">>,
         template => <<"/v1/organizations/telemetry_destinations/{destination_id}">>,
         method => post,
         body_descriptor => <<"TelemetryDestinationUpdateParams">>,

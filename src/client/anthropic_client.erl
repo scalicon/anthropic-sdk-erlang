@@ -81,6 +81,7 @@ Client configuration for the Anthropic API.
     inline_source_limits => anthropic_inline_source:limits(),
     transport => anthropic_transport_adapter:adapter(),
     tracing => anthropic_http:tracing(),
+    strict_response_validation => boolean(),
     middleware => [anthropic_http:middleware()],
     auth_mode := bearer | legacy_x_api_key,
     default_headers := [header()],
@@ -111,6 +112,7 @@ Client configuration for the Anthropic API.
     inline_source_limits => anthropic_inline_source:limits(),
     transport => anthropic_transport_adapter:adapter(),
     tracing => anthropic_http:tracing(),
+    strict_response_validation => boolean(),
     middleware => [anthropic_http:middleware()],
     webhook_key => string() | undefined,
     auth_mode => bearer | legacy_x_api_key,
@@ -668,9 +670,49 @@ platform_headers(_) ->
 -spec webhook_key(client()) -> string() | undefined.
 webhook_key(Client) -> maps:get(webhook_key, config(Client), undefined).
 
--doc "Dispatch a typed buffered request, optionally including observed response metadata.".
+-doc "Dispatch a request and apply strict response validation when a response descriptor is known.".
 -spec request(client(), anthropic_http:api_request()) -> anthropic_http:dispatch_result().
-request(Client, Request) -> anthropic_http:dispatch(Client, Request).
+request(Client, #{response_descriptor := Descriptor} = Request) ->
+    Wire = maps:remove(response_descriptor, Request),
+    case snapshot(Client, erlang:monotonic_time(millisecond) + ?CALL_MS) of
+        {ok, #{strict_response_validation := true}} ->
+            validate_response(
+                anthropic_http:dispatch(Client, Wire), maps:get(mode, Wire, parsed), Descriptor
+            );
+        {ok, _} ->
+            anthropic_http:dispatch(Client, Wire);
+        {error, _} = Error ->
+            Error
+    end;
+request(Client, Request) ->
+    anthropic_http:dispatch(Client, Request).
+
+-doc "Validate decoded data without replacing the existing public response representation.".
+-spec validate_response(
+    anthropic_http:dispatch_result(),
+    parsed | with_metadata | raw | lazy,
+    anthropic_schema:descriptor_id()
+) -> anthropic_http:dispatch_result().
+validate_response({ok, Response}, raw, _) ->
+    {ok, anthropic_response:with_default_validation(Response, strict)};
+validate_response({ok, Value} = Outcome, parsed, Descriptor) ->
+    validate_response_value(Value, Outcome, Descriptor);
+validate_response({ok, #{value := Value}} = Outcome, with_metadata, Descriptor) ->
+    validate_response_value(Value, Outcome, Descriptor);
+validate_response(Outcome, _, _) ->
+    Outcome.
+
+-doc "Preserve a successful parsed response or report the exact response model failure.".
+-spec validate_response_value(
+    term(),
+    anthropic_http:dispatch_result(),
+    anthropic_schema:descriptor_id()
+) -> anthropic_http:dispatch_result().
+validate_response_value(Value, Outcome, Descriptor) ->
+    case anthropic_model:construct(Descriptor, Value, #{validation => strict}) of
+        {ok, _} -> Outcome;
+        {error, Reason} -> {error, {response_validation, Reason}}
+    end.
 
 -doc "Fetch a first page and retain the immutable Client view for explicit continuation.".
 -spec get_api_list(client(), anthropic_page:get_api_list_options()) ->
@@ -765,6 +807,10 @@ check_opts(
         Error
      || {false, Error} <- [
             {valid_transport(Client), <<"Invalid transport adapter">>},
+            {
+                is_boolean(maps:get(strict_response_validation, Client, false)),
+                <<"Invalid strict_response_validation">>
+            },
             {
                 anthropic_body:valid_limits(maps:get(body_limits, Client, #{})),
                 <<"Invalid body_limits">>

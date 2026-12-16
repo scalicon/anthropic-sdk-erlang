@@ -6,7 +6,7 @@
 -moduledoc "Exercise MCP projections and an isolated borrowed adapter protocol.".
 
 -export([all/0, convert_resources/1, convert_tool_results/1, borrowed_call/1, borrowed_owner_down/1]).
--export([description_presence/1]).
+-export([description_presence/1, content_and_file_boundaries/1]).
 
 -doc "Return the isolated conversion cases.".
 -spec all() ->
@@ -15,7 +15,8 @@
         | convert_tool_results
         | borrowed_call
         | borrowed_owner_down
-        | description_presence,
+        | description_presence
+        | content_and_file_boundaries,
         ...
     ].
 all() ->
@@ -24,8 +25,78 @@ all() ->
         convert_tool_results,
         borrowed_call,
         borrowed_owner_down,
-        description_presence
+        description_presence,
+        content_and_file_boundaries
     ].
+
+-doc "Preserve every supported image MIME and cache marker, and reject unsupported values without fallback.".
+-spec content_and_file_boundaries(list()) -> ok.
+content_and_file_boundaries(_) ->
+    Cache = #{type => <<"ephemeral">>, ttl => <<"5m">>},
+    Options = #{cache_control => Cache},
+    Mimes = [<<"image/png">>, <<"image/jpeg">>, <<"image/gif">>, <<"image/webp">>],
+    lists:foreach(
+        fun(Mime) ->
+            Image = #{type => image, data => <<"pass-through">>, mime_type => Mime},
+            Resource = #{uri => <<"file:///image">>, mime_type => Mime, blob => <<"pass-through">>},
+            Projected = #{
+                type => image,
+                cache_control => Cache,
+                source => #{type => base64, data => <<"pass-through">>, media_type => Mime}
+            },
+            {ok, Projected} = anthropic_mcp:mcp_content(Image, Options),
+            {ok, #{role := <<"user">>, content := [Projected]}} =
+                anthropic_mcp:mcp_message(#{role => <<"user">>, content => Image}, Options),
+            {ok, Projected} = anthropic_mcp:mcp_resource_to_content(
+                #{contents => [Resource]}, Options
+            ),
+            Uncached = maps:remove(cache_control, Projected),
+            Null = #{cache_control => null},
+            {ok, Uncached} = anthropic_mcp:mcp_content(Image, Null),
+            {ok, #{role := <<"user">>, content := [Uncached]}} =
+                anthropic_mcp:mcp_message(#{role => <<"user">>, content => Image}, Null),
+            {ok, Uncached} = anthropic_mcp:mcp_resource_to_content(#{contents => [Resource]}, Null),
+            {error, {invalid_mcp_value, resource_payload}} = anthropic_mcp:mcp_resource_to_content(
+                #{
+                    contents => [
+                        #{uri => <<"file:///image">>, mime_type => Mime, text => <<"not a blob">>}
+                    ]
+                }
+            )
+        end,
+        Mimes
+    ),
+    {error, {unsupported_mcp_value, resource_link}} = anthropic_mcp:mcp_content(#{
+        type => resource_link
+    }),
+    {error, {unsupported_mcp_value, mime_type}} = anthropic_mcp:mcp_content(#{
+        type => image, data => <<"fixture">>, mime_type => <<"image/svg+xml">>
+    }),
+    {error, {invalid_mcp_value, utf8}} =
+        anthropic_mcp:mcp_content(#{type => text, text => <<255>>}),
+    {error, {unsupported_mcp_value, no_supported_resource}} = anthropic_mcp:mcp_resource_to_content(
+        #{
+            contents => [
+                #{uri => <<"file:///audio">>, mime_type => <<"audio/wav">>, blob => <<"AA==">>}
+            ]
+        }
+    ),
+    {error, {unsupported_mcp_value, empty_contents}} =
+        anthropic_mcp:mcp_resource_to_content(#{contents => []}),
+    {ok, #{bytes := <<"raw">>, filename := <<"a%20b">>} = File} =
+        anthropic_mcp:mcp_resource_to_file(#{
+            contents => [
+                #{uri => <<"file:///a%20b#fragment">>, text => <<"raw">>},
+                #{uri => <<"file:///unused">>, text => <<"wrong">>}
+            ]
+        }),
+    false = maps:is_key(media_type, File),
+    {ok, #{bytes := <<"raw">>} = Nameless} =
+        anthropic_mcp:mcp_resource_to_file(#{
+            contents => [#{uri => <<"https://fixture.invalid">>, text => <<"raw">>}]
+        }),
+    false = maps:is_key(filename, Nameless),
+    ok.
 
 -doc "A beta MCP tool may send a null description, and omission has distinct presence.".
 -spec description_presence(list()) -> ok.
@@ -95,8 +166,38 @@ borrowed_call(_) ->
     Owner = self(),
     Adapter = spawn_link(fun() -> adapter(Owner) end),
     Definition = #{name => <<"fixture_tool">>, input_schema => #{<<"type">> => <<"object">>}},
-    {ok, Tool} = anthropic_mcp:mcp_tool(Definition, #{adapter => Adapter}, #{strict => false}),
+    {ok, Tool} = anthropic_mcp:mcp_tool(Definition, #{adapter => Adapter}, #{
+        strict => false,
+        defer_loading => null,
+        cache_control => null,
+        allowed_callers => null,
+        eager_input_streaming => null,
+        input_examples => null
+    }),
     try
+        Wire = Definition#{description => <<>>, strict => false},
+        Wire = anthropic_mcp:definition(Tool),
+        Cache = #{type => <<"ephemeral">>, ttl => <<"5m">>},
+        Callers = [
+            direct, code_execution_20250825, code_execution_20260120, code_execution_20260521
+        ],
+        ToolOptions = #{
+            cache_control => Cache,
+            allowed_callers => Callers,
+            defer_loading => true,
+            eager_input_streaming => false,
+            input_examples => [#{<<"mode">> => <<"ok">>}],
+            strict => true
+        },
+        Documented = Definition#{description => <<"fixture description">>},
+        {ok, Configured} = anthropic_mcp:mcp_tool(Documented, #{adapter => Adapter}, ToolOptions),
+        ExpectedCallers = [atom_to_binary(Value) || Value <- Callers],
+        Expected = maps:merge(Documented, ToolOptions#{allowed_callers := ExpectedCallers}),
+        Expected = anthropic_mcp:definition(Configured),
+        {ok, Empty} = anthropic_mcp:mcp_tool(Definition, #{adapter => Adapter}, #{
+            allowed_callers => [], input_examples => []
+        }),
+        #{allowed_callers := [], input_examples := []} = anthropic_mcp:definition(Empty),
         {ok, <<"{\"seen\":true}">>} = anthropic_mcp:call_tool(Tool, #{<<"mode">> => <<"ok">>}, #{}),
         {error, {protocol_error, -32602}} =
             anthropic_mcp:call_tool(Tool, #{<<"mode">> => <<"error">>}, #{}),

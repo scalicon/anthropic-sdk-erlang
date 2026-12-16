@@ -46,7 +46,8 @@ discovering or closing an MCP session.
     | #{type := resource, resource := resource()}
     | #{type := audio | resource_link}.
 -type cache_control() :: #{type := binary(), ttl => binary()}.
--type content_options() :: #{cache_control => cache_control()}.
+-type content_options() :: #{cache_control => cache_control() | null}.
+-type projected_options() :: #{cache_control => cache_control()}.
 -type projected_content() ::
     #{type := text, text := binary(), cache_control => cache_control()}
     | projected_media().
@@ -54,7 +55,8 @@ discovering or closing an MCP session.
     type := image | document, source := source(), cache_control => cache_control()
 }.
 -type source() :: #{type := base64 | text, data := binary(), media_type := binary()}.
--type prompt() :: #{role := binary(), content := content()}.
+-type role() :: <<_:32>> | <<_:72>>.
+-type prompt() :: #{role := role(), content := content()}.
 -type file_value() :: #{bytes := binary(), filename => binary(), media_type => binary()}.
 -type tool_value() :: #{
     content := [content()],
@@ -77,6 +79,14 @@ discovering or closing an MCP session.
 -type allowed_caller() ::
     direct | code_execution_20250825 | code_execution_20260120 | code_execution_20260521.
 -type tool_options() :: #{
+    cache_control => cache_control() | null,
+    defer_loading => boolean() | null,
+    allowed_callers => [allowed_caller()] | null,
+    eager_input_streaming => boolean() | null,
+    input_examples => [json_object()] | null,
+    strict => boolean() | null
+}.
+-type wire_options() :: #{
     cache_control => cache_control(),
     defer_loading => boolean(),
     allowed_callers => [allowed_caller()],
@@ -86,7 +96,7 @@ discovering or closing an MCP session.
 }.
 -type session() :: #{adapter := pid()}.
 -type runnable_tool() :: #{
-    definition := tool_definition(), options := tool_options(), session := session()
+    definition := tool_definition(), options := wire_options(), session := session()
 }.
 -type call_options() :: #{deadline => integer() | infinity, cancel_ref => reference()}.
 -type call_context() :: #{ref := reference(), reply_to := pid(), deadline := integer() | infinity}.
@@ -132,8 +142,14 @@ mcp_tool(Definition, #{adapter := Adapter} = Session, Options) when
     case validate_definition(Definition) of
         ok ->
             case validate_tool_options(Options) of
-                ok -> {ok, #{definition => Definition, options => Options, session => Session}};
-                {error, _} = Error -> Error
+                ok ->
+                    {ok, #{
+                        definition => Definition,
+                        options => maps:filter(fun(_, V) -> V =/= null end, Options),
+                        session => Session
+                    }};
+                {error, _} = Error ->
+                    Error
             end;
         {error, _} = Error ->
             Error
@@ -217,6 +233,10 @@ validate_tool_options(_) ->
 
 -doc "Validate supported named options with their native Erlang values.".
 -spec valid_tool_option(term(), term()) -> boolean().
+valid_tool_option(Key, null) ->
+    lists:member(Key, [
+        cache_control, defer_loading, allowed_callers, eager_input_streaming, input_examples, strict
+    ]);
 valid_tool_option(cache_control, Value) ->
     valid_options(#{cache_control => Value});
 valid_tool_option(Key, Value) when
@@ -376,20 +396,22 @@ mcp_content(Content) ->
 -spec mcp_content(content(), content_options()) -> content_result().
 mcp_content(Content, Options) ->
     case valid_options(Options) of
-        true -> content_block(Content, Options);
+        true -> content_block(Content, projected_options(Options));
         false -> invalid(options)
     end.
 
 -doc "Convert one MCP prompt message with default cache options.".
 -spec mcp_message(prompt()) ->
-    {ok, #{role := binary(), content := [projected_content(), ...]}} | {error, mcp_error()}.
+    {ok, #{role := role(), content := [projected_content(), ...]}} | {error, mcp_error()}.
 mcp_message(Message) ->
     mcp_message(Message, #{}).
 
 -doc "Keep the prompt role and wrap the projected MCP content in a list.".
 -spec mcp_message(prompt(), content_options()) ->
-    {ok, #{role := binary(), content := [projected_content(), ...]}} | {error, mcp_error()}.
-mcp_message(#{role := Role, content := Content}, Options) when is_binary(Role) ->
+    {ok, #{role := role(), content := [projected_content(), ...]}} | {error, mcp_error()}.
+mcp_message(#{role := Role, content := Content}, Options) when
+    Role =:= <<"user">>; Role =:= <<"assistant">>
+->
     case mcp_content(Content, Options) of
         {ok, Block} -> {ok, #{role => Role, content => [Block]}};
         {error, _} = Error -> Error
@@ -408,7 +430,7 @@ mcp_resource_to_content(#{contents := []}, _) ->
     unsupported(empty_contents);
 mcp_resource_to_content(#{contents := Contents}, Options) when is_list(Contents) ->
     case valid_options(Options) of
-        true -> select_resource(Contents, Options);
+        true -> select_resource(Contents, projected_options(Options));
         false -> invalid(options)
     end;
 mcp_resource_to_content(_, _) ->
@@ -451,16 +473,27 @@ tool_result(_) ->
 valid_options(Options) when is_map(Options) ->
     case maps:to_list(Options) of
         [] -> true;
+        [{cache_control, null}] -> true;
         [{cache_control, #{type := Type}}] -> is_binary(Type);
         _ -> false
     end;
 valid_options(_) ->
     false.
 
+-doc "Treat an explicit null cache option as absent, matching the pinned helpers.".
+-spec projected_options(content_options()) -> projected_options().
+projected_options(#{cache_control := null}) ->
+    #{};
+projected_options(Options) ->
+    Options.
+
 -doc "Convert the supported protocol content variants.".
--spec content_block(content(), content_options()) -> content_result().
+-spec content_block(content(), projected_options()) -> content_result().
 content_block(#{type := text, text := Text}, Options) when is_binary(Text) ->
-    {ok, maps:merge(#{type => text, text => Text}, Options)};
+    case unicode:characters_to_binary(Text) of
+        Text -> {ok, maps:merge(#{type => text, text => Text}, Options)};
+        _ -> invalid(utf8)
+    end;
 content_block(#{type := image, mime_type := Mime, data := Data}, Options) when is_binary(Data) ->
     case is_image(Mime) of
         true -> document(image, base64, Mime, Data, Options);
@@ -476,7 +509,7 @@ content_block(_, _) ->
     invalid(shape).
 
 -doc "Select by MIME type without retrying another resource after a conversion failure.".
--spec select_resource([resource()], content_options()) -> media_result().
+-spec select_resource([resource()], projected_options()) -> media_result().
 select_resource([], _) ->
     unsupported(no_supported_resource);
 select_resource([Resource | Rest], Options) when is_map(Resource) ->
@@ -503,7 +536,7 @@ resource_kind(Mime) ->
     end.
 
 -doc "Retain supported binary media as base64 and decode text resources as UTF-8.".
--spec resource_block(resource(), mime_type(), content_options()) -> media_result().
+-spec resource_block(resource(), mime_type(), projected_options()) -> media_result().
 resource_block(Resource, Mime, Options) ->
     case {resource_kind(Mime), Resource} of
         {image, #{blob := Data}} when is_binary(Data) ->
@@ -527,7 +560,7 @@ resource_block(Resource, Mime, Options) ->
     end.
 
 -doc "Construct a media projection while preserving the original base64 for binary media.".
--spec document(image | document, base64 | text, binary(), binary(), content_options()) ->
+-spec document(image | document, base64 | text, binary(), binary(), projected_options()) ->
     {ok, projected_media()}.
 document(Type, Encoding, Mime, Data, Options) ->
     {ok,

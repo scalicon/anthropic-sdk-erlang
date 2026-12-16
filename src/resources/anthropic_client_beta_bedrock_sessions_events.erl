@@ -47,6 +47,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, #{session_id := SessionId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.Bedrock.Sessions.Events.Page">>,
         template => <<"/v1/sessions/{session_id}/events">>,
         method => get,
         query_descriptor => <<"Beta.Bedrock.Sessions.BedrockEventListParams">>,
@@ -114,6 +115,7 @@ send(Client, Params) ->
     result().
 send(Client, #{session_id := SessionId, events := _} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsSendBedrockSessionEvents">>,
         template => <<"/v1/sessions/{session_id}/events">>,
         method => post,
         body_descriptor => <<"BedrockEventSendParams">>,

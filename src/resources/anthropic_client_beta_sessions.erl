@@ -70,7 +70,8 @@ archive(Client, #{session_id := SessionId} = Params, Options) when is_map(Params
     Target = #{
         required_beta => <<"managed-agents-2026-04-01">>,
         template => <<"/v1/sessions/{session_id}/archive">>,
-        method => post
+        method => post,
+        response_descriptor => <<"BetaManagedAgentsSession">>
     },
     Input = #{bindings => #{session_id => SessionId}, betas => maps:get(betas, Params, omit)},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
@@ -91,7 +92,8 @@ create(Client, #{agent := _, environment_id := _} = Params, Options) when is_map
         required_beta => <<"managed-agents-2026-04-01">>,
         template => <<"/v1/sessions">>,
         method => post,
-        body_descriptor => <<"SessionCreateParams">>
+        body_descriptor => <<"SessionCreateParams">>,
+        response_descriptor => <<"BetaManagedAgentsSession">>
     },
     Input = #{body => maps:without([betas], Params), betas => maps:get(betas, Params, omit)},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
@@ -110,7 +112,8 @@ delete(Client, #{session_id := SessionId} = Params, Options) when is_map(Params)
     Target = #{
         required_beta => <<"managed-agents-2026-04-01">>,
         template => <<"/v1/sessions/{session_id}">>,
-        method => delete
+        method => delete,
+        response_descriptor => <<"BetaManagedAgentsDeletedSession">>
     },
     Input = #{bindings => #{session_id => SessionId}, betas => maps:get(betas, Params, omit)},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
@@ -132,6 +135,7 @@ list(Client, Params, Options) when is_map(Params) ->
         template => <<"/v1/sessions">>,
         method => get,
         query_descriptor => <<"SessionListParams">>,
+        response_descriptor => <<"Wire.BetaManagedAgentsListSessions">>,
         page => bidirectional
     },
     Input = #{
@@ -172,7 +176,8 @@ retrieve(Client, #{session_id := SessionId} = Params, Options) when is_map(Param
     Target = #{
         required_beta => <<"managed-agents-2026-04-01">>,
         template => <<"/v1/sessions/{session_id}">>,
-        method => get
+        method => get,
+        response_descriptor => <<"BetaManagedAgentsSession">>
     },
     Input = #{bindings => #{session_id => SessionId}, betas => maps:get(betas, Params, omit)},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
@@ -193,7 +198,8 @@ update(Client, #{session_id := SessionId} = Params, Options) when is_map(Params)
         required_beta => <<"managed-agents-2026-04-01">>,
         template => <<"/v1/sessions/{session_id}">>,
         method => post,
-        body_descriptor => <<"SessionUpdateParams">>
+        body_descriptor => <<"SessionUpdateParams">>,
+        response_descriptor => <<"BetaManagedAgentsSession">>
     },
     Input = #{
         bindings => #{session_id => SessionId},

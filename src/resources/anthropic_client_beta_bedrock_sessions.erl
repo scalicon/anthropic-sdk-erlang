@@ -69,6 +69,7 @@ archive(Client, Params) ->
 ) -> result().
 archive(Client, #{session_id := SessionId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsBedrockSession">>,
         template => <<"/v1/sessions/{session_id}/archive">>,
         method => post,
         required_beta => <<"managed-agents-2026-04-01">>
@@ -89,6 +90,7 @@ create(Client, Params) ->
 ) -> result().
 create(Client, #{agent := _, environment_id := _} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsBedrockSession">>,
         template => <<"/v1/sessions">>,
         method => post,
         body_descriptor => <<"BedrockSessionCreateParams">>,
@@ -109,6 +111,7 @@ delete(Client, Params) ->
     result().
 delete(Client, #{session_id := SessionId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsDeletedSession">>,
         template => <<"/v1/sessions/{session_id}">>,
         method => delete,
         required_beta => <<"managed-agents-2026-04-01">>
@@ -129,6 +132,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.Bedrock.Sessions.Page">>,
         template => <<"/v1/sessions">>,
         method => get,
         query_descriptor => <<"BedrockSessionListParams">>,
@@ -171,6 +175,7 @@ retrieve(Client, Params) ->
 ) -> result().
 retrieve(Client, #{session_id := SessionId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsBedrockSession">>,
         template => <<"/v1/sessions/{session_id}">>,
         method => get,
         required_beta => <<"managed-agents-2026-04-01">>
@@ -191,6 +196,7 @@ update(Client, Params) ->
 ) -> result().
 update(Client, #{session_id := SessionId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsBedrockSession">>,
         template => <<"/v1/sessions/{session_id}">>,
         method => post,
         body_descriptor => <<"BedrockSessionUpdateParams">>,

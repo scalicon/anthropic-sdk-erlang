@@ -12,7 +12,7 @@
 all() ->
     [files_wire_and_modes, beta_files_scope_and_headers].
 
--doc "Check the beta scope filter, request headers and actual binary response bytes.".
+-doc "Check beta filters and headers, strict metadata validation and binary download bytes.".
 -spec beta_files_scope_and_headers(list()) -> ok.
 beta_files_scope_and_headers(_) ->
     {ok, _} = application:ensure_all_started(anthropic),
@@ -34,14 +34,19 @@ beta_files_scope_and_headers(_) ->
                     }
                 }
             ],
-            <<"/v1/files/file_fixture/content">> => [binary_step(<<0, 255, 1, 2, 3>>)]
+            <<"/v1/files/file_fixture/content">> => [binary_step(<<0, 255, 1, 2, 3>>)],
+            <<"/v1/files/file_fixture">> => [
+                json_step(<<"GET">>, <<>>, #{<<"id">> => <<"file_fixture">>}),
+                json_step(<<"GET">>, <<>>, #{<<"id">> => <<"file_fixture">>})
+            ]
         }
     }),
     try
         {ok, Client} = anthropic_client:new(#{
             base_url => binary_to_list(maps:get(url, Fixture)),
             api_key => "fixture",
-            max_retries => 0
+            max_retries => 0,
+            strict_response_validation => true
         }),
         try
             {ok, Value} = anthropic_client_beta_files:list(
@@ -55,6 +60,11 @@ beta_files_scope_and_headers(_) ->
             {ok, <<0, 255, 1, 2, 3>>} = anthropic_client_beta_files:download(
                 Client, #{file_id => <<"file_fixture">>}
             ),
+            File = #{file_id => <<"file_fixture">>},
+            {error, {response_validation, {model_error, #{descriptor := <<"FileMetadata">>}}}} =
+                anthropic_client_files:retrieve_metadata(Client, File),
+            {error, {response_validation, {model_error, #{descriptor := <<"BetaFileMetadata">>}}}} =
+                anthropic_client_beta_files:retrieve_metadata(Client, File),
             anthropic_https_fixture:assert_complete(Fixture)
         after
             ok = anthropic_client:close(Client)

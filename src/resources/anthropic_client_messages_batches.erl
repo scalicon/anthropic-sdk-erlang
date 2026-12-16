@@ -18,7 +18,7 @@ argument and returns the JSON body decoded into a map with binary keys.
 
 -export([create/2, retrieve/2, list/1, list/2, delete/2, cancel/2, results/2]).
 -export([create/3, retrieve/3, list/3, delete/3, cancel/3, results/3]).
--export([create_resource/4]).
+-export([create_resource/4, list_resource/4, member_resource/4, results_resource/4]).
 
 -export_type([
     batch_request/0,
@@ -120,7 +120,10 @@ list(Client, Params) ->
      || Key <- [after_id, before_id, limit],
         is_map_key(Key, Params)
     ],
-    request(get, Client, "/v1/messages/batches" ++ query_string(Query), none).
+    View = anthropic_client:without_profile_header(Client),
+    send(get, View, "/v1/messages/batches" ++ query_string(Query), none, #{
+        response_descriptor => list_descriptor(stable)
+    }).
 
 -doc """
 Deletes a batch: sends `DELETE /v1/messages/batches/{message_batch_id}`.
@@ -214,8 +217,12 @@ download_results(Client, Url) ->
     {ok, map()} | {error, term()}.
 request_batch(Method, Client, Template, MessageBatchId, Body) ->
     case batch_target(Template, MessageBatchId) of
-        {ok, Target} -> request(Method, Client, binary_to_list(Target), Body);
-        {error, _} = Error -> Error
+        {ok, Target} ->
+            View = anthropic_client:without_profile_header(Client),
+            Descriptor = member_descriptor(stable, Method),
+            send(Method, View, binary_to_list(Target), Body, #{response_descriptor => Descriptor});
+        {error, _} = Error ->
+            Error
     end.
 
 -doc "Translate path helper failures to the existing public request path error.".
@@ -226,36 +233,22 @@ batch_target(Template, MessageBatchId) ->
         {error, _} -> {error, {invalid_option, path}}
     end.
 
--doc """
-Sends a request built from the client settings; `Body` is `none` for `get` and `delete`.
-
-As in the Python SDK, `anthropic-user-profile-id` is a header of `create/2`
-only, so it is left out here.
-""".
--spec request(
-    Method :: get | post | delete,
-    Client :: anthropic_client:client(),
-    Endpoint :: string(),
-    Body :: map() | none
-) -> {ok, map()} | {error, term()}.
-request(Method, Client, Endpoint, Body) ->
-    send(Method, anthropic_client:without_profile_header(Client), Endpoint, Body).
-
--doc "Validate the target before sending a buffered batch request.".
+-doc "Send a buffered batch request using a view with the creation-only profile header removed.".
 -spec send(
     get | post | delete,
     anthropic_client:client(),
     string(),
-    #{atom() | binary() => json:encode_value()} | none
+    #{atom() | binary() => json:encode_value()} | none,
+    #{response_descriptor => anthropic_schema:descriptor_id()}
 ) ->
     {ok, #{binary() => json:decode_value()}} | {error, term()}.
-send(Method, Client, Endpoint, Body) ->
+send(Method, Client, Endpoint, Body, Model) ->
     Payload =
         case Body of
             none -> none;
             _ -> #{json => Body}
         end,
-    anthropic_client:request(Client, #{
+    anthropic_client:request(Client, Model#{
         method => Method,
         path => list_to_binary(Endpoint),
         body => Payload,
@@ -310,7 +303,9 @@ empty_id_error(MessageBatchId) ->
 -doc "Create a batch using one shared preparation pass for all nested Messages sources.".
 -spec create(anthropic_client:client(), create_params(), batch_create_options()) -> result().
 create(Client, #{requests := [_ | _]} = Params, Options) ->
-    create_resource(Client, Params, Options, <<"Messages.BatchCreateParams">>);
+    create_resource(Client, Params, Options, #{
+        request => <<"Messages.BatchCreateParams">>, response => <<"MessageBatch">>
+    });
 create(_, _, _) ->
     {error, {invalid_option, requests}}.
 
@@ -319,16 +314,17 @@ create(_, _, _) ->
     anthropic_client:client(),
     #{requests := [map(), ...]},
     batch_create_options(),
-    anthropic_schema:descriptor_id()
+    #{request := anthropic_schema:descriptor_id(), response := anthropic_schema:descriptor_id()}
 ) -> result().
-create_resource(Client, Params, Options, Descriptor) ->
+create_resource(Client, Params, Options, #{request := Descriptor, response := Response}) ->
     resource(
         Client,
         #{
             method => post,
             path => <<"/v1/messages/batches">>,
             mode => parsed,
-            descriptor => Descriptor
+            descriptor => Descriptor,
+            response_descriptor => Response
         },
         Params,
         Options,
@@ -338,19 +334,47 @@ create_resource(Client, Params, Options, Descriptor) ->
 -doc "Retrieve a batch and optionally return its observed raw response or lazy entity.".
 -spec retrieve(anthropic_client:client(), binary(), batch_id_options()) -> result().
 retrieve(Client, Id, Options) ->
-    expanded(Client, Id, Options, #{method => get, path => <<?BATCH_PATH>>, mode => parsed}).
+    member_resource(Client, Id, Options, #{method => get, namespace => stable}).
 
 -doc "Delete a batch using its encoded identifier and explicit resource options.".
 -spec delete(anthropic_client:client(), binary(), batch_id_options()) -> result().
 delete(Client, Id, Options) ->
-    expanded(Client, Id, Options, #{method => delete, path => <<?BATCH_PATH>>, mode => parsed}).
+    member_resource(Client, Id, Options, #{method => delete, namespace => stable}).
 
 -doc "Cancel a batch without waiting for it to become terminal.".
 -spec cancel(anthropic_client:client(), binary(), batch_id_options()) -> result().
 cancel(Client, Id, Options) ->
+    member_resource(Client, Id, Options, #{method => post, namespace => stable}).
+
+-type batch_namespace() :: stable | beta.
+-type member_method() :: get | post | delete.
+
+-doc "Dispatch a member operation with the response model of its declared namespace.".
+-spec member_resource(
+    anthropic_client:client(),
+    binary(),
+    batch_id_options(),
+    #{method := member_method(), namespace := batch_namespace()}
+) -> result().
+member_resource(Client, Id, Options, #{method := Method, namespace := Namespace}) ->
+    Template =
+        case Method of
+            post -> <<?BATCH_PATH, "/cancel">>;
+            _ -> <<?BATCH_PATH>>
+        end,
     expanded(Client, Id, Options, #{
-        method => post, path => <<?BATCH_PATH, "/cancel">>, mode => parsed
+        method => Method,
+        path => Template,
+        mode => parsed,
+        response_descriptor => member_descriptor(Namespace, Method)
     }).
+
+-doc "Select the batch model, using the deletion model only for DELETE.".
+-spec member_descriptor(batch_namespace(), member_method()) -> anthropic_schema:descriptor_id().
+member_descriptor(stable, delete) -> <<"DeletedMessageBatch">>;
+member_descriptor(beta, delete) -> <<"BetaDeletedMessageBatch">>;
+member_descriptor(stable, _) -> <<"MessageBatch">>;
+member_descriptor(beta, _) -> <<"BetaMessageBatch">>.
 
 -doc "Expand the path template before assembling a resource request.".
 -spec expanded(anthropic_client:client(), binary(), options(), anthropic_resource_request:target()) ->
@@ -370,6 +394,15 @@ expanded(_, Id, _, _) ->
 -doc "Fetch one decoded page or opt in to the immutable Batches Page consumer.".
 -spec list(anthropic_client:client(), list_params(), batch_list_options()) -> result().
 list(Client, Params, Options) when is_map(Params) ->
+    list_resource(Client, Params, Options, stable);
+list(_, _, _) ->
+    {error, {invalid_option, query}}.
+
+-doc "Fetch a list using the declared namespace model in buffered and Page modes.".
+-spec list_resource(
+    anthropic_client:client(), list_params(), batch_list_options(), batch_namespace()
+) -> result().
+list_resource(Client, Params, Options, Namespace) ->
     case list_query(Params) of
         {ok, Query} ->
             resource(
@@ -378,7 +411,8 @@ list(Client, Params, Options) when is_map(Params) ->
                     method => get,
                     path => <<"/v1/messages/batches">>,
                     mode => parsed,
-                    query => Query
+                    query => Query,
+                    response_descriptor => list_descriptor(Namespace)
                 },
                 none,
                 Options,
@@ -386,9 +420,12 @@ list(Client, Params, Options) when is_map(Params) ->
             );
         {error, _} = Error ->
             Error
-    end;
-list(_, _, _) ->
-    {error, {invalid_option, query}}.
+    end.
+
+-doc "Select the cursor page descriptor with the proper batch item model.".
+-spec list_descriptor(batch_namespace()) -> anthropic_schema:descriptor_id().
+list_descriptor(stable) -> <<"Messages.BatchPage">>;
+list_descriptor(beta) -> <<"Beta.Messages.BatchPage">>.
 
 -doc "Validate declared batch cursor parameters and retain explicit omission.".
 -spec list_query(list_params()) -> {ok, anthropic_http:query()} | {error, {invalid_option, query}}.
@@ -430,16 +467,25 @@ resource(Client, Target, Body, Options, Kind) ->
                     _ -> anthropic_client:without_profile_header(Client)
                 end,
             case anthropic_resource_request:build(View, Target#{mode := Mode}, Body, Options) of
-                {ok, Request} when Mode =:= page ->
-                    anthropic_client:get_api_list(View, #{kind => cursor, request => Request});
                 {ok, Request} ->
-                    anthropic_client:request(View, Request);
+                    dispatch_resource(
+                        View, maps:merge(Request, maps:with([response_descriptor], Target)), Mode
+                    );
                 {error, _} = Error ->
                     Error
             end;
         {error, _} = Error ->
             Error
     end.
+
+-doc "Send the prepared batch request with its response model, retaining it on Page continuations.".
+-spec dispatch_resource(
+    anthropic_client:client(), anthropic_http:api_request(), anthropic_resource_request:mode()
+) -> result().
+dispatch_resource(Client, Request, page) ->
+    anthropic_client:get_api_list(Client, #{kind => cursor, request => Request});
+dispatch_resource(Client, Request, _) ->
+    anthropic_client:request(Client, Request).
 
 -doc "Accept only overrides used by the selected batch representation.".
 -spec resource_mode(resource_kind(), options()) ->
@@ -473,22 +519,31 @@ resource_mode(_, _) ->
 
 -doc "Retrieve then download results within one total deadline, returning only download metadata.".
 -spec results(anthropic_client:client(), binary(), batch_results_options()) -> result().
-results(Client, Id, Options) when is_binary(Id), Id =/= <<>> ->
+results(Client, Id, Options) ->
+    results_resource(Client, Id, Options, stable).
+
+-doc "Download results after a preliminary retrieve in the same batch namespace.".
+-spec results_resource(
+    anthropic_client:client(), binary(), batch_results_options(), batch_namespace()
+) -> result().
+results_resource(Client, Id, Options, Namespace) when is_binary(Id), Id =/= <<>> ->
     case resource_mode(results, Options) of
         {ok, Mode} ->
             case maps:get(extra_json, Options, #{}) of
-                Empty when Empty =:= #{} -> results_hops(Client, Id, Options#{mode => Mode});
-                _ -> {error, {invalid_option, extra_json}}
+                Empty when Empty =:= #{} ->
+                    results_hops(Client, Id, Options#{mode => Mode}, Namespace);
+                _ ->
+                    {error, {invalid_option, extra_json}}
             end;
         {error, _} = Error ->
             Error
     end;
-results(_, Id, _) ->
+results_resource(_, Id, _, _) ->
     empty_id_error(Id).
 
 -doc "Apply only Client defaults and the named workspace to the preliminary retrieve.".
--spec results_hops(anthropic_client:client(), binary(), options()) -> result().
-results_hops(Client, Id, Options) ->
+-spec results_hops(anthropic_client:client(), binary(), options(), batch_namespace()) -> result().
+results_hops(Client, Id, Options, Namespace) ->
     case anthropic_http:valid_timeout(maps:get(timeout, Options, #{})) of
         true ->
             Stop = anthropic_resource_request:deadline(Client, Options),
@@ -497,7 +552,9 @@ results_hops(Client, Id, Options) ->
                     First = (maps:with([workspace_id], Options))#{
                         timeout => anthropic_resource_request:remaining(Stop, #{})
                     },
-                    case retrieve(Client, Id, First) of
+                    case
+                        member_resource(Client, Id, First, #{method => get, namespace => Namespace})
+                    of
                         {ok, Batch} when is_map(Batch) ->
                             download_batch(Client, Batch, #{
                                 id => Id,

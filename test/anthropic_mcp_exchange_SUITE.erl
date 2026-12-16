@@ -85,6 +85,17 @@ check_session(Client, #{initialize := Initialize, list := List, call := Call}) -
         {ok, <<"{\"answer\":42}">>} =
             anthropic_mcp:call_tool(Tool, #{<<"case">> => <<"structured">>}, #{}),
         expect_call(Name, <<"structured">>),
+        {ok, [
+            Text,
+            #{
+                type := image,
+                source := #{type := base64, data := <<"AA==">>, media_type := <<"image/png">>}
+            }
+        ]} = anthropic_mcp:call_tool(Tool, #{<<"case">> => <<"both">>}, #{}),
+        expect_call(Name, <<"both">>),
+        {error, {unsupported_mcp_value, audio}} =
+            anthropic_mcp:call_tool(Tool, #{<<"case">> => <<"unsupported">>}, #{}),
+        expect_call(Name, <<"unsupported">>),
         {error, {protocol_error, -32602}} =
             anthropic_mcp:call_tool(Tool, #{<<"case">> => <<"protocol_error">>}, #{}),
         expect_call(Name, <<"protocol_error">>),
@@ -107,10 +118,7 @@ adapter(Client, Call) ->
             Outcome =
                 case Call(Client, Name, Arguments) of
                     {ok, #{<<"content">> := Content, <<"isError">> := IsError} = Value} ->
-                        Blocks = [
-                            #{type => text, text => Text}
-                         || #{<<"type">> := <<"text">>, <<"text">> := Text} <- Content
-                        ],
+                        Blocks = [protocol_block(Block) || Block <- Content],
                         {ok, #{
                             content => Blocks,
                             is_error => IsError,
@@ -124,6 +132,17 @@ adapter(Client, Call) ->
         stop ->
             ok
     end.
+
+-doc "Translate only the wire content variants returned by this fixture, preserving order and values.".
+-spec protocol_block(json_object()) -> anthropic_mcp:content().
+protocol_block(#{<<"type">> := <<"text">>, <<"text">> := Text}) when is_binary(Text) ->
+    #{type => text, text => Text};
+protocol_block(#{<<"type">> := <<"image">>, <<"data">> := Data, <<"mimeType">> := Mime}) when
+    is_binary(Data), is_binary(Mime)
+->
+    #{type => image, data => Data, mime_type => Mime};
+protocol_block(#{<<"type">> := <<"audio">>}) ->
+    #{type => audio}.
 
 -doc "Check the test-only client exports and bind its callable API at the fixture boundary.".
 -spec mcp_api(erlmcp_client) -> mcp_client().
@@ -186,7 +205,7 @@ init(#{method := <<"POST">>} = Req, Observer) ->
         end,
     {ok, Replied, Observer}.
 
--doc "Provide the negotiated version, discovered tool and four exact call results.".
+-doc "Provide the negotiated version, discovered tool and exact success or refusal variants.".
 -spec rpc(json_object()) -> rpc_response().
 rpc(#{<<"method">> := <<"initialize">>}) ->
     #{
@@ -205,6 +224,44 @@ rpc(#{<<"method">> := <<"tools/list">>}) ->
                     <<"inputSchema">> => #{<<"type">> => <<"object">>}
                 }
             ]
+        }
+    };
+rpc(#{
+    <<"method">> := <<"tools/call">>,
+    <<"params">> := #{
+        <<"name">> := <<"fixture_tool">>, <<"arguments">> := #{<<"case">> := <<"both">>}
+    }
+}) ->
+    #{
+        <<"result">> => #{
+            <<"content">> => [
+                #{<<"type">> => <<"text">>, <<"text">> => <<"fixture response">>},
+                #{
+                    <<"type">> => <<"image">>,
+                    <<"data">> => <<"AA==">>,
+                    <<"mimeType">> => <<"image/png">>
+                }
+            ],
+            <<"isError">> => false,
+            <<"structuredContent">> => #{<<"ignore">> => <<"content has priority">>}
+        }
+    };
+rpc(#{
+    <<"method">> := <<"tools/call">>,
+    <<"params">> := #{
+        <<"name">> := <<"fixture_tool">>, <<"arguments">> := #{<<"case">> := <<"unsupported">>}
+    }
+}) ->
+    #{
+        <<"result">> => #{
+            <<"content">> => [
+                #{
+                    <<"type">> => <<"audio">>,
+                    <<"data">> => <<"AA==">>,
+                    <<"mimeType">> => <<"audio/wav">>
+                }
+            ],
+            <<"isError">> => false
         }
     };
 rpc(#{

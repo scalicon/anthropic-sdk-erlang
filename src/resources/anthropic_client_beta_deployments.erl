@@ -61,7 +61,12 @@
 -type list_options() :: anthropic_resource_request:batch_list_options().
 -type result() :: anthropic_http:dispatch_result().
 -type list_result() :: result() | {ok, anthropic_page:page()}.
--type member_target() :: #{method := get | post, template := binary(), descriptor => binary()}.
+-type member_target() :: #{
+    method := get | post,
+    template := binary(),
+    descriptor => anthropic_schema:descriptor_id(),
+    response_descriptor => anthropic_schema:descriptor_id()
+}.
 
 -define(COLLECTION, <<"/v1/deployments">>).
 -define(MEMBER, "/v1/deployments/{deployment_id}").
@@ -107,7 +112,11 @@ run(Client, Params) ->
 -doc "Start a deployment run and return the selected representation.".
 -spec run(anthropic_client:client(), id_params(), options()) -> result().
 run(Client, Params, Options) ->
-    Target = #{method => post, template => <<?MEMBER, "/run">>},
+    Target = #{
+        method => post,
+        template => <<?MEMBER, "/run">>,
+        response_descriptor => <<"BetaManagedAgentsDeploymentRun">>
+    },
     member(Client, Target, Params, none, Options).
 
 -doc "Resume scheduled triggers with default request options.".
@@ -139,7 +148,11 @@ create(
     Body = maps:remove(betas, Params),
     Prepare = fun(View, Path, Resolved) ->
         Target = #{
-            method => post, path => Path, mode => parsed, descriptor => <<"DeploymentCreateParams">>
+            method => post,
+            path => Path,
+            mode => parsed,
+            descriptor => <<"DeploymentCreateParams">>,
+            response_descriptor => <<"BetaManagedAgentsDeployment">>
         },
         anthropic_resource_request:dispatch(View, Target, Body, Resolved, none)
     end,
@@ -163,7 +176,10 @@ list(Client, Params, Options) when is_map(Params) ->
     Fields = maps:remove(betas, Params),
     Prepare = fun(View, Path, Resolved) ->
         Target = #{
-            path => Path, query_descriptor => <<"DeploymentListParams">>, page => page_cursor
+            path => Path,
+            query_descriptor => <<"DeploymentListParams">>,
+            page => page_cursor,
+            response_descriptor => <<"Beta.Deployments.Page">>
         },
         anthropic_resource_request:list_endpoint(View, Target, Fields, Resolved)
     end,
@@ -195,8 +211,11 @@ member(Client, Target, #{deployment_id := Id} = Params, Body, Options) ->
         )
     of
         {ok, Resolved} ->
+            Binding = maps:merge(
+                #{response_descriptor => <<"BetaManagedAgentsDeployment">>}, Target
+            ),
             anthropic_resource_request:member(
-                Client, Target, #{deployment_id => Id}, Body, Resolved
+                Client, Binding, #{deployment_id => Id}, Body, Resolved
             );
         {error, _} = Error ->
             Error

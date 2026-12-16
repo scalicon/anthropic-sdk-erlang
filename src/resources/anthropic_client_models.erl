@@ -10,7 +10,7 @@ continuations or raw/lazy mode for explicit response ownership.
 """.
 
 -export([list/2, list/3, retrieve/2, retrieve/3]).
--export([list_resource/4]).
+-export([list_resource/4, retrieve_resource/4]).
 -export_type([list_params/0, retrieve_params/0, list_options/0, retrieve_options/0]).
 
 -type lifecycle() :: binary().
@@ -52,12 +52,18 @@ list_resource(Client, Params, Options, Descriptor) ->
                 method => get,
                 path => <<"/v1/models">>,
                 mode => parsed,
+                response_descriptor => list_response(Descriptor),
                 query => Query
             },
             anthropic_resource_request:dispatch(Client, Target, none, Options, cursor);
         {error, _} = Error ->
             Error
     end.
+
+-doc "Choose the page descriptor corresponding to stable or beta model inventory.".
+-spec list_response(anthropic_schema:descriptor_id()) -> anthropic_schema:descriptor_id().
+list_response(<<"Beta.ModelListParams">>) -> <<"Wire.BetaListResponse_ModelInfo_">>;
+list_response(_) -> <<"Wire.ListResponse_ModelInfo_">>.
 
 -doc "Retrieve one model or resolve a model alias with the client defaults.".
 -spec retrieve(anthropic_client:client(), retrieve_params()) -> anthropic_http:dispatch_result().
@@ -71,13 +77,27 @@ is encoded as one URI segment; an invalid identifier fails before dispatch.
 -spec retrieve(anthropic_client:client(), retrieve_params(), retrieve_options()) ->
     anthropic_http:dispatch_result().
 retrieve(Client, #{model_id := Id}, Options) ->
+    retrieve_resource(Client, Id, Options, <<"ModelInfo">>);
+retrieve(_, _, _) ->
+    {error, {invalid_option, model_id}}.
+
+-doc false.
+-spec retrieve_resource(
+    anthropic_client:client(),
+    binary(),
+    retrieve_options(),
+    anthropic_schema:descriptor_id()
+) -> anthropic_http:dispatch_result().
+retrieve_resource(Client, Id, Options, Descriptor) ->
     case anthropic_path:path_template(<<"/v1/models/{model_id}">>, #{model_id => Id}) of
         {ok, Path} ->
             anthropic_resource_request:dispatch(
-                Client, #{method => get, path => Path, mode => parsed}, none, Options, none
+                Client,
+                #{method => get, path => Path, mode => parsed, response_descriptor => Descriptor},
+                none,
+                Options,
+                none
             );
         {error, _} = Error ->
             Error
-    end;
-retrieve(_, _, _) ->
-    {error, {invalid_option, model_id}}.
+    end.

@@ -30,6 +30,7 @@ delete(Client, Params) ->
     result().
 delete(Client, #{rbac_group_id := RbacGroupId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaDeletedClaudeCodeRBACGroupManagedSettings">>,
         template =>
             <<"/v1/organizations/claude_code/managed_settings/rbac_groups/{rbac_group_id}">>,
         method => delete,
@@ -51,6 +52,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.Organization.ClaudeCode.ManagedSettings.RBACGroups.Page">>,
         template => <<"/v1/organizations/claude_code/managed_settings/rbac_groups">>,
         method => get,
         query_descriptor => <<"Beta.Organization.ClaudeCode.ManagedSettings.RBACGroupListParams">>,
@@ -75,6 +77,7 @@ retrieve(Client, Params) ->
 ) -> result().
 retrieve(Client, #{rbac_group_id := RbacGroupId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaClaudeCodeRBACGroupManagedSettings">>,
         template =>
             <<"/v1/organizations/claude_code/managed_settings/rbac_groups/{rbac_group_id}">>,
         method => get,
@@ -95,6 +98,7 @@ set(Client, Params) ->
     result().
 set(Client, #{rbac_group_id := RbacGroupId, settings := _} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaClaudeCodeRBACGroupManagedSettings">>,
         template =>
             <<"/v1/organizations/claude_code/managed_settings/rbac_groups/{rbac_group_id}">>,
         method => post,

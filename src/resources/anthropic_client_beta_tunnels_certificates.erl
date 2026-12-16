@@ -37,6 +37,7 @@ archive(Client, #{tunnel_id := TunnelId, certificate_id := CertificateId} = Para
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaTunnelCertificate">>,
         required_beta => <<"mcp-tunnels-2026-06-22">>,
         template => <<"/v1/tunnels/{tunnel_id}/certificates/{certificate_id}/archive">>,
         method => post
@@ -62,6 +63,7 @@ create(Client, #{tunnel_id := TunnelId, ca_certificate_pem := _} = Params, Optio
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaTunnelCertificate">>,
         required_beta => <<"mcp-tunnels-2026-06-22">>,
         template => <<"/v1/tunnels/{tunnel_id}/certificates">>,
         method => post,
@@ -87,6 +89,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, #{tunnel_id := TunnelId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.Tunnels.Certificates.Page">>,
         required_beta => <<"mcp-tunnels-2026-06-22">>,
         template => <<"/v1/tunnels/{tunnel_id}/certificates">>,
         method => get,
@@ -115,6 +118,7 @@ retrieve(Client, #{tunnel_id := TunnelId, certificate_id := CertificateId} = Par
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaTunnelCertificate">>,
         required_beta => <<"mcp-tunnels-2026-06-22">>,
         template => <<"/v1/tunnels/{tunnel_id}/certificates/{certificate_id}">>,
         method => get

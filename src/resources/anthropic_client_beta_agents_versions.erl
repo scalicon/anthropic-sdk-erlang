@@ -38,7 +38,8 @@ list(Client, #{agent_id := Id} = Params, Options) ->
         Target = #{
             path => Path,
             query_descriptor => <<"Beta.Agents.VersionListParams">>,
-            page => page_cursor
+            page => page_cursor,
+            response_descriptor => <<"Beta.Agents.Page">>
         },
         anthropic_resource_request:list_endpoint(View, Target, Fields, Resolved)
     end,

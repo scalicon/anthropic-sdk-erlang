@@ -40,6 +40,7 @@ list(Client, #{plugin_id := PluginId} = Params, Options) when is_map(Params) ->
         template => <<"/v1/organizations/plugins/{plugin_id}/installation_settings">>,
         method => get,
         query_descriptor => <<"InstallationSettingListParams">>,
+        response_descriptor => <<"Beta.Organization.Plugins.InstallationSettings.Page">>,
         required_beta => <<"ce-plugins-2026-09-01">>,
         page => page_cursor
     },
@@ -65,6 +66,7 @@ remove(Client, #{plugin_id := PluginId, target := SettingTarget} = Params, Optio
     Target = #{
         template => <<"/v1/organizations/plugins/{plugin_id}/installation_settings/{target}">>,
         method => delete,
+        response_descriptor => <<"BetaDeletedPluginInstallationSetting">>,
         required_beta => <<"ce-plugins-2026-09-01">>
     },
     Input = #{
@@ -92,6 +94,7 @@ set(
         template => <<"/v1/organizations/plugins/{plugin_id}/installation_settings/{target}">>,
         method => post,
         body_descriptor => <<"InstallationSettingSetParams">>,
+        response_descriptor => <<"BetaPluginInstallationSetting">>,
         required_beta => <<"ce-plugins-2026-09-01">>
     },
     Input = #{

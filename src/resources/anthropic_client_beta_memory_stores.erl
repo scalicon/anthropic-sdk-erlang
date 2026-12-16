@@ -51,6 +51,7 @@ archive(Client, Params) ->
 ) -> result().
 archive(Client, #{memory_store_id := MemoryStoreId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsMemoryStore">>,
         required_beta => <<"agent-memory-2026-07-22">>,
         template => <<"/v1/memory_stores/{memory_store_id}/archive">>,
         method => post
@@ -73,6 +74,7 @@ delete(Client, Params) ->
 ) -> result().
 delete(Client, #{memory_store_id := MemoryStoreId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsDeletedMemoryStore">>,
         required_beta => <<"agent-memory-2026-07-22">>,
         template => <<"/v1/memory_stores/{memory_store_id}">>,
         method => delete
@@ -95,6 +97,7 @@ retrieve(Client, Params) ->
 ) -> result().
 retrieve(Client, #{memory_store_id := MemoryStoreId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsMemoryStore">>,
         required_beta => <<"agent-memory-2026-07-22">>,
         template => <<"/v1/memory_stores/{memory_store_id}">>,
         method => get
@@ -117,6 +120,7 @@ create(Client, Params) ->
 ) -> result().
 create(Client, #{name := _} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsMemoryStore">>,
         required_beta => <<"agent-memory-2026-07-22">>,
         template => <<"/v1/memory_stores">>,
         method => post,
@@ -138,6 +142,7 @@ update(Client, Params) ->
 ) -> result().
 update(Client, #{memory_store_id := MemoryStoreId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsMemoryStore">>,
         required_beta => <<"agent-memory-2026-07-22">>,
         template => <<"/v1/memory_stores/{memory_store_id}">>,
         method => post,
@@ -163,6 +168,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.MemoryStores.Page">>,
         required_beta => <<"agent-memory-2026-07-22">>,
         template => <<"/v1/memory_stores">>,
         method => get,

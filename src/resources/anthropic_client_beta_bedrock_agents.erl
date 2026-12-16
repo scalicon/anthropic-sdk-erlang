@@ -72,6 +72,7 @@ archive(Client, #{agent_id := AgentId} = Params, Options) when is_map(Params) ->
     Target = #{
         template => <<"/v1/agents/{agent_id}/archive">>,
         method => post,
+        response_descriptor => <<"BetaManagedAgentsBedrockAgent">>,
         required_beta => <<"managed-agents-2026-04-01">>
     },
     Input = #{bindings => #{agent_id => AgentId}, betas => maps:get(betas, Params, omit)},
@@ -95,6 +96,7 @@ create(Client, #{execution_identity := _, model := _, name := _} = Params, Optio
         template => <<"/v1/agents">>,
         method => post,
         body_descriptor => <<"BedrockAgentCreateParams">>,
+        response_descriptor => <<"BetaManagedAgentsBedrockAgent">>,
         required_beta => <<"managed-agents-2026-04-01">>
     },
     Input = #{body => maps:without([betas], Params), betas => maps:get(betas, Params, omit)},
@@ -116,6 +118,7 @@ list(Client, Params, Options) when is_map(Params) ->
         template => <<"/v1/agents">>,
         method => get,
         query_descriptor => <<"BedrockAgentListParams">>,
+        response_descriptor => <<"Beta.Bedrock.Agents.Page">>,
         required_beta => <<"managed-agents-2026-04-01">>,
         page => page_cursor
     },
@@ -143,6 +146,7 @@ retrieve(Client, #{agent_id := AgentId} = Params, Options) when is_map(Params) -
         template => <<"/v1/agents/{agent_id}">>,
         method => get,
         query_descriptor => <<"BedrockAgentRetrieveParams">>,
+        response_descriptor => <<"BetaManagedAgentsBedrockAgent">>,
         required_beta => <<"managed-agents-2026-04-01">>
     },
     Input = #{
@@ -168,6 +172,7 @@ update(Client, #{agent_id := AgentId} = Params, Options) when is_map(Params) ->
         template => <<"/v1/agents/{agent_id}">>,
         method => post,
         body_descriptor => <<"BedrockAgentUpdateParams">>,
+        response_descriptor => <<"BetaManagedAgentsBedrockAgent">>,
         required_beta => <<"managed-agents-2026-04-01">>
     },
     Input = #{

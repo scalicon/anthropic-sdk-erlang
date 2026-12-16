@@ -68,6 +68,7 @@ create(Client, #{memory_store_id := MemoryStoreId, content := _, path := _} = Pa
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsMemory">>,
         required_beta => <<"agent-memory-2026-07-22">>,
         template => <<"/v1/memory_stores/{memory_store_id}/memories">>,
         method => post,
@@ -97,6 +98,7 @@ delete(Client, #{memory_store_id := MemoryStoreId, memory_id := MemoryId} = Para
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsDeletedMemory">>,
         required_beta => <<"agent-memory-2026-07-22">>,
         template => <<"/v1/memory_stores/{memory_store_id}/memories/{memory_id}">>,
         method => delete,
@@ -124,6 +126,7 @@ retrieve(Client, #{memory_store_id := MemoryStoreId, memory_id := MemoryId} = Pa
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsMemory">>,
         required_beta => <<"agent-memory-2026-07-22">>,
         template => <<"/v1/memory_stores/{memory_store_id}/memories/{memory_id}">>,
         method => get,
@@ -151,6 +154,7 @@ update(Client, #{memory_store_id := MemoryStoreId, memory_id := MemoryId} = Para
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsMemory">>,
         required_beta => <<"agent-memory-2026-07-22">>,
         template => <<"/v1/memory_stores/{memory_store_id}/memories/{memory_id}">>,
         method => post,
@@ -178,6 +182,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, #{memory_store_id := MemoryStoreId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.MemoryStores.Memories.Page">>,
         required_beta => <<"agent-memory-2026-07-22">>,
         template => <<"/v1/memory_stores/{memory_store_id}/memories">>,
         method => get,

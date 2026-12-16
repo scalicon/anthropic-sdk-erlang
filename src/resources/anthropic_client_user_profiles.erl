@@ -63,7 +63,8 @@ create(Client, Params, Options) ->
         method => post,
         path => ?USER_PROFILES_PATH,
         mode => parsed,
-        descriptor => <<"UserProfileCreateParams">>
+        descriptor => <<"UserProfileCreateParams">>,
+        response_descriptor => <<"UserProfile">>
     },
     anthropic_resource_request:dispatch(Client, Target, Params, Options, none).
 
@@ -78,7 +79,13 @@ list(Client, Params) ->
 list(Client, Params, Options) ->
     case anthropic_resource_request:query_fields(<<"UserProfileListParams">>, Params) of
         {ok, Query} ->
-            Target = #{method => get, path => ?USER_PROFILES_PATH, mode => parsed, query => Query},
+            Target = #{
+                method => get,
+                path => ?USER_PROFILES_PATH,
+                mode => parsed,
+                query => Query,
+                response_descriptor => <<"UserProfiles.Page">>
+            },
             anthropic_resource_request:dispatch(Client, Target, none, Options, page_cursor);
         {error, _} = Error ->
             Error
@@ -92,7 +99,9 @@ retrieve(Client, Params) ->
 -doc "Retrieve a profile by ID with the selected response representation.".
 -spec retrieve(anthropic_client:client(), id_params(), options()) -> result().
 retrieve(Client, Params, Options) ->
-    member(Client, Params, Options, #{method => get}, none).
+    member(
+        Client, Params, Options, #{method => get, response_descriptor => <<"UserProfile">>}, none
+    ).
 
 -doc "Update a profile using client defaults.".
 -spec update(anthropic_client:client(), update_params()) -> result().
@@ -106,7 +115,11 @@ update(Client, Params, Options) when is_map(Params) ->
         Client,
         Params,
         Options,
-        #{method => post, descriptor => <<"UserProfileUpdateParams">>},
+        #{
+            method => post,
+            descriptor => <<"UserProfileUpdateParams">>,
+            response_descriptor => <<"UserProfile">>
+        },
         maps:remove(user_profile_id, Params)
     );
 update(_, _, _) ->
@@ -120,14 +133,24 @@ delete(Client, Params) ->
 -doc "Delete a profile by ID and return the service deletion response.".
 -spec delete(anthropic_client:client(), id_params(), options()) -> result().
 delete(Client, Params, Options) ->
-    member(Client, Params, Options, #{method => delete}, none).
+    member(
+        Client,
+        Params,
+        Options,
+        #{method => delete, response_descriptor => <<"DeletedUserProfile">>},
+        none
+    ).
 
 -doc "Validate the path identifier and apply the resource's selected body policy.".
 -spec member(
     anthropic_client:client(),
     id_params(),
     options(),
-    #{method := get | post | delete, descriptor => anthropic_schema:descriptor_id()},
+    #{
+        method := get | post | delete,
+        descriptor => anthropic_schema:descriptor_id(),
+        response_descriptor := anthropic_schema:descriptor_id()
+    },
     none | create_params()
 ) -> result().
 member(Client, #{user_profile_id := Id}, Options, Target, Body) ->

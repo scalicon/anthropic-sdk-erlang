@@ -29,6 +29,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.Organization.ClaudeTag.Bundles.Page">>,
         template => <<"/v1/organizations/claude_tag/bundles">>,
         method => get,
         query_descriptor => <<"BundleListParams">>,
@@ -53,6 +54,7 @@ retrieve(Client, Params) ->
 ) -> result().
 retrieve(Client, #{bundle_id := BundleId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaClaudeTagBundle">>,
         template => <<"/v1/organizations/claude_tag/bundles/{bundle_id}">>,
         method => get,
         required_beta => <<"experimental-claude-tag-2026-10-21">>
@@ -73,6 +75,7 @@ update(Client, Params) ->
 ) -> result().
 update(Client, #{bundle_id := BundleId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaClaudeTagBundle">>,
         template => <<"/v1/organizations/claude_tag/bundles/{bundle_id}">>,
         method => post,
         body_descriptor => <<"BundleUpdateParams">>,

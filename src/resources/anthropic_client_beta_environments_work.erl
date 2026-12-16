@@ -70,18 +70,23 @@
     environment_id => binary(),
     environment_key => binary(),
     worker_id => binary(),
-    tools := [anthropic_tool:candidate()]
+    tools => [anthropic_tool:candidate()] | anthropic_environment_worker:tool_factory(),
+    workdir => binary(),
+    max_file_bytes => 1..4294967295,
+    memory_sync_interval => 5000..4294967295 | null,
+    memory_sync_deletions => enabled | log_only | disabled
 }.
 
--doc "Construct a worker with an explicit tool list supplied alongside its environment settings.".
+-doc "Construct a worker with explicit tools or a workdir alongside its environment settings.".
 -spec worker(anthropic_client:client(), worker_params()) ->
     {ok, anthropic_environment_worker:worker()} | {error, invalid_worker | closed}.
-worker(Client, #{tools := Tools} = Params) ->
-    worker(Client, maps:remove(tools, Params), #{tools => Tools});
+worker(Client, Params) when is_map(Params) ->
+    Keys = [tools, workdir, max_file_bytes, memory_sync_interval, memory_sync_deletions],
+    worker(Client, maps:without(Keys, Params), maps:with(Keys, Params));
 worker(_, _) ->
     {error, invalid_worker}.
 
--doc "Construct a work processor with explicit tools and no implicit filesystem access.".
+-doc "Construct a work processor. Filesystem access is deferred until an active session uses an explicit workdir.".
 -spec worker(
     anthropic_client:client(),
     anthropic_environment_worker:params(),
@@ -152,7 +157,12 @@ poll_at(Client, Path, Params, Options) ->
                     _ -> [#{name => <<"anthropic-worker-id">>, value => Worker}]
                 end,
             Target = #{
-                method => get, path => Path, mode => parsed, query => Query, headers => Headers
+                method => get,
+                path => Path,
+                mode => parsed,
+                query => Query,
+                headers => Headers,
+                response_descriptor => <<"BetaSelfHostedWork">>
             },
             poll_dispatch(Client, Target, Options, maps:get(mode, Options, parsed));
         {ok, _} ->
@@ -172,10 +182,17 @@ poll_dispatch(Client, Target, Options, Mode) when Mode =:= parsed; Mode =:= with
     case anthropic_resource_request:dispatch(Client, Target, none, Options#{mode => raw}, none) of
         {ok, Response} ->
             case anthropic_response:parse(Response, json) of
-                {ok, Value, _} when (Value =:= null orelse is_map(Value)), Mode =:= parsed ->
-                    {ok, Value};
-                {ok, Value, _} when Value =:= null; is_map(Value) ->
-                    {ok, #{value => Value, metadata => anthropic_response:metadata(Response)}};
+                {ok, null, _} ->
+                    poll_projection(null, Response, Mode);
+                {ok, Value, _} when is_map(Value) ->
+                    case
+                        anthropic_response:validate_model(
+                            Response, maps:get(response_descriptor, Target), Value
+                        )
+                    of
+                        ok -> poll_projection(Value, Response, Mode);
+                        {error, _} = Error -> Error
+                    end;
                 _ ->
                     {error, {invalid_response, anthropic_response:body(Response)}}
             end;
@@ -184,6 +201,14 @@ poll_dispatch(Client, Target, Options, Mode) when Mode =:= parsed; Mode =:= with
     end;
 poll_dispatch(Client, Target, Options, _) ->
     anthropic_resource_request:dispatch(Client, Target, none, Options, none).
+
+-doc "Preserve the parsed poll value and attach observed metadata only when requested.".
+-spec poll_projection(null | map(), anthropic_response:response(), parsed | with_metadata) ->
+    poll_result().
+poll_projection(Value, _, parsed) ->
+    {ok, Value};
+poll_projection(Value, Response, with_metadata) ->
+    {ok, #{value => Value, metadata => anthropic_response:metadata(Response)}}.
 
 -doc "Acknowledge an assigned work item with default client options.".
 -spec ack(anthropic_client:client(), id_params()) -> result().
@@ -199,6 +224,7 @@ ack(Client, #{environment_id := EnvironmentId, work_id := WorkId} = Params, Opti
     Target = #{
         template => <<"/v1/environments/{environment_id}/work/{work_id}/ack">>,
         method => post,
+        response_descriptor => <<"BetaSelfHostedWork">>,
         required_beta => <<"managed-agents-2026-04-01">>
     },
     Input = #{
@@ -224,6 +250,7 @@ heartbeat(Client, #{environment_id := EnvironmentId, work_id := WorkId} = Params
     Target = #{
         template => <<"/v1/environments/{environment_id}/work/{work_id}/heartbeat">>,
         method => post,
+        response_descriptor => <<"BetaSelfHostedWorkHeartbeatResponse">>,
         required_beta => <<"managed-agents-2026-04-01">>,
         query_descriptor => <<"WorkHeartbeatParams">>
     },
@@ -251,6 +278,7 @@ list(Client, #{environment_id := EnvironmentId} = Params, Options) when is_map(P
         method => get,
         required_beta => <<"managed-agents-2026-04-01">>,
         query_descriptor => <<"WorkListParams">>,
+        response_descriptor => <<"BetaSelfHostedWorkListResponse">>,
         page => page_cursor
     },
     Input = #{
@@ -277,6 +305,7 @@ retrieve(Client, #{environment_id := EnvironmentId, work_id := WorkId} = Params,
     Target = #{
         template => <<"/v1/environments/{environment_id}/work/{work_id}">>,
         method => get,
+        response_descriptor => <<"BetaSelfHostedWork">>,
         required_beta => <<"managed-agents-2026-04-01">>
     },
     Input = #{
@@ -300,6 +329,7 @@ stats(Client, #{environment_id := EnvironmentId} = Params, Options) when is_map(
     Target = #{
         template => <<"/v1/environments/{environment_id}/work/stats">>,
         method => get,
+        response_descriptor => <<"BetaSelfHostedWorkQueueStats">>,
         required_beta => <<"managed-agents-2026-04-01">>
     },
     Input = #{
@@ -324,7 +354,8 @@ stop(Client, #{environment_id := EnvironmentId, work_id := WorkId} = Params, Opt
         template => <<"/v1/environments/{environment_id}/work/{work_id}/stop">>,
         method => post,
         required_beta => <<"managed-agents-2026-04-01">>,
-        body_descriptor => <<"WorkStopParams">>
+        body_descriptor => <<"WorkStopParams">>,
+        response_descriptor => <<"BetaSelfHostedWork">>
     },
     Input = #{
         bindings => #{environment_id => EnvironmentId, work_id => WorkId},
@@ -351,7 +382,8 @@ update(
         template => <<"/v1/environments/{environment_id}/work/{work_id}">>,
         method => post,
         required_beta => <<"managed-agents-2026-04-01">>,
-        body_descriptor => <<"WorkUpdateParams">>
+        body_descriptor => <<"WorkUpdateParams">>,
+        response_descriptor => <<"BetaSelfHostedWork">>
     },
     Input = #{
         bindings => #{environment_id => EnvironmentId, work_id => WorkId},

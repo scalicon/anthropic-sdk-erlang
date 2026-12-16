@@ -28,7 +28,8 @@ create(Client, #{user_profile_id := Id, action := Action} = Params, Options) ->
             Target = #{
                 method => post,
                 template => <<"/v1/user_profiles/{user_profile_id}/action_urls">>,
-                descriptor => <<"Beta.UserProfiles.ActionURLCreateParams">>
+                descriptor => <<"Beta.UserProfiles.ActionURLCreateParams">>,
+                response_descriptor => <<"BetaUserProfileActionURL">>
             },
             anthropic_resource_request:member(
                 Client, Target, #{user_profile_id => Id}, #{action => Action}, Resolved

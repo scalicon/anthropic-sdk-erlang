@@ -14,11 +14,14 @@ turn and appended in observed block order. The Client context is borrowed.
 -export([new/3, next/1, until_done/1, append_messages/2, generate_tool_call_response/1, close/1]).
 -export([add_tools/2, remove_tools/2, set_messages_params/2]).
 -export([defer_tool_call/2, deferred_tool_calls/1]).
+-export([compact_before_next_turn/2]).
+-export([from_thread/4]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, format_status/1]).
 -export_type([runner/0, runner_options/0, runner_params/0, runner_error/0]).
 
 -opaque runner() :: #{pid := pid(), streaming := boolean(), eager := boolean()}.
 -type message() :: anthropic_client_messages:message_param().
+-type compaction() :: anthropic_client_beta_messages:compaction().
 -type parsed() :: anthropic_structured_output:parsed_message().
 -type runner_options() :: #{
     stream => boolean(),
@@ -32,7 +35,10 @@ turn and appended in observed block order. The Client context is borrowed.
     max_tokens := non_neg_integer(),
     messages := [message()],
     tools := [anthropic_tool:candidate()],
-    thread => false | omit
+    thread => false | omit,
+    stop_sequences => [binary()] | omit,
+    compaction => compaction() | null | omit,
+    atom() => json:encode_value() | omit
 }.
 -type operation_error() ::
     invalid_runner_options
@@ -43,16 +49,20 @@ turn and appended in observed block order. The Client context is borrowed.
     | empty_runner
     | invalid_tool
     | invalid_stream_owner
+    | invalid_compaction
+    | conflicting_compaction_edit
+    | fixed_toolset
     | cleanup_timeout
-    | {duplicate_tool, binary()}
     | {request_failed, term()}
+    | anthropic_beta_toolset:usage_error()
     | #{reason := cancelled | deadline, cleanup := confirmed | unconfirmed}.
 -type runner_error() :: closed | operation_error().
 -type error_result() :: {error, runner_error()}.
 -type next_result() :: {ok, parsed() | anthropic_message_stream:stream()} | eof | error_result().
 -type stream_turn() :: #{
     stream := anthropic_message_stream:stream(),
-    finish := fun((anthropic_message_stream:stream()) -> completion())
+    finish := fun((anthropic_message_stream:stream()) -> stream_completion()),
+    compacting => true
 }.
 -type open_stream() :: fun(() -> {ok, stream_turn()} | error_result()).
 -type active_stream() :: #{
@@ -73,6 +83,7 @@ turn and appended in observed block order. The Client context is borrowed.
     cached := tool_result() | undefined,
     manually_appended := boolean(),
     changes := [#{atom() => json:encode_value()}],
+    compaction := compaction() | undefined,
     streaming := boolean(),
     eager_results := #{binary() => anthropic_tool:block()}
 }.
@@ -89,10 +100,12 @@ turn and appended in observed block order. The Client context is borrowed.
     | {set_params, anthropic_client_beta_messages:create_params()}
     | {add_tools, [anthropic_tool:candidate()]}
     | {remove_tools, [binary()]}
+    | {compact, compaction() | null}
     | stream_cursor
     | {stream_opened, stream_turn()}
     | {stream_finished, completion()}
     | {eager, anthropic_tool:call()}
+    | {track_eager, eager_event()}
     | {defer, binary()}
     | deferred
     | close.
@@ -101,14 +114,20 @@ turn and appended in observed block order. The Client context is borrowed.
     | tool_result()
     | ok
     | {ok, pending | stream_turn() | [anthropic_tool:call()]}
+    | {ready, anthropic_tool:call()}
     | {open, open_stream()}.
--type completion() ::
+-type stream_completion() ::
     {turn, parsed(), update()}
+    | {compacted, parsed(), boolean(), [message()]}
+    | error_result().
+-type completion() ::
+    stream_completion()
     | {tool, tool_result()}
+    | {iteration_limit, tool_result()}
+    | {after_tool, {ok, tool_input()}, completion()}
     | {open, open_stream()}
     | {eager, binary(), {ok, anthropic_tool:block()} | error_result()}
-    | eof
-    | error_result().
+    | eof.
 -type active() :: #{
     pid := pid(), monitor := reference(), ref := reference(), reply := gen_server:from()
 }.
@@ -119,9 +138,16 @@ turn and appended in observed block order. The Client context is borrowed.
     active := active() | undefined,
     stream_turn := active_stream() | undefined,
     deferred := #{binary() => true},
-    held := [anthropic_tool:call()],
+    tracking := eager_tracking(),
     closed := boolean(),
     terminal := boolean()
+}.
+-type eager_event() :: {finished, anthropic_tool:call()} | moved_on | fallback | idle.
+-type eager_tracking() :: #{
+    last := anthropic_tool:call() | undefined,
+    ready := anthropic_tool:call() | undefined,
+    fallback := boolean(),
+    finished := [anthropic_tool:call()]
 }.
 
 -doc "Validate tool names and create a local buffered runner with optional server-side thread history.".
@@ -132,7 +158,13 @@ new(
 ) when
     is_list(Messages), is_list(Tools), is_map(Options)
 ->
-    case {valid_options(Options), anthropic_tool:registry(Tools), maps:get(thread, Params, omit)} of
+    case
+        {
+            valid_options(Options) andalso passive_compaction(Params),
+            anthropic_tool:registry(Tools),
+            maps:get(thread, Params, omit)
+        }
+    of
         {true, {ok, Registry}, Thread} when Thread =:= false; Thread =:= omit ->
             Wire = (maps:remove(thread, Params))#{
                 tools := [anthropic_tool:wire(Tool) || Tool <- Tools]
@@ -161,6 +193,11 @@ next(#{pid := Pid}) ->
 until_done(Runner) ->
     until_done(Runner, undefined).
 
+-doc "Schedule one summary of the conversation after the current turn. Null selects the default summarize configuration.".
+-spec compact_before_next_turn(runner(), compaction() | null) -> ok | error_result().
+compact_before_next_turn(#{pid := Pid}, Config) ->
+    call(Pid, {compact, Config}).
+
 -doc "Stage caller messages for the next turn. Explicit input supersedes automatic result publication.".
 -spec append_messages(runner(), [message()]) -> ok | error_result().
 append_messages(#{pid := Pid}, Messages) ->
@@ -182,16 +219,20 @@ add_tools(#{pid := Pid}, Tools) ->
 remove_tools(#{pid := Pid}, Names) ->
     call(Pid, {remove_tools, Names}).
 
--doc "Hold an eager tool call so it executes only when a tool result is requested.".
--spec defer_tool_call(runner(), binary()) -> ok | error_result().
+-doc "Defer an eager tool call by ID or call map. A completed or inactive call has no effect.".
+-spec defer_tool_call(runner(), binary() | #{id := binary()}) -> ok | error_result().
+defer_tool_call(Runner, #{id := Id}) ->
+    defer_tool_call(Runner, Id);
 defer_tool_call(#{pid := Pid, eager := true}, Id) when is_binary(Id) ->
     call(Pid, {defer, Id});
+defer_tool_call(#{eager := false}, Id) when is_binary(Id) ->
+    ok;
 defer_tool_call(_, _) ->
     {error, invalid_runner_options}.
 
--doc "Return the completed tool calls held during the current streaming turn in observed order.".
+-doc "Return the completed held calls that have yet to execute, in observed order.".
 -spec deferred_tool_calls(runner()) -> {ok, [anthropic_tool:call()]} | error_result().
-deferred_tool_calls(#{pid := Pid, eager := true}) ->
+deferred_tool_calls(#{pid := Pid}) ->
     call(Pid, deferred);
 deferred_tool_calls(_) ->
     {error, invalid_runner_options}.
@@ -221,13 +262,14 @@ open_next(Pid, Eager) ->
         {open, Open} ->
             case Open() of
                 {ok, #{stream := RawCursor} = Turn} ->
-                    Cursor = bind_eager(RawCursor, Pid, Eager),
+                    Cursor = anthropic_message_stream:track_runner_cursor(
+                        bind_eager(RawCursor, Pid, Eager)
+                    ),
                     case call(Pid, {stream_opened, Turn#{stream := Cursor}}) of
                         ok ->
                             {ok, Cursor};
                         {error, _} = Error ->
-                            _ = anthropic_message_stream:close(Cursor),
-                            Error
+                            stream_cleanup(Error, anthropic_message_stream:close(Cursor))
                     end;
                 {error, _} = Error ->
                     _ = call(Pid, {stream_finished, Error}),
@@ -245,9 +287,18 @@ bind_eager(Cursor, _, false) ->
 bind_eager(Cursor, Pid, true) ->
     anthropic_message_stream:with_item_hook(Cursor, fun(Item) -> eager_item(Item, Pid) end).
 
--doc "Dispatch a completed client tool_use before the caller receives that block's stop event.".
+-doc "Run an eager call only after its move-on signal has been delivered to the caller.".
 -spec eager_item(anthropic_message_stream:item(), pid()) -> ok | error_result().
-eager_item(
+eager_item(Item, Pid) ->
+    case call(Pid, {track_eager, eager_event(Item)}) of
+        {ready, Call} -> call(Pid, {eager, Call});
+        ok -> ok;
+        {error, _} = Error -> Error
+    end.
+
+-doc "Recognize completed client inputs, model transitions and fallback without executing a partial input.".
+-spec eager_event(anthropic_message_stream:item()) -> eager_event().
+eager_event(
     #{
         type := content_block_stop,
         content_block :=
@@ -256,15 +307,24 @@ eager_item(
                 <<"id">> := Id,
                 <<"name">> := Name,
                 <<"input">> := Input
-            }
-    },
-    Pid
+            } = ToolUse
+    }
 ) when
     is_binary(Id), is_binary(Name), is_map(Input)
 ->
-    call(Pid, {eager, #{id => Id, name => Name, input => Input}});
-eager_item(_, _) ->
-    ok.
+    {finished, anthropic_tool:observed_call(ToolUse)};
+eager_event(#{
+    <<"type">> := <<"content_block_start">>, <<"content_block">> := #{<<"type">> := <<"fallback">>}
+}) ->
+    fallback;
+eager_event(#{<<"type">> := <<"content_block_start">>}) ->
+    moved_on;
+eager_event(#{
+    <<"type">> := <<"message_delta">>, <<"delta">> := #{<<"stop_reason">> := <<"tool_use">>}
+}) ->
+    moved_on;
+eager_event(_) ->
+    idle.
 
 -doc "Record final stream data in the runner before calculating subsequent tool calls.".
 -spec finish_stream(pid()) -> ok | error_result().
@@ -272,8 +332,8 @@ finish_stream(Pid) ->
     case call(Pid, stream_cursor) of
         {ok, #{stream := Cursor, finish := Finish}} ->
             Outcome = Finish(Cursor),
-            _ = anthropic_message_stream:close(Cursor),
-            case call(Pid, {stream_finished, Outcome}) of
+            Completed = stream_cleanup(Outcome, anthropic_message_stream:close(Cursor)),
+            case call(Pid, {stream_finished, Completed}) of
                 {ok, _} -> ok;
                 {error, _} = Error -> Error
             end;
@@ -282,6 +342,26 @@ finish_stream(Pid) ->
         {error, _} = Error ->
             Error
     end.
+
+-doc "Keep the first failure or observed projection when stream release cannot be confirmed.".
+-spec stream_cleanup(Completion, ok | {error, cleanup_timeout | invalid_stream_owner}) ->
+    Completion | error_result()
+when
+    Completion :: stream_completion().
+stream_cleanup(Outcome, ok) ->
+    Outcome;
+stream_cleanup({error, Reason}, {error, Cleanup}) ->
+    {error, {request_failed, #{reason => Reason, cleanup => {error, Cleanup}}}};
+stream_cleanup({turn, Observed, _}, {error, Cleanup}) ->
+    {error,
+        {request_failed, #{
+            reason => stream_release_failed, partial => Observed, cleanup => {error, Cleanup}
+        }}};
+stream_cleanup({compacted, Observed, _, _}, {error, Cleanup}) ->
+    {error,
+        {request_failed, #{
+            reason => stream_release_failed, partial => Observed, cleanup => {error, Cleanup}
+        }}}.
 
 -doc "Release the process-owned stream from its owner and preserve any cleanup failure.".
 -spec close_stream(pid()) -> ok | {error, operation_error()}.
@@ -333,34 +413,81 @@ start_runner(Client, Params, Registry, Options, Mode) ->
         end,
     case ThreadResult of
         {ok, Thread} ->
-            Data = #{
-                client => Client,
-                params => Params,
-                registry => Registry,
-                request => Request,
-                limit => maps:get(max_iterations, Options, infinity),
-                iterations => 0,
-                pending => [],
-                last => undefined,
+            start_view(Client, Params, Registry, #{
                 thread => Thread,
-                cached => undefined,
-                manually_appended => false,
-                changes => [],
-                streaming => maps:get(stream, Options, false),
-                eager_results => #{}
-            },
-            case gen_server:start(?MODULE, {self(), Data}, []) of
-                {ok, Pid} ->
-                    {ok, #{
-                        pid => Pid,
-                        streaming => maps:get(stream, Options, false),
-                        eager => maps:get(run_tools_eagerly, Options, false)
-                    }};
-                {error, _} ->
-                    {error, closed}
-            end;
+                request => Request,
+                options => Options
+            });
         {error, Reason} ->
             {error, {request_failed, Reason}}
+    end.
+
+-doc false.
+-spec from_thread(
+    anthropic_client:client(),
+    anthropic_client_beta_messages:create_params(),
+    anthropic_tool:registry(),
+    #{
+        thread := anthropic_message_thread:thread(),
+        options := anthropic_message_thread:runner_options()
+    }
+) -> {ok, runner()} | error_result().
+from_thread(Client, Params, Registry, #{thread := Thread, options := Options}) ->
+    case
+        is_map(Options) andalso maps:keys(Options) -- [stream, max_iterations, request] =:= [] andalso
+            valid_options(Options) andalso passive_compaction(Params)
+    of
+        true ->
+            Request = (maps:get(request, Options, #{}))#{mode => parsed},
+            start_view(Client, Params, Registry, #{
+                thread => Thread,
+                request => Request,
+                options => Options
+            });
+        false ->
+            {error, invalid_runner_options}
+    end.
+
+-doc "Create the shared runner actor from an already validated thread and request configuration.".
+-spec start_view(
+    anthropic_client:client(),
+    anthropic_client_beta_messages:create_params(),
+    anthropic_tool:registry(),
+    #{
+        thread := anthropic_message_thread:thread() | off,
+        request := anthropic_resource_request:messages_stream_options(),
+        options := runner_options()
+    }
+) ->
+    {ok, runner()} | error_result().
+start_view(Client, Params, Registry, #{thread := Thread, request := Request, options := Options}) ->
+    Streaming = maps:get(stream, Options, false),
+    Data = #{
+        client => Client,
+        params => Params,
+        registry => Registry,
+        request => Request,
+        limit => maps:get(max_iterations, Options, infinity),
+        iterations => 0,
+        pending => [],
+        last => undefined,
+        thread => Thread,
+        cached => undefined,
+        manually_appended => false,
+        changes => [],
+        compaction => undefined,
+        streaming => Streaming,
+        eager_results => #{}
+    },
+    case gen_server:start(?MODULE, {self(), Data}, []) of
+        {ok, Pid} ->
+            {ok, #{
+                pid => Pid,
+                streaming => Streaming,
+                eager => maps:get(run_tools_eagerly, Options, false)
+            }};
+        {error, _} ->
+            {error, closed}
     end.
 
 -doc "Call an owned cursor and translate monitor failures into its public closed state.".
@@ -398,7 +525,7 @@ init({Owner, Data}) ->
         active => undefined,
         stream_turn => undefined,
         deferred => #{},
-        held => [],
+        tracking => new_tracking(),
         closed => false,
         terminal => false
     }}.
@@ -426,7 +553,10 @@ handle_call({stream_opened, Turn}, _, #{stream_turn := undefined, data := Data} 
         change_count => length(maps:get(changes, Data))
     },
     {reply, ok, State#{
-        stream_turn := Active, deferred := #{}, held := [], data := Data#{eager_results := #{}}
+        stream_turn := Active,
+        deferred := #{},
+        tracking := new_tracking(),
+        data := Data#{eager_results := #{}}
     }};
 handle_call({stream_finished, Outcome}, _, State) ->
     {Reply, Updated} = complete_stream(Outcome, State),
@@ -441,24 +571,35 @@ handle_call(
     Turn =/= undefined
 ->
     case maps:is_key(Id, Completed) of
-        true -> {reply, {error, invalid_runner_options}, State};
+        true -> {reply, ok, State};
         false -> {reply, ok, State#{deferred := Deferred#{Id => true}}}
     end;
-handle_call(deferred, _, #{held := Calls} = State) ->
-    {reply, {ok, lists:reverse(Calls)}, State};
+handle_call({defer, _}, _, State) ->
+    {reply, ok, State};
+handle_call(deferred, _, #{tracking := #{finished := Calls}, deferred := Deferred} = State) ->
+    {reply, {ok, [Call || #{id := Id} = Call <- lists:reverse(Calls), is_map_key(Id, Deferred)]},
+        State};
+handle_call({track_eager, Event}, _, #{tracking := Track} = State) ->
+    #{ready := Previous} = Track,
+    Ready =
+        case Previous of
+            undefined -> ok;
+            Call -> {ready, Call}
+        end,
+    {reply, Ready, State#{tracking := track(Event, Track#{ready := undefined})}};
 handle_call({eager, #{id := Id}}, _, #{data := #{eager_results := Results}} = State) when
     is_map_key(Id, Results)
 ->
     {reply, ok, State};
-handle_call({eager, #{id := Id} = Call}, _, #{deferred := Deferred, held := Held} = State) when
+handle_call({eager, #{id := Id}}, _, #{deferred := Deferred} = State) when
     is_map_key(Id, Deferred)
 ->
-    case lists:any(fun(#{id := Key}) -> Key =:= Id end, Held) of
-        true -> {reply, ok, State};
-        false -> {reply, ok, State#{held := [Call | Held]}}
-    end;
+    {reply, ok, State};
 handle_call({eager, Call}, From, #{data := Data} = State) ->
-    {noreply, start_operation({eager, Call}, From, Data, State)};
+    case awaiting_toolset_member(Call, State) of
+        true -> {reply, ok, State};
+        false -> {noreply, start_operation({eager, Call}, From, Data, State)}
+    end;
 handle_call(last, _, #{data := #{last := undefined}} = State) ->
     {reply, {error, empty_runner}, State};
 handle_call(last, _, #{data := #{last := Last}} = State) ->
@@ -470,9 +611,20 @@ handle_call({append, Messages}, _, #{data := Data} = State) when is_list(Message
     }};
 handle_call({set_params, _}, _, #{stream_turn := Turn} = State) when Turn =/= undefined ->
     {reply, {error, busy}, State};
+handle_call({set_params, _}, _, #{data := #{compaction := Config}} = State) when
+    Config =/= undefined
+->
+    {reply, {error, busy}, State};
 handle_call({set_params, Params}, _, #{data := Data} = State) ->
     case replace_message_params(Params, Data) of
         {ok, Updated} -> {reply, ok, State#{data := Updated}};
+        {error, _} = Error -> {reply, Error, State}
+    end;
+handle_call({compact, _}, _, #{stream_turn := #{turn := #{compacting := true}}} = State) ->
+    {reply, ok, State};
+handle_call({compact, Config}, _, #{data := #{params := Params} = Data} = State) ->
+    case schedule_compaction(Config, Params) of
+        {ok, Scheduled} -> {reply, ok, State#{data := Data#{compaction := Scheduled}}};
         {error, _} = Error -> {reply, Error, State}
     end;
 handle_call({add_tools, Tools}, _, #{data := Data} = State) when is_list(Tools) ->
@@ -481,8 +633,14 @@ handle_call({add_tools, Tools}, _, #{data := Data} = State) when is_list(Tools) 
         {error, _} = Error -> {reply, Error, State}
     end;
 handle_call({remove_tools, Names}, _, #{data := Data} = State) when is_list(Names) ->
-    case lists:all(fun is_binary/1, Names) of
-        true ->
+    Registry = maps:get(registry, Data),
+    case
+        {
+            lists:all(fun is_binary/1, Names),
+            lists:any(fun(Name) -> fixed_family(Name, Registry) end, Names)
+        }
+    of
+        {true, false} ->
             Changes = [
                 #{type => <<"tool_removal">>, tool => #{type => <<"tool_reference">>, name => Name}}
              || Name <- Names
@@ -490,7 +648,9 @@ handle_call({remove_tools, Names}, _, #{data := Data} = State) when is_list(Name
             {reply, ok, State#{
                 data := stage_tools(maps:without(Names, maps:get(registry, Data)), Changes, Data)
             }};
-        false ->
+        {true, true} ->
+            {reply, {error, fixed_toolset}, State};
+        {false, _} ->
             {reply, {error, invalid_tool}, State}
     end;
 handle_call(generate, _, #{data := #{cached := Result}} = State) when Result =/= undefined ->
@@ -503,6 +663,45 @@ handle_call(Action, From, #{data := Data} = State) when Action =:= next; Action 
     {noreply, start_operation(Action, From, Data, State)};
 handle_call(_, _, State) ->
     {reply, {error, invalid_runner_params}, State}.
+
+-doc "Delay later calls from the same toolset without listing them as explicitly deferred.".
+-spec awaiting_toolset_member(anthropic_tool:call(), state()) -> boolean().
+awaiting_toolset_member(
+    #{id := Current, toolset_name := Name},
+    #{tracking := #{finished := Calls}, deferred := Deferred}
+) ->
+    case lists:dropwhile(fun(#{id := Id}) -> Id =/= Current end, Calls) of
+        [_ | Earlier] ->
+            lists:any(
+                fun(#{id := Id} = Call) ->
+                    is_map_key(Id, Deferred) andalso
+                        maps:get(toolset_name, Call, undefined) =:= Name
+                end,
+                Earlier
+            );
+        [] ->
+            false
+    end;
+awaiting_toolset_member(_, _) ->
+    false.
+
+-doc "Start with no observed eager candidates for a fresh stream.".
+-spec new_tracking() -> #{last := undefined, ready := undefined, fallback := false, finished := []}.
+new_tracking() ->
+    #{last => undefined, ready => undefined, fallback => false, finished => []}.
+
+-doc "Keep a completed block available for explicit deferral and arm it only after model progression.".
+-spec track(eager_event(), eager_tracking()) -> eager_tracking().
+track({finished, Call}, #{finished := Calls, fallback := false} = State) ->
+    State#{finished := [Call | Calls], last := Call};
+track({finished, Call}, #{finished := Calls} = State) ->
+    State#{finished := [Call | Calls]};
+track(fallback, State) ->
+    State#{fallback := true, last := undefined};
+track(moved_on, #{last := Last} = State) ->
+    State#{last := undefined, ready := Last};
+track(idle, State) ->
+    State.
 
 -doc "Start a monitored request or tool operation with a unique cancellation reference.".
 -spec start_operation(
@@ -531,8 +730,8 @@ replace_message_params(
         end,
     Updated = maps:merge(maps:with(Preserve, Current), Params),
     Reset = Data#{params := Updated, pending := [], cached := undefined},
-    case {maps:is_key(thread, Params), maps:is_key(compaction, Params)} of
-        {false, false} ->
+    case {maps:is_key(thread, Params), passive_compaction(Params)} of
+        {false, true} ->
             case Thread of
                 off ->
                     {ok, Reset#{
@@ -559,12 +758,25 @@ replace_message_params(
 replace_message_params(_, _) ->
     {error, invalid_runner_params}.
 
+-doc "Accept omitted or null compaction as inactive, since a fixed config would compact every turn.".
+-spec passive_compaction(anthropic_client_beta_messages:create_params()) -> boolean().
+passive_compaction(Params) ->
+    case maps:get(compaction, Params, omit) of
+        omit -> true;
+        null -> true;
+        _ -> false
+    end.
+
 -doc "Keep existing implementations for declared names, without turning new definitions into runnable tools.".
 -spec retain_tools(anthropic_client_beta_messages:create_params(), anthropic_tool:registry()) ->
     anthropic_tool:registry().
 retain_tools(#{tools := Tools}, Registry) when is_list(Tools) ->
     Names = [Name || Tool <- Tools, Name <- [anthropic_tool:name(Tool)], is_binary(Name)],
-    maps:with(Names, Registry);
+    Families = [
+        Type
+     || Tool <- Tools, Type <- [definition_family(anthropic_tool:wire(Tool))], Type =/= undefined
+    ],
+    maps:with(Names ++ Families, Registry);
 retain_tools(_, Registry) ->
     Registry.
 
@@ -572,6 +784,39 @@ retain_tools(_, Registry) ->
 -spec add_definitions([anthropic_tool:candidate()], message_context()) ->
     {ok, message_context()} | error_result().
 add_definitions(Tools, #{registry := Registry} = Data) ->
+    case lists:any(fun(Tool) -> fixed_addition(Tool, Registry) end, Tools) of
+        true -> {error, fixed_toolset};
+        false -> add_mutable_definitions(Tools, Data)
+    end.
+
+-doc "Disallow replacing fixed toolset families through inline tool changes.".
+-spec fixed_addition(anthropic_tool:candidate(), anthropic_tool:registry()) -> boolean().
+fixed_addition(#{toolset_family := _}, _) ->
+    true;
+fixed_addition(Tool, Registry) ->
+    Fixed = definition_family(anthropic_tool:wire(Tool)),
+    maps:is_key(Fixed, Registry) orelse fixed_family(anthropic_tool:name(Tool), Registry).
+
+-doc "Match a family named in an inline change against the runner's original toolsets.".
+-spec fixed_family(binary() | undefined, anthropic_tool:registry()) -> boolean().
+fixed_family(<<"browser">>, Registry) -> maps:is_key(browser, Registry);
+fixed_family(<<"computer">>, Registry) -> maps:is_key(computer, Registry);
+fixed_family(_, _) -> false.
+
+-doc "Identify browser and computer definitions by their explicit wire discriminator.".
+-spec definition_family(#{binary() | atom() => json:encode_value()}) ->
+    browser | computer | undefined.
+definition_family(Definition) ->
+    case maps:get(type, Definition, maps:get(<<"type">>, Definition, undefined)) of
+        <<"browser_toolset_20260801">> -> browser;
+        <<"computer_toolset_20260801">> -> computer;
+        _ -> undefined
+    end.
+
+-doc "Apply validated changes without re-registering a raw tool as a local callable.".
+-spec add_mutable_definitions([anthropic_tool:candidate()], message_context()) ->
+    {ok, message_context()} | error_result().
+add_mutable_definitions(Tools, #{registry := Registry} = Data) ->
     case anthropic_tool:registry(Tools) of
         {ok, Additional} ->
             Names = [Name || Tool <- Tools, Name <- [anthropic_tool:name(Tool)], is_binary(Name)],
@@ -660,8 +905,23 @@ completed({turn, Value, #{thread := Thread, params := Params} = Update}, #{data 
         changes := maps:get(changes, Update, maps:get(changes, Data))
     },
     {{ok, Value}, State#{data := Updated}};
+completed({compacted, Value, Unthreaded, Sent}, #{data := Data} = State) ->
+    {{ok, Value}, State#{
+        data := record_compaction(Value, Unthreaded, Sent, Data),
+        terminal := terminal_turn(Data)
+    }};
+completed({tool, {ok, _} = Result}, #{data := Data} = State) ->
+    {Result, State#{data := Data#{cached := Result}, deferred := #{}}};
 completed({tool, Result}, #{data := Data} = State) ->
     {Result, State#{data := Data#{cached := Result}}};
+completed({iteration_limit, {error, _} = Error}, State) ->
+    completed(Error, State);
+completed({iteration_limit, Result}, State) ->
+    {_, Updated} = completed({tool, Result}, State),
+    completed(eof, Updated);
+completed({after_tool, Result, Followup}, State) ->
+    {_, Updated} = completed({tool, Result}, State),
+    completed(Followup, Updated);
 completed({open, Open}, State) ->
     {{open, Open}, State};
 completed({eager, Id, {ok, Block}}, #{data := #{eager_results := Results} = Data} = State) ->
@@ -688,6 +948,14 @@ complete_stream(
     {Reply, Next#{
         data := Updated#{pending := Rest, changes := Carried, manually_appended := Rest =/= []}
     }};
+complete_stream(
+    {compacted, Value, Unthreaded, Sent},
+    #{stream_turn := #{pending_count := Count}, data := #{pending := Pending}} = State
+) ->
+    {Reply, #{data := Updated} = Next} =
+        completed({compacted, Value, Unthreaded, Sent}, State#{stream_turn := undefined}),
+    Rest = maps:get(pending, Updated) ++ lists:nthtail(Count, Pending),
+    {Reply, Next#{data := Updated#{pending := Rest, manually_appended := Rest =/= []}}};
 complete_stream(Outcome, State) ->
     completed(Outcome, State#{stream_turn := undefined}).
 
@@ -695,6 +963,10 @@ complete_stream(Outcome, State) ->
 -spec cancelled_completion(completion()) -> error_result().
 cancelled_completion({tool, {error, #{cleanup := Cleanup}}}) ->
     {error, #{reason => cancelled, cleanup => Cleanup}};
+cancelled_completion({iteration_limit, {error, #{cleanup := Cleanup}}}) ->
+    {error, #{reason => cancelled, cleanup => Cleanup}};
+cancelled_completion({after_tool, _, Followup}) ->
+    cancelled_completion(Followup);
 cancelled_completion({error, #{cleanup := Cleanup}}) ->
     {error, #{reason => cancelled, cleanup => Cleanup}};
 cancelled_completion(_) ->
@@ -713,26 +985,268 @@ do_action({eager, #{id := Id} = Call}, #{registry := Registry}, Context) ->
     {eager, Id, anthropic_tool:result(Registry, Call, Context)};
 do_action(generate, Data, Context) ->
     {tool, generate(Data, Context)};
-do_action(next, #{iterations := Count, limit := Limit}, _) when is_integer(Limit), Count >= Limit ->
-    eof;
+do_action(next, #{iterations := Count, limit := Limit} = Data, Context) when
+    is_integer(Limit), Count >= Limit
+->
+    finish_at_iteration_limit(Data, Context);
+do_action(next, #{compaction := Config, last := undefined} = Data, Context) when
+    Config =/= undefined
+->
+    compaction_exchange(Data, Context);
 do_action(next, #{last := undefined, pending := Pending} = Data, Context) ->
     exchange(Pending, Data, Context);
 do_action(next, #{last := #{message := Message}, pending := Pending} = Data, Context) ->
     case maps:get(<<"stop_reason">>, Message, null) of
         <<"pause_turn">> -> exchange(Pending, Data, Context);
+        <<"compaction">> -> exchange(Pending, Data, Context);
         <<"tool_use">> -> after_tool_use(Pending, Data, Context);
-        _ -> eof
+        _ -> compact_after_final(Data, Context)
     end.
+
+-doc "Finish the observed tool turn once without sending another request after the turn budget is spent.".
+-spec finish_at_iteration_limit(message_context(), anthropic_tool:context()) -> completion().
+finish_at_iteration_limit(
+    #{last := #{message := #{<<"stop_reason">> := <<"tool_use">>}}, manually_appended := false} =
+        Data,
+    Context
+) ->
+    {iteration_limit, generate(Data, Context)};
+finish_at_iteration_limit(_, _) ->
+    eof.
+
+-doc "Validate scheduled compaction and reject incompatible server-side compaction edits before I/O.".
+-spec schedule_compaction(compaction() | null, anthropic_client_beta_messages:create_params()) ->
+    {ok, compaction()} | error_result().
+schedule_compaction(Config, Params) ->
+    Context = maps:get(context_management, Params, #{}),
+    Edits =
+        case Context of
+            Map when is_map(Map) -> maps:get(edits, Map, maps:get(<<"edits">>, Map, []));
+            _ -> []
+        end,
+    case is_list(Edits) andalso lists:any(fun compacts_context/1, Edits) of
+        true -> {error, conflicting_compaction_edit};
+        false -> validate_compaction(Config)
+    end.
+
+-doc "Identify server-side compaction edits by their discriminator in either supported key form.".
+-spec compacts_context(json:encode_value()) -> boolean().
+compacts_context(#{type := <<"compact_", _/binary>>}) -> true;
+compacts_context(#{<<"type">> := <<"compact_", _/binary>>}) -> true;
+compacts_context(_) -> false.
+
+-doc "Use the public schema to validate explicitly supplied summary instructions.".
+-spec validate_compaction(compaction() | null) -> {ok, compaction()} | error_result().
+validate_compaction(null) ->
+    {ok, #{type => <<"summarize">>}};
+validate_compaction(Config) ->
+    case
+        anthropic_serialization:serialize(<<"BetaCompactionConfigParam">>, Config, #{
+            location => body
+        })
+    of
+        {ok, _} -> {ok, Config};
+        {error, _} -> {error, invalid_compaction}
+    end.
+
+-doc "Compact a finished turn with no unanswered tool calls, preserving the last reply when summary is empty.".
+-spec compact_after_final(message_context(), anthropic_tool:context()) -> completion().
+compact_after_final(#{compaction := undefined}, _) ->
+    eof;
+compact_after_final(#{last := #{message := Message}, manually_appended := false} = Data, Context) ->
+    Content = maps:get(<<"content">>, Message, []),
+    case is_list(Content) andalso lists:any(fun is_tool_use/1, Content) of
+        true -> eof;
+        false -> compaction_exchange(Data, Context)
+    end;
+compact_after_final(Data, Context) ->
+    compaction_exchange(Data, Context).
+
+-doc "Recognize a tool call that a final turn left unanswered.".
+-spec is_tool_use(json:decode_value()) -> boolean().
+is_tool_use(#{<<"type">> := <<"tool_use">>}) -> true;
+is_tool_use(_) -> false.
+
+-doc "Perform scheduled compaction only after tool results have been staged.".
+-spec continue_with_tools([message()], message_context(), anthropic_tool:context()) -> completion().
+continue_with_tools(Pending, #{compaction := undefined} = Data, Context) ->
+    exchange(Pending, Data, Context);
+continue_with_tools(Pending, Data, Context) ->
+    compaction_exchange(Data#{pending := Pending}, Context).
+
+-doc "Use the existing turn pipeline with the complete history and no reply-only options.".
+-spec compaction_exchange(message_context(), anthropic_tool:context()) -> completion().
+compaction_exchange(#{pending := Pending} = Data, Context) ->
+    case exchange([], compaction_view(Data), Context) of
+        {turn, Value, Update} -> {compacted, Value, turn_unthreaded(Update), Pending};
+        {open, Open} -> {open, fun() -> wrap_compaction_stream(Open(), Pending) end};
+        Other -> Other
+    end.
+
+-doc "Construct an independent summary request with the existing Client and history.".
+-spec compaction_view(message_context()) -> message_context().
+compaction_view(#{params := Params, request := Request, compaction := Config} = Data) ->
+    {History, Threading} = compaction_history(Data),
+    {Staged, _} = inline_changes(maps:get(pending, Data), Data),
+    Trimmed = summary_params(Params),
+    Seed = Trimmed#{messages := History ++ Staged, compaction => Config},
+    Thread =
+        case Threading of
+            true ->
+                {ok, New} = anthropic_message_thread:new(maps:get(client, Data), Seed, #{
+                    unsupported_request_behavior => continue_unthreaded
+                }),
+                New;
+            false ->
+                off
+        end,
+    Data#{
+        params := Seed,
+        thread := Thread,
+        request := maps:remove(output_format, Request),
+        changes := []
+    }.
+
+-doc "Read the full history from the active immutable thread or the unthreaded runner.".
+-spec compaction_history(message_context()) -> {[message()], boolean()}.
+compaction_history(#{thread := off, params := #{messages := History}}) ->
+    {History, false};
+compaction_history(#{thread := Thread}) ->
+    #{messages := History, threading := Enabled} = anthropic_message_thread:state(Thread),
+    {History, Enabled}.
+
+-doc "Remove reply-shaping options from a summary request without changing the original runner parameters.".
+-spec summary_params(anthropic_client_beta_messages:create_params()) ->
+    anthropic_client_beta_messages:create_params().
+summary_params(Params) ->
+    Base = maps:without([context_management, stop_sequences], Params),
+    Options =
+        case maps:get(tool_choice, Base, omit) of
+            #{type := Type} when Type =:= <<"tool">>; Type =:= <<"any">> ->
+                maps:remove(tool_choice, Base);
+            #{<<"type">> := Type} when Type =:= <<"tool">>; Type =:= <<"any">> ->
+                maps:remove(tool_choice, Base);
+            _ ->
+                Base
+        end,
+    trim_fallback_formats(trim_output_format(Options)).
+
+-doc "Preserve output configuration fields unrelated to format.".
+-spec trim_output_format(Params) -> Params when Params :: map().
+trim_output_format(#{output_config := Format} = Params) when is_map(Format) ->
+    Params#{output_config := maps:without([format, <<"format">>], Format)};
+trim_output_format(#{<<"output_config">> := Format} = Params) when is_map(Format) ->
+    Params#{<<"output_config">> := maps:without([format, <<"format">>], Format)};
+trim_output_format(Params) ->
+    Params.
+
+-doc "Apply the same output-format omission to each configured fallback model.".
+-spec trim_fallback_formats(anthropic_client_beta_messages:create_params()) ->
+    anthropic_client_beta_messages:create_params().
+trim_fallback_formats(#{fallbacks := Fallbacks} = Params) when is_list(Fallbacks) ->
+    Params#{fallbacks := [trim_output_format(Fallback) || Fallback <- Fallbacks]};
+trim_fallback_formats(Params) ->
+    Params.
+
+-doc "Keep normal stream ownership and label its finalizer as a compaction completion.".
+-spec wrap_compaction_stream({ok, stream_turn()} | error_result(), [message()]) ->
+    {ok, stream_turn()} | error_result().
+wrap_compaction_stream({ok, #{finish := Finish} = Turn}, Pending) ->
+    {ok, Turn#{
+        compacting => true,
+        finish := fun(Cursor) ->
+            case Finish(Cursor) of
+                {turn, Value, Update} -> {compacted, Value, turn_unthreaded(Update), Pending};
+                Other -> Other
+            end
+        end
+    }};
+wrap_compaction_stream({error, _} = Error, _) ->
+    Error.
+
+-doc "Observe whether the summary request lost server-side threading.".
+-spec turn_unthreaded(update()) -> boolean().
+turn_unthreaded(#{thread := off}) ->
+    true;
+turn_unthreaded(#{thread := Thread}) ->
+    not maps:get(threading, anthropic_message_thread:state(Thread)).
+
+-doc "Replace compacted history only when the server returned an actual summary.".
+-spec record_compaction(parsed(), boolean(), [message()], message_context()) -> message_context().
+record_compaction(Value, Unthreaded, Sent, #{params := Params, thread := Thread} = Data) ->
+    Reset = Data#{compaction := undefined},
+    case has_summary(Value) of
+        true ->
+            #{message := #{<<"content">> := Content}} = Value,
+            Updated = Params#{messages := [#{role => <<"assistant">>, content => Content}]},
+            NextThread =
+                case {Thread, Unthreaded} of
+                    {_, true} -> off;
+                    {off, _} -> off;
+                    _ -> anthropic_message_thread:replace_params(Thread, Updated)
+                end,
+            Reset#{
+                params := Updated,
+                thread := NextThread,
+                pending := [],
+                changes := [],
+                last := Value,
+                cached := undefined,
+                manually_appended := false
+            };
+        false ->
+            restore_after_compaction(
+                Reset#{pending := Sent, manually_appended := Sent =/= []}, Unthreaded
+            )
+    end.
+
+-doc "Retain the ordinary history when a no-summary response disables threading.".
+-spec restore_after_compaction(message_context(), boolean()) -> message_context().
+restore_after_compaction(#{thread := off} = Data, _) ->
+    Data;
+restore_after_compaction(#{params := Params, thread := Thread} = Data, true) ->
+    #{messages := History} = anthropic_message_thread:state(Thread),
+    Data#{thread := off, params := Params#{messages := History}};
+restore_after_compaction(Data, false) ->
+    Data.
+
+-doc "Distinguish successful summaries from null or empty compaction content.".
+-spec has_summary(parsed()) -> boolean().
+has_summary(#{message := #{<<"content">> := Blocks}}) when is_list(Blocks) ->
+    lists:any(
+        fun
+            (#{<<"type">> := <<"compaction">>, <<"content">> := Content}) ->
+                is_binary(Content) andalso byte_size(Content) > 0;
+            (_) ->
+                false
+        end,
+        Blocks
+    );
+has_summary(_) ->
+    false.
+
+-doc "A summary after a final turn yields once, then the original runner ends.".
+-spec terminal_turn(message_context()) -> boolean().
+terminal_turn(#{last := undefined}) ->
+    false;
+terminal_turn(#{last := #{message := Message}}) ->
+    not lists:member(
+        maps:get(<<"stop_reason">>, Message, null),
+        [<<"pause_turn">>, <<"compaction">>, <<"tool_use">>]
+    ).
 
 -doc "Do not dispatch local calls when the caller has provided a replacement Message.".
 -spec after_tool_use([message()], message_context(), anthropic_tool:context()) -> completion().
 after_tool_use(Pending, #{manually_appended := true} = Data, Context) ->
-    exchange(Pending, Data, Context);
+    continue_with_tools(Pending, Data, Context);
 after_tool_use(Pending, Data, Context) ->
     case generate(Data, Context) of
-        {ok, Tools} -> exchange(Pending ++ [Tools], Data, Context);
-        none -> eof;
-        {error, _} = Error -> Error
+        {ok, Tools} = Result ->
+            {after_tool, Result, continue_with_tools([Tools | Pending], Data, Context)};
+        none ->
+            eof;
+        {error, _} = Error ->
+            Error
     end.
 
 -doc "Turn ordinary tool errors into results and preserve runner cancellation as a separate outcome.".

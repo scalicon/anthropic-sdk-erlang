@@ -48,7 +48,8 @@ add(Client, #{session_id := SessionId, type := _, file_id := _} = Params, Option
         required_beta => <<"managed-agents-2026-04-01">>,
         template => <<"/v1/sessions/{session_id}/resources">>,
         method => post,
-        body_descriptor => <<"ResourceAddParams">>
+        body_descriptor => <<"ResourceAddParams">>,
+        response_descriptor => <<"BetaManagedAgentsFileResource">>
     },
     Input = #{
         bindings => #{session_id => SessionId},
@@ -73,7 +74,8 @@ delete(Client, #{session_id := SessionId, resource_id := ResourceId} = Params, O
     Target = #{
         required_beta => <<"managed-agents-2026-04-01">>,
         template => <<"/v1/sessions/{session_id}/resources/{resource_id}">>,
-        method => delete
+        method => delete,
+        response_descriptor => <<"BetaManagedAgentsDeleteSessionResource">>
     },
     Input = #{
         bindings => #{session_id => SessionId, resource_id => ResourceId},
@@ -98,6 +100,7 @@ list(Client, #{session_id := SessionId} = Params, Options) when is_map(Params) -
         template => <<"/v1/sessions/{session_id}/resources">>,
         method => get,
         query_descriptor => <<"ResourceListParams">>,
+        response_descriptor => <<"Wire.BetaManagedAgentsListSessionResources">>,
         page => page_cursor
     },
     Input = #{
@@ -124,7 +127,8 @@ retrieve(Client, #{session_id := SessionId, resource_id := ResourceId} = Params,
     Target = #{
         required_beta => <<"managed-agents-2026-04-01">>,
         template => <<"/v1/sessions/{session_id}/resources/{resource_id}">>,
-        method => get
+        method => get,
+        response_descriptor => <<"ResourceRetrieveResponse">>
     },
     Input = #{
         bindings => #{session_id => SessionId, resource_id => ResourceId},
@@ -152,7 +156,8 @@ update(
         required_beta => <<"managed-agents-2026-04-01">>,
         template => <<"/v1/sessions/{session_id}/resources/{resource_id}">>,
         method => post,
-        body_descriptor => <<"ResourceUpdateParams">>
+        body_descriptor => <<"ResourceUpdateParams">>,
+        response_descriptor => <<"ResourceUpdateResponse">>
     },
     Input = #{
         bindings => #{session_id => SessionId, resource_id => ResourceId},

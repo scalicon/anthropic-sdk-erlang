@@ -135,9 +135,39 @@ resolve(Id, Seen) ->
             Error
     end.
 
+-doc "Project local device inputs separately from their wire schema.".
+-spec local_toolset_definition(descriptor_id()) ->
+    #{shape := shape(), direction := request | response | shared | multipart} | undefined.
+local_toolset_definition(Id) ->
+    case declaration(Id) of
+        #{shape := #{kind := object, fields := Fields} = Shape} = Definition ->
+            Definition#{shape := Shape#{fields := [local_toolset_field(Field) || Field <- Fields]}};
+        _ ->
+            undefined
+    end.
+
+-doc "Keep coordinate element and numeric types while leaving device-specific bounds to the driver.".
+-spec local_toolset_field(field()) -> field().
+local_toolset_field(#{name := Name, type := {array_length, {_, _, Element}}} = Field) when
+    Name =:= <<"region">>; Name =:= <<"coordinate">>; Name =:= <<"start_coordinate">>
+->
+    Field#{type := {list, Element}};
+local_toolset_field(#{name := <<"duration">>, type := {number_range, _}} = Field) ->
+    Field#{type := number};
+local_toolset_field(#{name := Name, type := {integer_range, _}} = Field) when
+    Name =:= <<"duration">>; Name =:= <<"scroll_amount">>
+->
+    Field#{type := integer};
+local_toolset_field(Field) ->
+    Field.
+
 -doc "Read a runtime declaration containing only projection rules.".
 -spec declaration(descriptor_id()) ->
     #{shape := shape(), direction := request | response | shared | multipart} | undefined.
+declaration(<<"LocalToolset:BetaBrowser", Member/binary>>) ->
+    local_toolset_definition(<<"BetaBrowser", Member/binary>>);
+declaration(<<"LocalToolset:BetaComputer", Member/binary>>) ->
+    local_toolset_definition(<<"BetaComputer", Member/binary>>);
 declaration(<<"BrowserMemberName">>) ->
     definition(shared, literal(browser_members()));
 declaration(<<"BetaBrowserMemberName">>) ->
@@ -229,6 +259,10 @@ declaration(<<"FileMetadata">>) ->
     response_fields(file_fields());
 declaration(<<"BetaFileMetadata">>) ->
     response_fields(file_fields() ++ [?NULLABLE(<<"scope">>, {ref, <<"BetaFileScope">>})]);
+declaration(<<"Files.MetadataPage">>) ->
+    cursor_page(<<"FileMetadata">>);
+declaration(<<"Beta.Files.MetadataPage">>) ->
+    cursor_page(<<"BetaFileMetadata">>);
 declaration(<<"BetaFileScope">>) ->
     response_fields([
         ?REQUIRED(<<"id">>, string),
@@ -279,6 +313,10 @@ declaration(<<"MessageBatch">>) ->
     batch(<<"MessageBatchRequestCounts">>);
 declaration(<<"BetaMessageBatch">>) ->
     batch(<<"BetaMessageBatchRequestCounts">>);
+declaration(<<"Messages.BatchPage">>) ->
+    id_cursor_page(<<"MessageBatch">>);
+declaration(<<"Beta.Messages.BatchPage">>) ->
+    id_cursor_page(<<"BetaMessageBatch">>);
 declaration(<<"BashCodeExecutionToolResultErrorCode">>) ->
     definition(
         shared,
@@ -12086,7 +12124,7 @@ declaration(<<"BetaManagedAgentsAgentToolset20260401EditInput">>) ->
         ?REQUIRED(<<"new_string">>, string),
         ?REQUIRED(<<"old_string">>, string),
         ?REQUIRED(<<"replace_all">>, boolean, #{
-            required => false, default => null, default_source => response
+            required => false, nullable => true, default => null, default_source => response
         })
     ]);
 declaration(<<"BetaMemoryTool20250818CreateCommand">>) ->
@@ -17501,14 +17539,14 @@ declaration(Id) when
     closed_response_fields([
         ?REQUIRED(<<"pattern">>, string),
         ?REQUIRED(<<"path">>, string, #{
-            required => false, default => null, default_source => response
+            required => false, nullable => true, default => null, default_source => response
         })
     ]);
 declaration(<<"BetaManagedAgentsAgentToolset20260401ReadInput">>) ->
     closed_response_fields([
         ?REQUIRED(<<"file_path">>, string),
-        ?REQUIRED(<<"view_range">>, {array_length, {2, 2, integer}}, #{
-            required => false, default => null, default_source => response
+        ?REQUIRED(<<"view_range">>, {list, integer}, #{
+            required => false, nullable => true, default => null, default_source => response
         })
     ]);
 declaration(<<"BetaManagedAgentsAgentToolset20260401WriteInput">>) ->
@@ -22497,6 +22535,216 @@ declaration(<<"BetaManagedAgentsBedrockSessionUpdatedEvent">>) ->
             required => false, default => null, default_source => response
         })
     ]);
+declaration(<<"Beta.Agents.Page">>) ->
+    cursor_page(<<"BetaManagedAgentsAgent">>);
+declaration(<<"Beta.Bedrock.Agents.Page">>) ->
+    cursor_page(<<"BetaManagedAgentsBedrockAgentListItem">>);
+declaration(<<"Beta.Deployments.Page">>) ->
+    cursor_page(<<"BetaManagedAgentsDeployment">>);
+declaration(<<"Beta.DeploymentRuns.Page">>) ->
+    cursor_page(<<"BetaManagedAgentsDeploymentRun">>);
+declaration(<<"Beta.Dreams.Page">>) ->
+    cursor_page(<<"BetaDream">>);
+declaration(<<"Beta.MemoryStores.Page">>) ->
+    cursor_page(<<"BetaManagedAgentsMemoryStore">>);
+declaration(<<"Beta.MemoryStores.Memories.Page">>) ->
+    cursor_page(<<"BetaManagedAgentsMemoryListItem">>);
+declaration(<<"Beta.MemoryStores.Versions.Page">>) ->
+    cursor_page(<<"BetaManagedAgentsMemoryVersion">>);
+declaration(<<"Beta.Bedrock.MemoryStores.Page">>) ->
+    cursor_page(<<"BetaManagedAgentsBedrockMemoryStoreListItem">>);
+declaration(<<"Beta.Bedrock.MemoryStores.Versions.Page">>) ->
+    cursor_page(<<"BetaManagedAgentsBedrockMemoryVersion">>);
+declaration(<<"Beta.Vaults.Page">>) ->
+    cursor_page(<<"BetaManagedAgentsVault">>);
+declaration(<<"Beta.Vaults.Credentials.Page">>) ->
+    cursor_page(<<"BetaManagedAgentsCredential">>);
+declaration(<<"Beta.Organization.Webhooks.Page">>) ->
+    id_cursor_page(<<"BetaOrganizationWebhookEndpoint">>);
+declaration(<<"Organization.APIKeys.Page">>) ->
+    id_cursor_page(<<"APIKey">>);
+declaration(<<"Beta.Organization.APIKeys.Page">>) ->
+    id_cursor_page(<<"BetaAPIKey">>);
+declaration(<<"Organization.Invites.Page">>) ->
+    id_cursor_page(<<"OrganizationInvite">>);
+declaration(<<"Beta.Organization.Invites.Page">>) ->
+    id_cursor_page(<<"BetaOrganizationInvite">>);
+declaration(<<"Organization.Users.Page">>) ->
+    id_cursor_page(<<"OrganizationUser">>);
+declaration(<<"Beta.Organization.Users.Page">>) ->
+    id_cursor_page(<<"BetaOrganizationUser">>);
+declaration(<<"Organization.Workspaces.Page">>) ->
+    id_cursor_page(<<"Workspace">>);
+declaration(<<"Beta.Organization.Workspaces.Page">>) ->
+    id_cursor_page(<<"BetaWorkspace">>);
+declaration(<<"Organization.SpendLimits.Effective.Page">>) ->
+    cursor_page(<<"SpendSummary">>);
+declaration(<<"Beta.Organization.SpendLimits.Effective.Page">>) ->
+    cursor_page(<<"BetaSpendSummary">>);
+declaration(<<"Organization.SpendLimits.IncreaseRequests.Page">>) ->
+    cursor_page(<<"SpendLimitIncreaseRequest">>);
+declaration(<<"Beta.Organization.SpendLimits.IncreaseRequests.Page">>) ->
+    cursor_page(<<"BetaSpendLimitIncreaseRequest">>);
+declaration(<<"Beta.Organization.PluginMarketplaces.Page">>) ->
+    cursor_page(<<"BetaPluginMarketplace">>);
+declaration(<<"Beta.UserProfiles.Page">>) ->
+    cursor_page(<<"BetaUserProfile">>);
+declaration(<<"UserProfiles.Page">>) ->
+    cursor_page(<<"UserProfile">>);
+declaration(<<"Beta.Organization.SpendLimits.Page">>) ->
+    cursor_page(<<"BetaSpendLimit">>);
+declaration(<<"Beta.UserProfiles.EligibilityLists.Page">>) ->
+    cursor_page(<<"BetaEligibilityList">>);
+declaration(<<"Beta.Organization.ClaudeTag.Bundles.Page">>) ->
+    cursor_page(<<"BetaClaudeTagBundle">>);
+declaration(<<"Beta.Organization.ClaudeTag.BundleTargets.Page">>) ->
+    cursor_page(<<"BetaClaudeTagBundleTarget">>);
+declaration(<<"Beta.Organization.ClaudeTag.SlackChannels.Page">>) ->
+    cursor_page(<<"BetaClaudeTagSlackChannel">>);
+declaration(<<"Beta.Organization.ClaudeTag.SlackWorkspaces.Page">>) ->
+    cursor_page(<<"BetaClaudeTagSlackWorkspace">>);
+declaration(<<"Beta.Organization.ClaudeCode.ManagedSettings.RBACGroups.Page">>) ->
+    cursor_page(<<"BetaClaudeCodeRBACGroupManagedSettingsSummary">>);
+declaration(<<"Organization.ServiceAccounts.Page">>) ->
+    cursor_page(<<"ServiceAccount">>);
+declaration(<<"Beta.Organization.ServiceAccounts.Page">>) ->
+    cursor_page(<<"BetaServiceAccount">>);
+declaration(<<"Organization.ServiceAccounts.Workspaces.Page">>) ->
+    cursor_page(<<"ServiceAccountWorkspaceMember">>);
+declaration(<<"Beta.Organization.ServiceAccounts.Workspaces.Page">>) ->
+    cursor_page(<<"BetaServiceAccountWorkspaceMember">>);
+declaration(<<"Organization.RBAC.Groups.Page">>) ->
+    cursor_page(<<"RBACGroup">>);
+declaration(<<"Beta.Organization.RBAC.Groups.Page">>) ->
+    cursor_page(<<"BetaRBACGroup">>);
+declaration(<<"Organization.RBAC.Groups.Members.Page">>) ->
+    cursor_page(<<"RBACGroupMember">>);
+declaration(<<"Beta.Organization.RBAC.Groups.Members.Page">>) ->
+    cursor_page(<<"BetaRBACGroupMember">>);
+declaration(<<"Organization.RBAC.Roles.Page">>) ->
+    cursor_page(<<"RBACRole">>);
+declaration(<<"Beta.Organization.RBAC.Roles.Page">>) ->
+    cursor_page(<<"BetaRBACRole">>);
+declaration(<<"Organization.RBAC.Roles.Permissions.Page">>) ->
+    cursor_page(<<"RBACRolePermission">>);
+declaration(<<"Beta.Organization.RBAC.Roles.Permissions.Page">>) ->
+    cursor_page(<<"BetaRBACRolePermission">>);
+declaration(<<"Beta.Organization.ExternalStorage.Page">>) ->
+    cursor_page(<<"BetaExternalStorage">>);
+declaration(<<"Organization.Federation.Issuers.Page">>) ->
+    cursor_page(<<"FederationIssuer">>);
+declaration(<<"Beta.Organization.Federation.Issuers.Page">>) ->
+    cursor_page(<<"BetaFederationIssuer">>);
+declaration(<<"Organization.Federation.Rules.Page">>) ->
+    cursor_page(<<"FederationRule">>);
+declaration(<<"Beta.Organization.Federation.Rules.Page">>) ->
+    cursor_page(<<"BetaFederationRule">>);
+declaration(<<"Organization.Federation.Rules.Workspaces.Page">>) ->
+    cursor_page(<<"FederationRuleWorkspace">>);
+declaration(<<"Beta.Organization.Federation.Rules.Workspaces.Page">>) ->
+    cursor_page(<<"BetaFederationRuleWorkspace">>);
+declaration(<<"Organization.ExternalKeys.Page">>) ->
+    cursor_page(<<"ExternalKey">>);
+declaration(<<"Beta.Organization.ExternalKeys.Page">>) ->
+    cursor_page(<<"BetaExternalKey">>);
+declaration(<<"Beta.Organization.TelemetryDestinations.Page">>) ->
+    cursor_page(<<"BetaTelemetryDestination">>);
+declaration(<<"Beta.Organization.TelemetryDestinations.Workspaces.Page">>) ->
+    cursor_page(<<"BetaTelemetryDestinationWorkspace">>);
+declaration(<<"Organization.Analytics.ProjectActivity.Page">>) ->
+    cursor_page(<<"AnalyticsProjectActivity">>);
+declaration(<<"Beta.Organization.Analytics.ProjectActivity.Page">>) ->
+    cursor_page(<<"BetaAnalyticsProjectActivity">>);
+declaration(<<"Organization.Analytics.ArtifactActivity.Page">>) ->
+    cursor_page(<<"AnalyticsArtifactActivity">>);
+declaration(<<"Beta.Organization.Analytics.ArtifactActivity.Page">>) ->
+    cursor_page(<<"BetaAnalyticsArtifactActivity">>);
+declaration(<<"Organization.Analytics.ConnectorActivity.Page">>) ->
+    cursor_page(<<"AnalyticsConnectorActivity">>);
+declaration(<<"Beta.Organization.Analytics.ConnectorActivity.Page">>) ->
+    cursor_page(<<"BetaAnalyticsConnectorActivity">>);
+declaration(<<"Organization.Analytics.PluginActivity.Page">>) ->
+    cursor_page(<<"AnalyticsPluginActivity">>);
+declaration(<<"Beta.Organization.Analytics.PluginActivity.Page">>) ->
+    cursor_page(<<"BetaAnalyticsPluginActivity">>);
+declaration(<<"Organization.Analytics.SkillActivity.Page">>) ->
+    cursor_page(<<"AnalyticsSkillActivity">>);
+declaration(<<"Beta.Organization.Analytics.SkillActivity.Page">>) ->
+    cursor_page(<<"BetaAnalyticsSkillActivity">>);
+declaration(<<"Organization.Analytics.SingleDayActivitySummary.Page">>) ->
+    cursor_page(<<"AnalyticsSingleDayActivitySummary">>);
+declaration(<<"Beta.Organization.Analytics.SingleDayActivitySummary.Page">>) ->
+    cursor_page(<<"BetaAnalyticsSingleDayActivitySummary">>);
+declaration(<<"Organization.Analytics.UserActivity.Page">>) ->
+    cursor_page(<<"AnalyticsUserActivity">>);
+declaration(<<"Beta.Organization.Analytics.UserActivity.Page">>) ->
+    cursor_page(<<"BetaAnalyticsUserActivity">>);
+declaration(<<"Beta.Organization.Analytics.SessionProjectActivity.Page">>) ->
+    cursor_page(<<"BetaAnalyticsSessionProjectActivity">>);
+declaration(<<"Beta.Organization.Analytics.CostItem.Page">>) ->
+    report_cursor_page(<<"BetaAnalyticsCostItem">>);
+declaration(<<"Beta.Organization.Analytics.CostReportTimeBucket.Page">>) ->
+    report_cursor_page(<<"BetaAnalyticsCostReportTimeBucket">>);
+declaration(<<"Beta.Organization.Analytics.UsageItem.Page">>) ->
+    report_cursor_page(<<"BetaAnalyticsUsageItem">>);
+declaration(<<"Beta.Organization.Analytics.UsageReportTimeBucket.Page">>) ->
+    report_cursor_page(<<"BetaAnalyticsUsageReportTimeBucket">>);
+declaration(<<"Beta.Organization.Analytics.CostUsersItem.Page">>) ->
+    report_cursor_page(<<"BetaAnalyticsCostUsersItem">>);
+declaration(<<"Beta.Organization.Analytics.UsageUsersItem.Page">>) ->
+    report_cursor_page(<<"BetaAnalyticsUsageUsersItem">>);
+declaration(<<"Organization.Workspaces.RateLimits.Page">>) ->
+    cursor_page(<<"WorkspaceRateLimit">>);
+declaration(<<"Beta.Organization.Workspaces.RateLimits.Page">>) ->
+    cursor_page(<<"BetaWorkspaceRateLimit">>);
+declaration(<<"Organization.RateLimits.Page">>) ->
+    cursor_page(<<"OrganizationRateLimit">>);
+declaration(<<"Beta.Organization.RateLimits.Page">>) ->
+    cursor_page(<<"BetaOrganizationRateLimit">>);
+declaration(<<"Organization.Workspaces.Members.Page">>) ->
+    id_cursor_page(<<"WorkspaceMember">>);
+declaration(<<"Beta.Organization.Workspaces.Members.Page">>) ->
+    id_cursor_page(<<"BetaWorkspaceMember">>);
+declaration(<<"Organization.Workspaces.ServiceAccounts.Page">>) ->
+    cursor_page(<<"ServiceAccountWorkspaceMember">>);
+declaration(<<"Beta.Organization.Workspaces.ServiceAccounts.Page">>) ->
+    cursor_page(<<"BetaServiceAccountWorkspaceMember">>);
+declaration(<<"Beta.Bedrock.Sessions.Page">>) ->
+    response_fields([
+        ?REQUIRED(<<"data">>, {list, {ref, <<"BetaManagedAgentsBedrockSessionListItem">>}}),
+        ?NULLABLE(<<"next_page">>, string),
+        ?NULLABLE(<<"prev_page">>, string)
+    ]);
+declaration(<<"Beta.Bedrock.Sessions.Threads.Page">>) ->
+    cursor_page(<<"BetaManagedAgentsBedrockSessionThread">>);
+declaration(<<"Beta.Bedrock.Sessions.Events.Page">>) ->
+    cursor_page(<<"BetaManagedAgentsBedrockSessionEvent">>);
+declaration(<<"Beta.Sessions.Events.Page">>) ->
+    cursor_page(<<"BetaManagedAgentsSessionEvent">>);
+declaration(<<"Beta.Compliance.Review.Cases.Page">>) ->
+    cursor_page(<<"BetaComplianceReviewCase">>);
+declaration(<<"Beta.Compliance.Review.Notices.Page">>) ->
+    cursor_page(<<"BetaComplianceReviewNotice">>);
+declaration(<<"Beta.Tunnels.Page">>) ->
+    cursor_page(<<"BetaTunnel">>);
+declaration(<<"Beta.Tunnels.Certificates.Page">>) ->
+    cursor_page(<<"BetaTunnelCertificate">>);
+declaration(<<"Skills.Page">>) ->
+    cursor_page(<<"Skill">>);
+declaration(<<"Beta.Skills.Page">>) ->
+    cursor_page(<<"BetaSkill">>);
+declaration(<<"Skills.Versions.Page">>) ->
+    cursor_page(<<"SkillVersion">>);
+declaration(<<"Beta.Skills.Versions.Page">>) ->
+    cursor_page(<<"BetaSkillVersion">>);
+declaration(<<"Beta.Organization.Plugins.Page">>) ->
+    cursor_page(<<"BetaPlugin">>);
+declaration(<<"Beta.Organization.Plugins.Versions.Page">>) ->
+    cursor_page(<<"BetaPluginVersion">>);
+declaration(<<"Beta.Organization.Plugins.InstallationSettings.Page">>) ->
+    cursor_page(<<"BetaPluginInstallationSetting">>);
+declaration(<<"Beta.Organization.Plugins.Shares.Page">>) ->
+    cursor_page(<<"BetaPluginShare">>);
 declaration(<<"BetaManagedAgentsAgent">>) ->
     closed_response_fields([
         ?REQUIRED(<<"id">>, string),
@@ -37277,6 +37525,34 @@ batch(Counts) ->
         ?REQUIRED(<<"request_counts">>, {ref, Counts}),
         ?NULLABLE(<<"results_url">>, string),
         ?REQUIRED(<<"type">>, {literal, [<<"message_batch">>]})
+    ]).
+
+-doc "Describe a page with required items and optional continuation by item ID.".
+-spec id_cursor_page(descriptor_id()) -> #{shape := shape(), direction := response}.
+id_cursor_page(Item) ->
+    response_fields([
+        ?REQUIRED(<<"data">>, {list, {ref, Item}}),
+        ?NULLABLE(<<"first_id">>, string),
+        ?NULLABLE(<<"last_id">>, string),
+        ?NULLABLE(<<"has_more">>, boolean)
+    ]).
+
+-doc "Describe a response page with required items and an optional opaque continuation.".
+-spec cursor_page(descriptor_id()) -> #{shape := shape(), direction := response}.
+cursor_page(Item) ->
+    response_fields([
+        ?REQUIRED(<<"data">>, {list, {ref, Item}}),
+        ?NULLABLE(<<"next_page">>, string)
+    ]).
+
+-doc "Describe a report page with an optional refresh timestamp and continuation information.".
+-spec report_cursor_page(descriptor_id()) -> #{shape := shape(), direction := response}.
+report_cursor_page(Item) ->
+    response_fields([
+        ?REQUIRED(<<"data">>, {list, {ref, Item}}),
+        ?NULLABLE(<<"next_page">>, string),
+        ?NULLABLE(<<"has_more">>, boolean),
+        ?NULLABLE(<<"data_refreshed_at">>, {formatted_string, 'date-time'})
     ]).
 
 -doc "Pair a schema shape with the direction in which it is used.".

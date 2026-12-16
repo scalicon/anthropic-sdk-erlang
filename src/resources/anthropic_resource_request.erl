@@ -120,6 +120,7 @@
     path := binary(),
     mode := mode(),
     descriptor => anthropic_schema:descriptor_id(),
+    response_descriptor => anthropic_schema:descriptor_id(),
     fragment => true,
     deadline => integer() | infinity,
     query => anthropic_http:query(),
@@ -133,12 +134,14 @@
 -type member_target() :: #{
     method := anthropic_http:method(),
     template := binary(),
-    descriptor => anthropic_schema:descriptor_id()
+    descriptor => anthropic_schema:descriptor_id(),
+    response_descriptor => anthropic_schema:descriptor_id()
 }.
 -type list_target() :: #{
     path := binary(),
     query_descriptor := anthropic_schema:descriptor_id(),
-    page := anthropic_page:kind()
+    page := anthropic_page:kind(),
+    response_descriptor => anthropic_schema:descriptor_id()
 }.
 -type endpoint() :: #{
     template := binary(),
@@ -155,7 +158,8 @@
     headers => [anthropic_client:header()],
     page => anthropic_page:kind(),
     query_descriptor => anthropic_schema:descriptor_id(),
-    body_descriptor => anthropic_schema:descriptor_id()
+    body_descriptor => anthropic_schema:descriptor_id(),
+    response_descriptor => anthropic_schema:descriptor_id()
 }.
 -type endpoint_input() :: #{
     bindings => anthropic_path:bindings(),
@@ -184,7 +188,7 @@ request_endpoint(Client, #{template := Template} = Target, Input, Options) ->
 dispatch_endpoint(Client, Path, #{method := Method} = Target, Input, Options) ->
     case resource_query(Target, Input) of
         {ok, Query} ->
-            Head = #{
+            Head = (maps:with([response_descriptor], Target))#{
                 method => Method,
                 path => Path,
                 mode => parsed,
@@ -289,11 +293,13 @@ with_betas(Betas, _, Options) ->
 -spec list_endpoint(anthropic_client:client(), list_target(), map(), batch_list_options()) ->
     projection().
 list_endpoint(
-    Client, #{path := Path, query_descriptor := Descriptor, page := Kind}, Params, Options
+    Client, #{path := Path, query_descriptor := Descriptor, page := Kind} = Binding, Params, Options
 ) ->
     case query_fields(Descriptor, Params) of
         {ok, Query} ->
-            Target = #{method => get, path => Path, mode => parsed, query => Query},
+            Target = (maps:with([response_descriptor], Binding))#{
+                method => get, path => Path, mode => parsed, query => Query
+            },
             dispatch(Client, Target, none, Options, Kind);
         {error, _} = Error ->
             Error
@@ -405,9 +411,14 @@ dispatch(Client, #{method := Method} = Target, Body, Options, Kind) when is_map(
                 end,
             case build_resource(View, Target#{mode := Mode}, Body, Effective) of
                 {ok, Request} when Mode =:= page, Kind =/= none ->
-                    anthropic_client:get_api_list(View, #{kind => Kind, request => Request});
+                    anthropic_client:get_api_list(View, #{
+                        kind => Kind,
+                        request => maps:merge(Request, maps:with([response_descriptor], Target))
+                    });
                 {ok, Request} ->
-                    anthropic_client:request(View, Request);
+                    anthropic_client:request(
+                        View, maps:merge(Request, maps:with([response_descriptor], Target))
+                    );
                 {error, _} = Error ->
                     Error
             end

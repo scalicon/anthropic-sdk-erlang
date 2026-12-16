@@ -77,8 +77,12 @@ archive(Client, Params) ->
 archive(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_workspaces:archive(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_workspaces:lookup_resource(
+                Client, maps:remove(betas, Params), Resolved, #{
+                    method => post,
+                    template => <<"/v1/organizations/workspaces/{workspace_id}/archive">>,
+                    response_descriptor => <<"BetaWorkspace">>
+                }
             );
         {error, _} = Error ->
             Error
@@ -96,8 +100,11 @@ list(Client, Params) ->
 list(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_workspaces:list(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_workspaces:list_resource(
+                Client,
+                maps:remove(betas, Params),
+                Resolved,
+                <<"Beta.Organization.Workspaces.Page">>
             );
         {error, _} = Error ->
             Error
@@ -115,8 +122,12 @@ retrieve(Client, Params) ->
 retrieve(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_workspaces:retrieve(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_workspaces:lookup_resource(
+                Client, maps:remove(betas, Params), Resolved, #{
+                    method => get,
+                    template => <<"/v1/organizations/workspaces/{workspace_id}">>,
+                    response_descriptor => <<"BetaWorkspace">>
+                }
             );
         {error, _} = Error ->
             Error
@@ -137,7 +148,8 @@ create(Client, #{name := _} = Params, Options) ->
     Target = #{
         template => <<"/v1/organizations/workspaces">>,
         method => post,
-        body_descriptor => <<"Beta.Organization.WorkspaceCreateParams">>
+        body_descriptor => <<"Beta.Organization.WorkspaceCreateParams">>,
+        response_descriptor => <<"BetaWorkspace">>
     },
     Input = #{body => maps:without([betas], Params), betas => maps:get(betas, Params, omit)},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
@@ -157,7 +169,8 @@ update(Client, #{workspace_id := Id} = Params, Options) ->
     Target = #{
         template => <<"/v1/organizations/workspaces/{workspace_id}">>,
         method => post,
-        body_descriptor => <<"Beta.Organization.WorkspaceUpdateParams">>
+        body_descriptor => <<"Beta.Organization.WorkspaceUpdateParams">>,
+        response_descriptor => <<"BetaWorkspace">>
     },
     Input = #{
         bindings => #{workspace_id => Id},

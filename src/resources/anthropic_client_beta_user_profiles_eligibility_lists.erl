@@ -64,6 +64,7 @@ list(Client, #{policy := _} = Params, Options) ->
     of
         {ok, Resolved} ->
             Target = #{
+                response_descriptor => <<"Beta.UserProfiles.EligibilityLists.Page">>,
                 path => <<"/v1/user_profiles/eligibility_lists">>,
                 query_descriptor => <<"EligibilityListListParams">>,
                 page => page_cursor
@@ -94,6 +95,7 @@ retrieve(Client, #{eligibility_list_id := Id} = Params, Options) ->
     of
         {ok, Resolved} ->
             Target = #{
+                response_descriptor => <<"BetaEligibilityList">>,
                 method => get,
                 template => <<"/v1/user_profiles/eligibility_lists/{eligibility_list_id}">>
             },

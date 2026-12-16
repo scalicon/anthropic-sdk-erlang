@@ -19,10 +19,16 @@
     init/2
 ]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, format_status/1]).
+-export_type([routes/0, step/0]).
 
 -type headers() :: #{binary() => binary()}.
 -type response() :: #{
-    status := 200..599, headers := headers(), body := binary(), cookies => [binary()]
+    status := 200..599,
+    headers := headers(),
+    body := binary(),
+    cookies => [binary()],
+    hold_open => boolean(),
+    continuation => binary()
 }.
 -type expectation() :: #{
     method => binary(), query => binary(), headers => headers(), body => binary()
@@ -82,7 +88,8 @@
 }.
 
 -type canned() :: {200..599, [{atom() | string(), string()}], iodata()}.
--type script_step() :: binary() | headers | {delay, non_neg_integer()} | close | await_close.
+-type script_step() ::
+    binary() | headers | {delay, non_neg_integer()} | close | await_close | await_continue.
 -type captured() :: #{
     method := string(),
     uri := string(),
@@ -297,6 +304,16 @@ respond(_, Req, Info, #{capture := Table, script := Script, owner := Owner}) ->
     stream_script(Script, Req, false);
 respond(_, Req, Info, #{scenario := Pid}) ->
     case gen_server:call(Pid, {request, Info}) of
+        {ok, #{status := Status, headers := Headers, body := Body, hold_open := true} = Response} ->
+            Stream = cowboy_req:stream_reply(
+                Status, Headers, add_cookies(maps:get(cookies, Response, []), Req)
+            ),
+            Steps =
+                case maps:find(continuation, Response) of
+                    {ok, Tail} -> [Body, await_continue, Tail, await_close];
+                    error -> [Body, await_close]
+                end,
+            stream_script(Steps, Stream, true);
         {ok, #{status := Status, headers := Headers, body := Body} = Response} ->
             cowboy_req:reply(
                 Status, Headers, Body, add_cookies(maps:get(cookies, Response, []), Req)
@@ -399,6 +416,12 @@ stream_script([await_close | _], Req, _) ->
         stop -> Req
     after 10000 -> Req
     end;
+stream_script([await_continue | Rest], Req, Started) ->
+    receive
+        fixture_continue -> stream_script(Rest, Req, Started)
+    after 8000 ->
+        exit(missing_fixture_continuation)
+    end;
 stream_script(Steps, Req, false) ->
     Stream = cowboy_req:stream_reply(200, #{<<"content-type">> => <<"text/event-stream">>}, Req),
     stream_script(Steps, Stream, true);
@@ -480,12 +503,21 @@ valid_step(#{response := #{status := Status, headers := Headers, body := Body} =
         end,
         maps:keys(Step)
     ) andalso
-        (maps:keys(Response) -- [status, headers, body, cookies]) =:= [] andalso
+        (maps:keys(Response) -- [status, headers, body, cookies, hold_open, continuation]) =:= [] andalso
+        is_boolean(maps:get(hold_open, Response, false)) andalso
+        valid_continuation(Response) andalso
         valid_cookies(maps:get(cookies, Response, [])) andalso is_integer(Status) andalso
         Status >= 200 andalso Status =< 599 andalso is_binary(Body) andalso
         valid_headers(Headers) andalso valid_expectation(maps:get(expect, Step, #{}));
 valid_step(_) ->
     false.
+
+-doc "Allow a controlled second streaming chunk only on an explicitly held response.".
+-spec valid_continuation(response()) -> boolean().
+valid_continuation(#{continuation := Tail, hold_open := true}) ->
+    is_binary(Tail);
+valid_continuation(Response) ->
+    not maps:is_key(continuation, Response).
 
 -doc "Validate the small test fixture cookie representation before starting a listener.".
 -spec valid_cookies(term()) -> boolean().

@@ -33,7 +33,10 @@ models_wire_and_modes(_) ->
                 reply(<<>>, #{<<"anthropic-workspace-id">> => <<"header_override">>}, Model),
                 reply(<<>>, #{}, Model),
                 reply(<<>>, #{}, Model),
-                reply(<<>>, #{<<"anthropic-beta">> => <<"override">>}, Model)
+                reply(<<>>, #{<<"anthropic-beta">> => <<"override">>}, Model),
+                reply(<<>>, #{}, Model),
+                reply(<<>>, #{}, Model),
+                reply(<<>>, #{}, Model)
             ],
             <<"/v1/models">> => [
                 reply(FirstQuery, #{}, First),
@@ -86,6 +89,13 @@ models_wire_and_modes(_) ->
             {ok, Last} = anthropic_client_beta_models:list(Client, #{
                 betas => [<<"first">>, <<"second">>]
             }),
+            {ok, Strict} = anthropic_client:copy(Client, #{strict_response_validation => true}),
+            {error, {response_validation, _}} = anthropic_client_models:retrieve(Strict, Params),
+            {error, {response_validation, _}} = anthropic_client_beta_models:retrieve(
+                Strict, Params
+            ),
+            {ok, StrictRaw} = anthropic_client_models:retrieve(Strict, Params, #{mode => raw}),
+            ok = assert_strict_raw(StrictRaw, Model),
             anthropic_https_fixture:assert_complete(Fixture)
         after
             ok = anthropic_client:close(Client)
@@ -93,6 +103,21 @@ models_wire_and_modes(_) ->
     after
         ok = anthropic_https_fixture:stop(Fixture)
     end.
+
+-doc "Raw retrieval preserves bytes, inherits strict model validation and permits an explicit tolerant parse.".
+-spec assert_strict_raw(anthropic_response:response(), #{binary() => json:decode_value()}) -> ok.
+assert_strict_raw(Response, Model) ->
+    Target = #{descriptor => <<"ModelInfo">>},
+    Bytes = anthropic_response:body(Response),
+    Model = json:decode(Bytes),
+    {error,
+        {response_error, #{
+            reason := {validation, {model_error, #{path := [<<"created_at">>]}}},
+            body := Bytes,
+            metadata := #{status := 200}
+        }}} = anthropic_response:parse(Response, Target),
+    {ok, _, _} = anthropic_response:parse(Response, Target#{validation => tolerant}),
+    ok.
 
 -doc "Return one JSON fixture response and require a GET with no body.".
 -spec reply(binary(), #{binary() => binary()}, #{binary() => json:decode_value()}) ->

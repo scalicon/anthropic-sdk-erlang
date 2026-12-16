@@ -42,7 +42,9 @@ list(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
             anthropic_client_files:list_resource(
-                Client, maps:remove(betas, Params), Resolved, <<"Beta.FileListParams">>
+                Client, maps:remove(betas, Params), Resolved, #{
+                    query => <<"Beta.FileListParams">>, response => <<"Beta.Files.MetadataPage">>
+                }
             );
         {error, _} = Error ->
             Error
@@ -60,7 +62,9 @@ retrieve_metadata(Client, Params) ->
 retrieve_metadata(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_files:retrieve_metadata(Client, maps:remove(betas, Params), Resolved);
+            anthropic_client_files:file_request(Client, maps:remove(betas, Params), Resolved, #{
+                method => get, descriptor => <<"BetaFileMetadata">>
+            });
         {error, _} = Error ->
             Error
     end;
@@ -77,7 +81,9 @@ delete(Client, Params) ->
 delete(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_files:delete(Client, maps:remove(betas, Params), Resolved);
+            anthropic_client_files:file_request(Client, maps:remove(betas, Params), Resolved, #{
+                method => delete, descriptor => <<"BetaDeletedFile">>
+            });
         {error, _} = Error ->
             Error
     end;
@@ -111,7 +117,9 @@ upload(Client, Params) ->
 upload(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_files:upload(Client, maps:remove(betas, Params), Resolved);
+            anthropic_client_files:upload_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"BetaFileMetadata">>
+            );
         {error, _} = Error ->
             Error
     end;

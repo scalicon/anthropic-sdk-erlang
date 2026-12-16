@@ -6,6 +6,7 @@
 -moduledoc "List, retrieve, update and remove users in the authenticated organization.".
 
 -export([list/2, list/3, retrieve/2, retrieve/3, update/2, update/3, remove/2, remove/3]).
+-export([list_resource/4, update_resource/4, member/5]).
 -export_type([list_params/0, id_params/0, update_params/0]).
 
 -type list_params() :: #{
@@ -30,10 +31,24 @@ list(Client, Params) ->
 -spec list(anthropic_client:client(), list_params(), list_options()) ->
     response() | {ok, anthropic_page:page()}.
 list(Client, Params, Options) ->
+    list_resource(Client, Params, Options, <<"Organization.Users.Page">>).
+
+-doc "List users with the response page model selected by the caller.".
+-spec list_resource(
+    anthropic_client:client(),
+    list_params(),
+    list_options(),
+    anthropic_schema:descriptor_id()
+) -> response() | {ok, anthropic_page:page()}.
+list_resource(Client, Params, Options, Descriptor) ->
     case anthropic_resource_request:query_fields(<<"Organization.UserListParams">>, Params) of
         {ok, Query} ->
             Target = #{
-                method => get, path => <<"/v1/organizations/users">>, mode => parsed, query => Query
+                method => get,
+                path => <<"/v1/organizations/users">>,
+                mode => parsed,
+                query => Query,
+                response_descriptor => Descriptor
             },
             anthropic_resource_request:dispatch(Client, Target, none, Options, cursor);
         {error, _} = Error ->
@@ -48,7 +63,13 @@ retrieve(Client, Params) ->
 -doc "Retrieve a user by ID in the selected response representation.".
 -spec retrieve(anthropic_client:client(), id_params(), options()) -> response().
 retrieve(Client, Params, Options) ->
-    member(Client, Params, Options, #{method => get}, none).
+    member(
+        Client,
+        Params,
+        Options,
+        #{method => get, response_descriptor => <<"OrganizationUser">>},
+        none
+    ).
 
 -doc "Update a user's organization role with default client options.".
 -spec update(anthropic_client:client(), update_params()) -> response().
@@ -57,10 +78,24 @@ update(Client, Params) ->
 
 -doc "Set a user's organization role; authorization is evaluated by the service.".
 -spec update(anthropic_client:client(), update_params(), options()) -> response().
-update(Client, #{user_id := Id, role := Role}, Options) when is_binary(Role) ->
-    Target = #{method => post, descriptor => <<"Organization.UserUpdateParams">>},
+update(Client, Params, Options) ->
+    update_resource(Client, Params, Options, <<"OrganizationUser">>).
+
+-doc "Update a role and validate the response against the calling namespace's model.".
+-spec update_resource(
+    anthropic_client:client(),
+    update_params(),
+    options(),
+    anthropic_schema:descriptor_id()
+) -> response().
+update_resource(Client, #{user_id := Id, role := Role}, Options, Descriptor) when is_binary(Role) ->
+    Target = #{
+        method => post,
+        descriptor => <<"Organization.UserUpdateParams">>,
+        response_descriptor => Descriptor
+    },
     member(Client, #{user_id => Id}, Options, Target, #{role => Role});
-update(_, _, _) ->
+update_resource(_, _, _, _) ->
     {error, {invalid_option, role}}.
 
 -doc "Remove an organization member using default client options.".
@@ -71,14 +106,19 @@ remove(Client, Params) ->
 -doc "Remove the identified user and return the service's removal response.".
 -spec remove(anthropic_client:client(), id_params(), options()) -> response().
 remove(Client, Params, Options) ->
-    member(Client, Params, Options, #{method => delete}, none).
+    Target = #{method => delete, response_descriptor => <<"Organization.UserRemoveResponse">>},
+    member(Client, Params, Options, Target, none).
 
 -doc "Resolve the user ID and delegate to the shared resource dispatcher.".
 -spec member(
     anthropic_client:client(),
     id_params(),
     options(),
-    #{method := get | post | delete, descriptor => anthropic_schema:descriptor_id()},
+    #{
+        method := get | post | delete,
+        descriptor => anthropic_schema:descriptor_id(),
+        response_descriptor := anthropic_schema:descriptor_id()
+    },
     none | #{role := binary()}
 ) -> response().
 member(Client, #{user_id := Id}, Options, Target, Body) ->

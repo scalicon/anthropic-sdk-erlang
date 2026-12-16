@@ -3,6 +3,8 @@
 
 -module(anthropic_client_organization_spend_limits_increase_requests).
 
+-export([approve_resource/4, deny_resource/4, list_resource/4, retrieve_resource/4]).
+
 -moduledoc "Read and decide organization spend limit increase requests.".
 
 -export([approve/2, approve/3, deny/2, deny/3, list/2, list/3, retrieve/2, retrieve/3]).
@@ -36,12 +38,26 @@ approve(Client, Params) ->
 -spec approve(
     anthropic_client:client(), approve_params(), anthropic_resource_request:batch_id_options()
 ) -> result().
-approve(
+approve(Client, Params, Options) ->
+    approve_resource(
+        Client, Params, Options, <<"Organization.SpendLimits.IncreaseRequestApproveResponse">>
+    ).
+
+-doc "Dispatch approve with the response model of the caller's namespace.".
+-spec approve_resource(
+    anthropic_client:client(),
+    approve_params(),
+    anthropic_resource_request:batch_id_options(),
+    anthropic_schema:descriptor_id()
+) -> result().
+approve_resource(
     Client,
     #{spend_limit_increase_request_id := SpendLimitIncreaseRequestId, amount := _} = Params,
-    Options
+    Options,
+    Descriptor
 ) when is_map(Params) ->
     Target = #{
+        response_descriptor => Descriptor,
         template =>
             <<"/v1/organizations/spend_limit_increase_requests/{spend_limit_increase_request_id}/approve">>,
         method => post,
@@ -52,7 +68,7 @@ approve(
         body => maps:without([spend_limit_increase_request_id, betas], Params)
     },
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-approve(_, _, _) ->
+approve_resource(_, _, _, _) ->
     {error, {invalid_option, spend_limit_increase_request_id}}.
 
 -doc "Deny a spend limit increase request with default client options.".
@@ -63,10 +79,25 @@ deny(Client, Params) ->
 -doc "Deny a spend limit increase request and return the requested response representation.".
 -spec deny(anthropic_client:client(), deny_params(), anthropic_resource_request:batch_id_options()) ->
     result().
-deny(
-    Client, #{spend_limit_increase_request_id := SpendLimitIncreaseRequestId} = Params, Options
+deny(Client, Params, Options) ->
+    deny_resource(Client, Params, Options, <<"SpendLimitIncreaseRequest">>).
+
+-doc "Dispatch deny with the response model of the caller's namespace.".
+-spec deny_resource(
+    anthropic_client:client(),
+    deny_params(),
+    anthropic_resource_request:batch_id_options(),
+    anthropic_schema:descriptor_id()
+) ->
+    result().
+deny_resource(
+    Client,
+    #{spend_limit_increase_request_id := SpendLimitIncreaseRequestId} = Params,
+    Options,
+    Descriptor
 ) when is_map(Params) ->
     Target = #{
+        response_descriptor => Descriptor,
         template =>
             <<"/v1/organizations/spend_limit_increase_requests/{spend_limit_increase_request_id}/deny">>,
         method => post,
@@ -77,7 +108,7 @@ deny(
         body => maps:without([spend_limit_increase_request_id, betas], Params)
     },
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-deny(_, _, _) ->
+deny_resource(_, _, _, _) ->
     {error, {invalid_option, spend_limit_increase_request_id}}.
 
 -doc "List increase requests by actor or status with default client options.".
@@ -89,8 +120,19 @@ list(Client, Params) ->
 -spec list(
     anthropic_client:client(), list_params(), anthropic_resource_request:batch_list_options()
 ) -> list_result().
-list(Client, Params, Options) when is_map(Params) ->
+list(Client, Params, Options) ->
+    list_resource(Client, Params, Options, <<"Organization.SpendLimits.IncreaseRequests.Page">>).
+
+-doc "Dispatch list with the response model of the caller's namespace.".
+-spec list_resource(
+    anthropic_client:client(),
+    list_params(),
+    anthropic_resource_request:batch_list_options(),
+    anthropic_schema:descriptor_id()
+) -> list_result().
+list_resource(Client, Params, Options, Descriptor) when is_map(Params) ->
     Target = #{
+        response_descriptor => Descriptor,
         template => <<"/v1/organizations/spend_limit_increase_requests">>,
         method => get,
         query_descriptor => <<"Organization.SpendLimits.IncreaseRequestListParams">>,
@@ -98,7 +140,7 @@ list(Client, Params, Options) when is_map(Params) ->
     },
     Input = #{query_params => maps:with([actor_ids, status, limit, page], Params)},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-list(_, _, _) ->
+list_resource(_, _, _, _) ->
     {error, {invalid_option, params}}.
 
 -doc "Retrieve one spend limit increase request with default client options.".
@@ -110,15 +152,29 @@ retrieve(Client, Params) ->
 -spec retrieve(
     anthropic_client:client(), id_params(), anthropic_resource_request:batch_id_options()
 ) -> result().
-retrieve(
-    Client, #{spend_limit_increase_request_id := SpendLimitIncreaseRequestId} = Params, Options
+retrieve(Client, Params, Options) ->
+    retrieve_resource(Client, Params, Options, <<"SpendLimitIncreaseRequest">>).
+
+-doc "Dispatch retrieve with the response model of the caller's namespace.".
+-spec retrieve_resource(
+    anthropic_client:client(),
+    id_params(),
+    anthropic_resource_request:batch_id_options(),
+    anthropic_schema:descriptor_id()
+) -> result().
+retrieve_resource(
+    Client,
+    #{spend_limit_increase_request_id := SpendLimitIncreaseRequestId} = Params,
+    Options,
+    Descriptor
 ) when is_map(Params) ->
     Target = #{
+        response_descriptor => Descriptor,
         template =>
             <<"/v1/organizations/spend_limit_increase_requests/{spend_limit_increase_request_id}">>,
         method => get
     },
     Input = #{bindings => #{spend_limit_increase_request_id => SpendLimitIncreaseRequestId}},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-retrieve(_, _, _) ->
+retrieve_resource(_, _, _, _) ->
     {error, {invalid_option, spend_limit_increase_request_id}}.

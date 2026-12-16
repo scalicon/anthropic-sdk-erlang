@@ -11,6 +11,7 @@ reuse the generic multipart source lifecycle. Downloads preserve original bytes.
 -export([list/2, list/3, retrieve_metadata/2, retrieve_metadata/3, delete/2, delete/3]).
 -export([download/2, download/3, upload/2, upload/3]).
 -export([list_resource/4, download_resource/4, download_target/3]).
+-export([file_request/4, upload_resource/4]).
 -export_type([list_params/0, file_params/0, upload_params/0, upload_file/0, download_result/0]).
 
 -type list_params() :: #{
@@ -36,16 +37,27 @@ list(Client, Params) ->
 -spec list(anthropic_client:client(), list_params(), list_options()) ->
     response() | {ok, anthropic_page:page()}.
 list(Client, Params, Options) ->
-    list_resource(Client, Params, Options, <<"FileListParams">>).
+    list_resource(Client, Params, Options, #{
+        query => <<"FileListParams">>, response => <<"Files.MetadataPage">>
+    }).
 
 -doc false.
 -spec list_resource(
-    anthropic_client:client(), list_params(), list_options(), anthropic_schema:descriptor_id()
+    anthropic_client:client(),
+    list_params(),
+    list_options(),
+    #{query := anthropic_schema:descriptor_id(), response := anthropic_schema:descriptor_id()}
 ) -> response() | {ok, anthropic_page:page()}.
-list_resource(Client, Params, Options, Descriptor) ->
+list_resource(Client, Params, Options, #{query := Descriptor, response := Response}) ->
     case anthropic_resource_request:query_fields(Descriptor, Params) of
         {ok, Query} ->
-            Target = #{method => get, path => <<"/v1/files">>, mode => parsed, query => Query},
+            Target = #{
+                method => get,
+                path => <<"/v1/files">>,
+                mode => parsed,
+                query => Query,
+                response_descriptor => Response
+            },
             anthropic_resource_request:dispatch(Client, Target, none, Options, page_cursor);
         {error, _} = Error ->
             Error
@@ -59,7 +71,7 @@ retrieve_metadata(Client, Params) ->
 -doc "Get metadata with explicit request options; invalid IDs fail before dispatch.".
 -spec retrieve_metadata(anthropic_client:client(), file_params(), options()) -> response().
 retrieve_metadata(Client, Params, Options) ->
-    file_request(Client, Params, Options, get).
+    file_request(Client, Params, Options, #{method => get, descriptor => <<"FileMetadata">>}).
 
 -doc "Delete a file using default request options.".
 -spec delete(anthropic_client:client(), file_params()) -> response().
@@ -69,7 +81,7 @@ delete(Client, Params) ->
 -doc "Delete a file and return the API deletion result in the selected representation.".
 -spec delete(anthropic_client:client(), file_params(), options()) -> response().
 delete(Client, Params, Options) ->
-    file_request(Client, Params, Options, delete).
+    file_request(Client, Params, Options, #{method => delete, descriptor => <<"DeletedFile">>}).
 
 -doc "Download a file as buffered bytes with default request options.".
 -spec download(anthropic_client:client(), file_params()) -> download_result().
@@ -117,16 +129,25 @@ Upload one file from a byte, file or producer source. The SDK manages multipart
 ownership and applies extra form fields after the optional expiration field.
 """.
 -spec upload(anthropic_client:client(), upload_params(), options()) -> response().
-upload(Client, #{file := #{source := _} = File} = Params, Options) when is_map(Options) ->
+upload(Client, Params, Options) ->
+    upload_resource(Client, Params, Options, <<"FileMetadata">>).
+
+-doc "Dispatch a shared multipart upload using the response descriptor of the calling namespace.".
+-spec upload_resource(
+    anthropic_client:client(), upload_params(), options(), anthropic_schema:descriptor_id()
+) -> response().
+upload_resource(Client, #{file := #{source := _} = File} = Params, Options, Descriptor) when
+    is_map(Options)
+->
     Expiry = maps:get(expires_in_seconds, Params, omit),
     case maps:get(extra_json, Options, #{}) of
         Extra when is_map(Extra) ->
             Fields = maps:merge(#{<<"expires_in_seconds">> => Expiry}, Extra),
-            upload_parts(Client, File, Fields, Options);
+            upload_parts(Client, File, Fields, Options, Descriptor);
         _ ->
             {error, {invalid_option, extra_json}}
     end;
-upload(_, _, _) ->
+upload_resource(_, _, _, _) ->
     {error, {invalid_option, file}}.
 
 -doc "Validate the expiration field and hand off the complete set of multipart descriptors.".
@@ -134,14 +155,20 @@ upload(_, _, _) ->
     anthropic_client:client(),
     upload_file(),
     #{binary() => json:decode_value() | omit},
-    options()
+    options(),
+    anthropic_schema:descriptor_id()
 ) -> response().
-upload_parts(Client, File, Fields, Options) ->
+upload_parts(Client, File, Fields, Options, Descriptor) ->
     case maps:get(<<"expires_in_seconds">>, Fields) of
         Expiry when Expiry =:= omit; is_integer(Expiry), Expiry >= 3600, Expiry =< 7776000 ->
             Form = anthropic_resource_request:form_parts(Fields),
             Part = File#{name => <<"file">>},
-            Target = #{method => post, path => <<"/v1/files">>, mode => parsed},
+            Target = #{
+                method => post,
+                path => <<"/v1/files">>,
+                mode => parsed,
+                response_descriptor => Descriptor
+            },
             anthropic_resource_request:dispatch(
                 Client, Target, #{multipart => Form ++ [Part]}, Options, none
             );
@@ -150,11 +177,18 @@ upload_parts(Client, File, Fields, Options) ->
     end.
 
 -doc "Resolve a shared Files member URI and dispatch the selected method.".
--spec file_request(anthropic_client:client(), file_params(), options(), get | delete) -> response().
-file_request(Client, #{file_id := Id}, Options, Method) ->
+-spec file_request(
+    anthropic_client:client(),
+    file_params(),
+    options(),
+    #{method := get | delete, descriptor := anthropic_schema:descriptor_id()}
+) -> response().
+file_request(Client, #{file_id := Id}, Options, #{method := Method, descriptor := Descriptor}) ->
     case anthropic_path:path_template(<<"/v1/files/{file_id}">>, #{file_id => Id}) of
         {ok, Path} ->
-            Target = #{method => Method, path => Path, mode => parsed},
+            Target = #{
+                method => Method, path => Path, mode => parsed, response_descriptor => Descriptor
+            },
             anthropic_resource_request:dispatch(Client, Target, none, Options, none);
         {error, _} = Error ->
             Error

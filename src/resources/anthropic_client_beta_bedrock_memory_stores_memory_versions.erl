@@ -47,6 +47,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, #{memory_store_id := MemoryStoreId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.Bedrock.MemoryStores.Versions.Page">>,
         template => <<"/v1/memory_stores/{memory_store_id}/memory_versions">>,
         method => get,
         query_descriptor => <<"BedrockMemoryVersionListParams">>,
@@ -91,6 +92,7 @@ redact(
     Options
 ) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsBedrockMemoryVersion">>,
         template =>
             <<"/v1/memory_stores/{memory_store_id}/memory_versions/{memory_version_id}/redact">>,
         method => post,
@@ -119,6 +121,7 @@ retrieve(
     Options
 ) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsBedrockMemoryVersion">>,
         template => <<"/v1/memory_stores/{memory_store_id}/memory_versions/{memory_version_id}">>,
         method => get,
         query_descriptor => <<"BedrockMemoryVersionRetrieveParams">>,

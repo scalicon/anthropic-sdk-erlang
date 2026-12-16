@@ -10,9 +10,22 @@ and a continuation records the finished turn when explicitly invoked.
 A thread borrows the Client context.
 """.
 
--export([new/3, append/2, update/2, fork/1, send/3, parse/3, stream/3, state/1]).
+-export([
+    new/3, append/2, update/2, fork/1, send/3, parse/3, stream/3, state/1, params/1, tool_runner/2
+]).
 -export([replace_params/2]).
--export_type([thread/0, thread_options/0, turn_input/0, turn_overrides/0, empty_params/0]).
+-export_type([
+    thread/0,
+    thread_options/0,
+    turn_input/0,
+    turn_overrides/0,
+    empty_params/0,
+    candidate_params/0,
+    runner_options/0,
+    stream_failure/0,
+    parameters/0,
+    update_options/0
+]).
 
 -define(THREAD_BETA, <<"message-threads-2026-08-12">>).
 
@@ -21,11 +34,24 @@ A thread borrows the Client context.
 -type parsed() :: anthropic_structured_output:parsed_message().
 -type request_options() :: anthropic_resource_request:messages_stream_options().
 -type empty_params() :: #{model := binary(), max_tokens := non_neg_integer()}.
+-type candidate_params() :: #{
+    model := binary(),
+    max_tokens := non_neg_integer(),
+    messages => [message()],
+    tools := [anthropic_tool:candidate()],
+    atom() => json:encode_value() | omit
+}.
+-type runner_options() :: #{
+    stream => boolean(),
+    max_iterations => non_neg_integer() | infinity,
+    request => request_options()
+}.
 -type reason() ::
     invalid_thread_options
     | invalid_turn
     | invalid_reply
     | timeout
+    | invalid_tool
     | {thread_fields_changed, [system | tools]}.
 -type failure() :: {error, reason() | {thread_request, term()}}.
 -type finished(Value) :: {ok, Value, thread()} | failure().
@@ -41,7 +67,9 @@ A thread borrows the Client context.
     system => binary() | [json_object()] | omit, tools => [json_object()] | omit
 }.
 -type json_object() :: #{binary() | atom() => json:encode_value() | omit}.
--type turn_overrides() :: #{
+-type turn_overrides() :: overrides(json_object()).
+-type update_options() :: overrides(anthropic_tool:candidate()).
+-type overrides(Tool) :: #{
     max_tokens => non_neg_integer() | omit,
     model => binary() | omit,
     billing_policy => json_object() | null | omit,
@@ -60,7 +88,7 @@ A thread borrows the Client context.
     system => binary() | [json_object()] | omit,
     thinking => json_object() | omit,
     tool_choice => json_object() | omit,
-    tools => [json_object()] | omit,
+    tools => [Tool] | omit,
     betas => [binary()] | omit,
     mcp_servers => [anthropic_client_beta_messages:mcp_server()] | omit,
     headers => [anthropic_client:header()],
@@ -74,14 +102,21 @@ A thread borrows the Client context.
 -type public_state() :: #{
     messages := [message()], previous_message_id := binary() | undefined, threading := boolean()
 }.
+-type parameters() :: #{
+    params := anthropic_client_beta_messages:create_params(),
+    options := thread_options(),
+    tools => [anthropic_tool:candidate()]
+}.
 -opaque thread() :: #{
     client := anthropic_client:client(),
     params := anthropic_client_beta_messages:create_params(),
     request := request_options(),
     behavior := behavior(),
+    registry := anthropic_tool:registry(),
     position := position(),
     history := [message()],
-    pending := [message()]
+    pending := [message()],
+    partial_turn => #{history := [message()], staged := [message()]}
 }.
 -type turn() :: #{
     thread := thread(),
@@ -95,11 +130,17 @@ A thread borrows the Client context.
     stream := anthropic_message_stream:stream(),
     finish := fun((anthropic_message_stream:stream()) -> finished(parsed()))
 }.
+-type stream_failure() :: #{
+    reason := term(),
+    cleanup := confirmed | unconfirmed,
+    partial := #{message := reply(), completed_blocks := non_neg_integer()},
+    thread := thread()
+}.
 
 -doc "Create a conversation view without issuing a request. Start with the supplied pending messages.".
 -spec new(
     anthropic_client:client(),
-    anthropic_client_beta_messages:create_params() | empty_params(),
+    anthropic_client_beta_messages:create_params() | empty_params() | candidate_params(),
     thread_options()
 ) ->
     {ok, thread()} | {error, invalid_thread_options}.
@@ -118,21 +159,63 @@ new(Client, #{model := _, max_tokens := _, messages := Messages} = Params, Optio
             maps:keys(Options) -- [unsupported_request_behavior, request] =:= [] andalso
             not maps:is_key(stream, Params) andalso not maps:is_key(thread, Params)
     of
-        true ->
+        true -> new_view(Client, Params, Options);
+        false -> {error, invalid_thread_options}
+    end;
+new(_, _, _) ->
+    {error, invalid_thread_options}.
+
+-doc "Separate local callbacks from wire definitions before creating an immutable conversation view.".
+-spec new_view(
+    anthropic_client:client(),
+    anthropic_client_beta_messages:create_params()
+    | candidate_params(),
+    thread_options()
+) -> {ok, thread()} | {error, invalid_thread_options}.
+new_view(Client, #{messages := Messages} = Params, Options) ->
+    Tools = maps:get(tools, Params, omit),
+    case thread_tools(Tools) of
+        {ok, Registry, Wire} ->
+            Stored =
+                case Tools of
+                    omit -> Params;
+                    _ -> Params#{tools => Wire}
+                end,
             {ok, #{
                 client => Client,
-                params => Params#{messages := []},
-                request => Request,
-                behavior => Behavior,
+                params => Stored#{messages := []},
+                request => maps:get(request, Options, #{}),
+                behavior => maps:get(unsupported_request_behavior, Options, error),
+                registry => Registry,
                 position => #{phase => new, replaced => false},
                 history => [],
                 pending => Messages
             }};
-        false ->
+        {error, _} ->
             {error, invalid_thread_options}
+    end.
+
+-doc "Index runnable tools and retain wire-only definitions in their supplied order.".
+-spec thread_tools([anthropic_tool:candidate()] | omit) ->
+    {ok, anthropic_tool:registry(), [json_object()]}
+    | {error, invalid_tool}.
+thread_tools(omit) ->
+    {ok, #{}, []};
+thread_tools(Tools) when is_list(Tools) ->
+    case anthropic_tool:registry(Tools) of
+        {ok, Registry} -> {ok, Registry, [anthropic_tool:wire(Tool) || Tool <- Tools]};
+        {error, _} = Error -> Error
     end;
-new(_, _, _) ->
-    {error, invalid_thread_options}.
+thread_tools(_) ->
+    {error, invalid_tool}.
+
+-doc "Start an owned runner over this immutable view, reusing its Client, history and runnable tools.".
+-spec tool_runner(thread(), runner_options()) ->
+    {ok, anthropic_tool_runner:runner()} | {error, anthropic_tool_runner:runner_error()}.
+tool_runner(#{client := Client, params := Params, registry := Registry} = Thread, Options) ->
+    anthropic_tool_runner:from_thread(Client, Params, Registry, #{
+        thread => Thread, options => Options
+    }).
 
 -doc "Return a new view that stages additional input without changing the original conversation.".
 -spec append(thread(), [message()]) -> thread().
@@ -144,22 +227,67 @@ append(#{pending := Pending, history := History} = Thread, Messages) ->
         end,
     Thread#{pending := Pending ++ Queued}.
 
--doc "Replace specified per-thread settings for subsequent turns, preserving all omitted settings.".
--spec update(thread(), turn_overrides()) -> {ok, thread()} | failure().
-update(#{params := Params, request := Options} = Thread, Overrides) ->
+-doc "Set later turn options and replace an explicitly supplied runnable or wire-only tool list.".
+-spec update(thread(), update_options()) -> {ok, thread()} | failure().
+update(#{params := Params} = Thread, #{tools := Tools} = Overrides) when Tools =/= omit ->
+    case thread_tools(Tools) of
+        {ok, Registry, Wire} ->
+            update_settings(
+                Thread#{params := Params#{tools => Wire}, registry := Registry},
+                maps:remove(tools, Overrides)
+            );
+        {error, _} = Error ->
+            Error
+    end;
+update(Thread, Overrides) ->
+    update_settings(Thread, Overrides).
+
+-doc "Merge validated request and wire options without altering registered tools.".
+-spec update_settings(thread(), term()) -> {ok, thread()} | failure().
+update_settings(#{params := Params, request := Options} = Thread, Overrides) ->
     case split_overrides(Overrides) of
         {ok, Fields, PerRequest} ->
             {ok, Thread#{
-                params := maps:merge(Params, Fields), request := maps:merge(Options, PerRequest)
+                params := maps:merge(Params, Fields),
+                request := maps:merge(Options, PerRequest)
             }};
         {error, _} = Error ->
             Error
     end.
 
--doc "Return an independent immutable view of the current history and continuation.".
+-doc "Fork the history and settings into a view whose next turn has no previous response ID.".
 -spec fork(thread()) -> thread().
+fork(#{position := #{phase := unthreaded}} = Thread) ->
+    maps:remove(partial_turn, Thread);
 fork(Thread) ->
-    Thread.
+    maps:remove(partial_turn, Thread#{position := #{phase => new, replaced => false}}).
+
+-doc "Return wire parameters, request options and any supplied tools, preserving runnable bindings.".
+-spec params(thread()) -> parameters().
+params(#{
+    params := Params,
+    history := History,
+    pending := Pending,
+    request := Request,
+    behavior := Behavior,
+    registry := Registry
+}) ->
+    Snapshot = #{
+        params => Params#{messages := History ++ Pending},
+        options => #{request => Request, unsupported_request_behavior => Behavior}
+    },
+    case maps:get(tools, Params, omit) of
+        Definitions when is_list(Definitions) ->
+            ByWire = maps:from_list([
+                {anthropic_tool:wire(Tool), Tool}
+             || Tool <- maps:values(Registry)
+            ]),
+            Snapshot#{
+                tools => [maps:get(Definition, ByWire, Definition) || Definition <- Definitions]
+            };
+        _ ->
+            Snapshot
+    end.
 
 -doc "Inspect staged and stored messages and the continuation without exposing request configuration.".
 -spec state(thread()) -> public_state().
@@ -186,7 +314,7 @@ replace_params(
                     #{phase := unthreaded} -> Position;
                     _ -> #{phase => new, replaced => false}
                 end,
-            Base#{history := [], pending := Messages, position := Reset}
+            maps:remove(partial_turn, Base#{history := [], pending := Messages, position := Reset})
     end.
 
 -doc "Send a buffered turn, returning the observed Message together with its next immutable thread.".
@@ -209,10 +337,11 @@ stream(Thread, Input, Options) ->
     finished(reply() | parsed()) | {ok, stream_turn()}.
 dispatch(
     Effect,
-    #{client := Client, params := Params, request := Base} = Thread,
+    #{client := Client, params := Params, request := Base} = Existing,
     #{messages := Messages} = Input,
     Options
 ) when is_list(Messages), is_map(Options) ->
+    Thread = retry_partial(Existing, Messages),
     case split_overrides(maps:get(overrides, Input, #{})) of
         {ok, Fields, PerTurn} ->
             #{pending := Staged} = append(Thread, Messages),
@@ -230,6 +359,15 @@ dispatch(
     end;
 dispatch(_, _, _, _) ->
     {error, invalid_turn}.
+
+-doc "An empty retry discards the partial reply and re-stages the unanswered turn. New input retains that reply.".
+-spec retry_partial(thread(), [message()]) -> thread().
+retry_partial(
+    #{partial_turn := #{history := History, staged := Staged}, pending := []} = Thread, []
+) ->
+    maps:remove(partial_turn, Thread#{history := History, pending := Staged});
+retry_partial(Thread, _) ->
+    maps:remove(partial_turn, Thread).
 
 -doc "Split pinned turn fields from whole-value HTTP overrides and ignore explicitly omitted entries.".
 -spec split_overrides(term()) -> {ok, turn_overrides(), request_options()} | {error, invalid_turn}.
@@ -450,14 +588,15 @@ resolve_result({ok, #{<<"id">> := _} = Message}, Params, #{effect := send} = Tur
     commit_result(Message, Message, Params, Turn);
 resolve_result({ok, Cursor}, Params, #{effect := stream} = Turn) ->
     Finalize = fun(LastCursor) ->
-        case anthropic_message_stream:get_final_parsed_message(LastCursor) of
-            {ok, #{message := Message} = Projection} ->
-                commit_result(Message, Projection, Params, Turn);
-            {error, Reason} ->
-                {error, {thread_request, Reason}}
-        end
+        finalize_stream(anthropic_message_stream:finish_observed(LastCursor), Params, Turn)
     end,
     {ok, #{stream => Cursor, finish => Finalize}};
+resolve_result(
+    {error, {structured_output_error, #{partial := #{message := Message}}} = Reason},
+    Params,
+    #{effect := parse} = Turn
+) ->
+    preserve_failed_projection(Message, Reason, Params, Turn);
 resolve_result({error, Reason}, _, #{thread := Thread} = Turn) ->
     case recover(Reason, Thread) of
         {ok, Next} -> request(Turn#{thread := Next});
@@ -465,6 +604,115 @@ resolve_result({error, Reason}, _, #{thread := Thread} = Turn) ->
     end;
 resolve_result(_, _, _) ->
     {error, invalid_reply}.
+
+-doc "Retain the observed completed turn despite local projection failure, allowing continuation through the returned view.".
+-spec preserve_failed_projection(
+    reply(),
+    anthropic_structured_output:failure(),
+    anthropic_client_beta_messages:create_params(),
+    turn()
+) -> failure().
+preserve_failed_projection(#{<<"content">> := Blocks} = Message, Reason, Params, Turn) when
+    is_list(Blocks)
+->
+    Count = length(Blocks),
+    Updated = recovery_view(Message, Count, true, Params, Turn),
+    {error, {thread_request, stream_failure(Reason, Message, Count, Updated)}};
+preserve_failed_projection(_, Reason, _, _) ->
+    {error, {thread_request, Reason}}.
+
+-doc "Commit a completed message or provide a separate recovery view with the observed failure and snapshot.".
+-spec finalize_stream(
+    anthropic_message_stream:observation(), anthropic_client_beta_messages:create_params(), turn()
+) -> finished(parsed()).
+finalize_stream(#{result := {ok, #{message := Message} = Projection}}, Params, Turn) ->
+    commit_result(Message, Projection, Params, Turn);
+finalize_stream(#{result := {error, Reason}, snapshot := undefined}, _, _) ->
+    {error, {thread_request, Reason}};
+finalize_stream(#{result := {error, invalid_stream_owner}}, _, _) ->
+    {error, {thread_request, invalid_stream_owner}};
+finalize_stream(
+    #{
+        result := {error, Reason},
+        snapshot := Snapshot,
+        completed_blocks := Count,
+        message_stop := Complete
+    },
+    Params,
+    Turn
+) ->
+    Updated = recovery_view(Snapshot, Count, Complete, Params, Turn),
+    {error, {thread_request, stream_failure(Reason, Snapshot, Count, Updated)}}.
+
+-doc "Expose the primary interruption and observed cleanup without replacing either with a successful result.".
+-spec stream_failure(term(), reply(), non_neg_integer(), thread()) -> stream_failure().
+stream_failure(Reason, Snapshot, Count, Updated) ->
+    Cleanup =
+        case Reason of
+            {incomplete_message, _} -> confirmed;
+            {stream_error, #{cleanup := Observed}} -> Observed;
+            {structured_output_error, #{cleanup := Observed}} -> Observed;
+            _ -> unconfirmed
+        end,
+    #{
+        reason => Reason,
+        cleanup => Cleanup,
+        partial => #{message => Snapshot, completed_blocks => Count},
+        thread => Updated
+    }.
+
+-doc "Record observed refusals or complete replies, otherwise reset continuation and store only usable partial content.".
+-spec recovery_view(
+    reply(), non_neg_integer(), boolean(), anthropic_client_beta_messages:create_params(), turn()
+) -> thread().
+recovery_view(Snapshot, Count, Complete, Params, #{thread := Thread} = Turn) ->
+    case Complete orelse maps:get(<<"stop_reason">>, Snapshot, null) =:= <<"refusal">> of
+        true ->
+            case commit_result(Snapshot, Snapshot, Params, Turn) of
+                {ok, _, Updated} -> Updated;
+                {error, _} -> Thread
+            end;
+        false ->
+            record_partial(Snapshot, Count, Turn)
+    end.
+
+-doc "Retain complete blocks and unfinished text in the immutable continuation view.".
+-spec record_partial(reply(), non_neg_integer(), turn()) -> thread().
+record_partial(
+    #{<<"content">> := Content}, Count, #{
+        thread := #{history := History, position := Position} = Thread,
+        staged := Staged
+    }
+) when is_list(Content) ->
+    End = min(Count, length(Content)),
+    {Completed, Rest} = lists:split(End, Content),
+    Partial =
+        case Rest of
+            [#{<<"type">> := <<"text">>, <<"text">> := Text} = Block | _] when
+                is_binary(Text), Text =/= <<>>
+            ->
+                Completed ++ [Block];
+            _ ->
+                Completed
+        end,
+    Suffix =
+        case Partial of
+            [] -> [];
+            _ -> [#{role => <<"assistant">>, content => Partial}]
+        end,
+    NewPosition =
+        case Position of
+            #{phase := continuing} -> #{phase => new, replaced => false};
+            _ -> Position
+        end,
+    Thread#{
+        history := History ++ Staged ++ Suffix,
+        pending := [],
+        position := NewPosition,
+        partial_turn => #{history => History, staged => Staged}
+    };
+record_partial(_, _, #{thread := Thread}) ->
+    Thread.
 
 -doc "Store a successful reply and keep server-remembered fields fixed for future continuation requests.".
 -spec commit_result(reply(), Value, anthropic_client_beta_messages:create_params(), turn()) ->
@@ -478,8 +726,10 @@ commit_result(
     is_binary(Id), (is_binary(Content) orelse is_list(Content))
 ->
     case maps:get(<<"stop_reason">>, Message, null) of
-        <<"refusal">> ->
+        <<"refusal">> when map_get(phase, Position) =:= continuing ->
             {ok, Value, Thread#{position := #{phase => new, replaced => false}}};
+        <<"refusal">> ->
+            {ok, Value, Thread};
         _ ->
             NewPosition = after_reply(Id, Message, Params, Position),
             Stored = History ++ Staged ++ [#{role => <<"assistant">>, content => Content}],
@@ -541,9 +791,11 @@ adopt_container(Message, Original, Params, Position) ->
         {Absent, #{<<"id">> := Id}} when (Absent =:= null orelse Absent =:= omit), is_binary(Id) ->
             Updated#{container => Id};
         {Container, #{<<"id">> := Id}} when is_map(Container), is_binary(Id) ->
-            case maps:is_key(id, Container) orelse maps:is_key(<<"id">>, Container) of
-                true -> Updated;
-                false -> Updated#{container => Container#{id => Id}}
+            case maps:get(id, Container, maps:get(<<"id">>, Container, null)) of
+                Value when Value =:= null; Value =:= omit; Value =:= <<>> ->
+                    Updated#{container => (maps:remove(<<"id">>, Container))#{id => Id}};
+                _ ->
+                    Updated
             end;
         _ ->
             Updated

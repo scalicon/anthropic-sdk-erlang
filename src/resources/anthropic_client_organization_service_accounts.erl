@@ -3,6 +3,10 @@
 
 -module(anthropic_client_organization_service_accounts).
 
+-export([
+    archive_resource/4, create_resource/4, list_resource/4, retrieve_resource/4, update_resource/4
+]).
+
 -moduledoc "Manage service accounts in an organization.".
 
 -export([
@@ -38,14 +42,27 @@ archive(Client, Params) ->
 -spec archive(
     anthropic_client:client(), id_params(), anthropic_resource_request:batch_id_options()
 ) -> result().
-archive(Client, #{service_account_id := ServiceAccountId} = Params, Options) when is_map(Params) ->
+archive(Client, Params, Options) ->
+    archive_resource(Client, Params, Options, <<"ServiceAccount">>).
+
+-doc "Dispatch archive with the response model of the caller's namespace.".
+-spec archive_resource(
+    anthropic_client:client(),
+    id_params(),
+    anthropic_resource_request:batch_id_options(),
+    anthropic_schema:descriptor_id()
+) -> result().
+archive_resource(
+    Client, #{service_account_id := ServiceAccountId} = Params, Options, Descriptor
+) when is_map(Params) ->
     Target = #{
+        response_descriptor => Descriptor,
         template => <<"/v1/organizations/service_accounts/{service_account_id}/archive">>,
         method => post
     },
     Input = #{bindings => #{service_account_id => ServiceAccountId}},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-archive(_, _, _) ->
+archive_resource(_, _, _, _) ->
     {error, {invalid_option, service_account_id}}.
 
 -doc "Create a named service account with default client options.".
@@ -57,15 +74,26 @@ create(Client, Params) ->
 -spec create(
     anthropic_client:client(), create_params(), anthropic_resource_request:batch_id_options()
 ) -> result().
-create(Client, #{name := _} = Params, Options) when is_map(Params) ->
+create(Client, Params, Options) ->
+    create_resource(Client, Params, Options, <<"ServiceAccount">>).
+
+-doc "Dispatch create with the response model of the caller's namespace.".
+-spec create_resource(
+    anthropic_client:client(),
+    create_params(),
+    anthropic_resource_request:batch_id_options(),
+    anthropic_schema:descriptor_id()
+) -> result().
+create_resource(Client, #{name := _} = Params, Options, Descriptor) when is_map(Params) ->
     Target = #{
+        response_descriptor => Descriptor,
         template => <<"/v1/organizations/service_accounts">>,
         method => post,
         body_descriptor => <<"Organization.ServiceAccountCreateParams">>
     },
     Input = #{body => maps:without([betas], Params)},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-create(_, _, _) ->
+create_resource(_, _, _, _) ->
     {error, {invalid_option, params}}.
 
 -doc "List service accounts with optional archived entries with default client options.".
@@ -77,8 +105,19 @@ list(Client, Params) ->
 -spec list(
     anthropic_client:client(), list_params(), anthropic_resource_request:batch_list_options()
 ) -> list_result().
-list(Client, Params, Options) when is_map(Params) ->
+list(Client, Params, Options) ->
+    list_resource(Client, Params, Options, <<"Organization.ServiceAccounts.Page">>).
+
+-doc "Dispatch list with the response model of the caller's namespace.".
+-spec list_resource(
+    anthropic_client:client(),
+    list_params(),
+    anthropic_resource_request:batch_list_options(),
+    anthropic_schema:descriptor_id()
+) -> list_result().
+list_resource(Client, Params, Options, Descriptor) when is_map(Params) ->
     Target = #{
+        response_descriptor => Descriptor,
         template => <<"/v1/organizations/service_accounts">>,
         method => get,
         query_descriptor => <<"Organization.ServiceAccountListParams">>,
@@ -86,7 +125,7 @@ list(Client, Params, Options) when is_map(Params) ->
     },
     Input = #{query_params => maps:with([include_archived, limit, page], Params)},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-list(_, _, _) ->
+list_resource(_, _, _, _) ->
     {error, {invalid_option, params}}.
 
 -doc "Retrieve one service account with default client options.".
@@ -98,13 +137,27 @@ retrieve(Client, Params) ->
 -spec retrieve(
     anthropic_client:client(), id_params(), anthropic_resource_request:batch_id_options()
 ) -> result().
-retrieve(Client, #{service_account_id := ServiceAccountId} = Params, Options) when is_map(Params) ->
+retrieve(Client, Params, Options) ->
+    retrieve_resource(Client, Params, Options, <<"ServiceAccount">>).
+
+-doc "Dispatch retrieve with the response model of the caller's namespace.".
+-spec retrieve_resource(
+    anthropic_client:client(),
+    id_params(),
+    anthropic_resource_request:batch_id_options(),
+    anthropic_schema:descriptor_id()
+) -> result().
+retrieve_resource(
+    Client, #{service_account_id := ServiceAccountId} = Params, Options, Descriptor
+) when is_map(Params) ->
     Target = #{
-        template => <<"/v1/organizations/service_accounts/{service_account_id}">>, method => get
+        response_descriptor => Descriptor,
+        template => <<"/v1/organizations/service_accounts/{service_account_id}">>,
+        method => get
     },
     Input = #{bindings => #{service_account_id => ServiceAccountId}},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-retrieve(_, _, _) ->
+retrieve_resource(_, _, _, _) ->
     {error, {invalid_option, service_account_id}}.
 
 -doc "Update a service account description or role with default client options.".
@@ -116,8 +169,21 @@ update(Client, Params) ->
 -spec update(
     anthropic_client:client(), update_params(), anthropic_resource_request:batch_id_options()
 ) -> result().
-update(Client, #{service_account_id := ServiceAccountId} = Params, Options) when is_map(Params) ->
+update(Client, Params, Options) ->
+    update_resource(Client, Params, Options, <<"ServiceAccount">>).
+
+-doc "Dispatch update with the response model of the caller's namespace.".
+-spec update_resource(
+    anthropic_client:client(),
+    update_params(),
+    anthropic_resource_request:batch_id_options(),
+    anthropic_schema:descriptor_id()
+) -> result().
+update_resource(
+    Client, #{service_account_id := ServiceAccountId} = Params, Options, Descriptor
+) when is_map(Params) ->
     Target = #{
+        response_descriptor => Descriptor,
         template => <<"/v1/organizations/service_accounts/{service_account_id}">>,
         method => post,
         body_descriptor => <<"Organization.ServiceAccountUpdateParams">>
@@ -127,5 +193,5 @@ update(Client, #{service_account_id := ServiceAccountId} = Params, Options) when
         body => maps:without([service_account_id, betas], Params)
     },
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-update(_, _, _) ->
+update_resource(_, _, _, _) ->
     {error, {invalid_option, service_account_id}}.

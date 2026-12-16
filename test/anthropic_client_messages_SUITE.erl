@@ -52,6 +52,7 @@ Cases:
     optional_headers/1,
     redirect/1,
     scalar_200/1,
+    strict_server_response/1,
     server_unreachable/1
 ]).
 
@@ -67,6 +68,7 @@ all() ->
         malformed_json_200,
         array_200,
         scalar_200,
+        strict_server_response,
         empty_200,
         redirect,
         missing_fields,
@@ -94,6 +96,50 @@ end_per_testcase(server_unreachable, _) ->
     ok;
 end_per_testcase(_, Config) ->
     anthropic_https_fixture:stop(proplists:get_value(server, Config)).
+
+-doc "Validate the response independently of request validation, including inherited strict and deferred raw parsing.".
+-spec strict_server_response(list()) -> ok.
+strict_server_response(_) ->
+    Malformed = #{<<"input_tokens">> => <<"not an integer">>},
+    Reply = #{
+        response => #{
+            status => 200,
+            headers => #{<<"content-type">> => <<"application/json">>},
+            body => iolist_to_binary(json:encode(Malformed))
+        }
+    },
+    Fixture = anthropic_https_fixture:start(#{
+        plain_http => true,
+        routes => #{
+            <<"/v1/messages/count_tokens">> => lists:duplicate(4, Reply)
+        }
+    }),
+    try
+        {ok, Client} = anthropic_client:new(#{
+            api_key => "fixture", base_url => binary_to_list(maps:get(url, Fixture))
+        }),
+        try
+            Count = maps:remove(max_tokens, params()),
+            {ok, Malformed} = anthropic_client_messages:count_tokens(Client, Count),
+            {ok, Strict} = anthropic_client:copy(Client, #{strict_response_validation => true}),
+            {error, {response_validation, _}} = anthropic_client_messages:count_tokens(
+                Strict, Count
+            ),
+            {ok, Inherited} = anthropic_client:copy(Strict, #{}),
+            {error, {response_validation, _}} = anthropic_client_messages:count_tokens(
+                Inherited, Count, #{mode => with_metadata}
+            ),
+            {ok, Raw} = anthropic_client_messages:count_tokens(Inherited, Count, #{mode => raw}),
+            {ok, Malformed, _} = anthropic_response:parse(Raw, json),
+            {error, {response_error, #{reason := {validation, _}}}} =
+                anthropic_response:parse(Raw, #{descriptor => <<"MessageTokensCount">>}),
+            ok = anthropic_https_fixture:assert_complete(Fixture)
+        after
+            ok = anthropic_client:close(Client)
+        end
+    after
+        ok = anthropic_https_fixture:stop(Fixture)
+    end.
 
 %% ===================
 %% Cases

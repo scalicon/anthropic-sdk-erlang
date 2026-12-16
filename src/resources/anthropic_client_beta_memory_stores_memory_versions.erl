@@ -49,6 +49,7 @@ redact(
     Options
 ) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsMemoryVersion">>,
         required_beta => <<"agent-memory-2026-07-22">>,
         template =>
             <<"/v1/memory_stores/{memory_store_id}/memory_versions/{memory_version_id}/redact">>,
@@ -77,6 +78,7 @@ retrieve(
     Options
 ) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsMemoryVersion">>,
         required_beta => <<"agent-memory-2026-07-22">>,
         template => <<"/v1/memory_stores/{memory_store_id}/memory_versions/{memory_version_id}">>,
         method => get,
@@ -102,6 +104,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, #{memory_store_id := MemoryStoreId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.MemoryStores.Versions.Page">>,
         required_beta => <<"agent-memory-2026-07-22">>,
         template => <<"/v1/memory_stores/{memory_store_id}/memory_versions">>,
         method => get,

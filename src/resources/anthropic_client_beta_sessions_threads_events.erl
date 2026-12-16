@@ -40,6 +40,7 @@ list(Client, #{session_id := SessionId, thread_id := ThreadId} = Params, Options
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"Beta.Sessions.Events.Page">>,
         required_beta => <<"managed-agents-2026-04-01">>,
         template => <<"/v1/sessions/{session_id}/threads/{thread_id}/events">>,
         method => get,

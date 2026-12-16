@@ -64,8 +64,11 @@ delete(Client, Params) ->
 delete(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_external_keys:delete(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_external_keys:delete_resource(
+                Client,
+                maps:remove(betas, Params),
+                Resolved,
+                <<"Beta.Organization.ExternalKeyDeleteResponse">>
             );
         {error, _} = Error ->
             Error
@@ -85,8 +88,11 @@ list(Client, Params) ->
 list(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_external_keys:list(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_external_keys:list_resource(
+                Client,
+                maps:remove(betas, Params),
+                Resolved,
+                <<"Beta.Organization.ExternalKeys.Page">>
             );
         {error, _} = Error ->
             Error
@@ -106,8 +112,8 @@ retrieve(Client, Params) ->
 retrieve(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_external_keys:retrieve(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_external_keys:retrieve_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"BetaExternalKey">>
             );
         {error, _} = Error ->
             Error
@@ -127,8 +133,11 @@ validate(Client, Params) ->
 validate(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_external_keys:validate(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_external_keys:validate_resource(
+                Client,
+                maps:remove(betas, Params),
+                Resolved,
+                <<"Beta.Organization.ExternalKeyValidateResponse">>
             );
         {error, _} = Error ->
             Error
@@ -149,7 +158,8 @@ create(Client, #{provider_config := _} = Params, Options) ->
     Target = #{
         template => <<"/v1/organizations/external_keys">>,
         method => post,
-        body_descriptor => <<"Beta.Organization.ExternalKeyCreateParams">>
+        body_descriptor => <<"Beta.Organization.ExternalKeyCreateParams">>,
+        response_descriptor => <<"BetaExternalKey">>
     },
     Input = #{body => maps:without([betas], Params), betas => maps:get(betas, Params, omit)},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
@@ -169,7 +179,8 @@ update(Client, #{external_key_id := Id} = Params, Options) ->
     Target = #{
         template => <<"/v1/organizations/external_keys/{external_key_id}">>,
         method => post,
-        body_descriptor => <<"Beta.Organization.ExternalKeyUpdateParams">>
+        body_descriptor => <<"Beta.Organization.ExternalKeyUpdateParams">>,
+        response_descriptor => <<"BetaExternalKey">>
     },
     Input = #{
         bindings => #{external_key_id => Id},

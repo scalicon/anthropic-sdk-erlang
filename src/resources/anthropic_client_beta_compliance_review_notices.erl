@@ -36,6 +36,7 @@ list(Client, Params, Options) when is_map(Params) ->
         template => <<"/v1/compliance/review/notices">>,
         method => get,
         query_descriptor => <<"NoticeListParams">>,
+        response_descriptor => <<"Beta.Compliance.Review.Notices.Page">>,
         page => page_cursor
     },
     Input = #{

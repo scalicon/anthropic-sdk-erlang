@@ -25,6 +25,7 @@ retrieve(Client, Params) ->
 ) -> result().
 retrieve(Client, Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaClaudeCodeRBACGroupDefaultManagedSettings">>,
         template => <<"/v1/organizations/claude_code/managed_settings/rbac_group_default">>,
         method => get,
         required_beta => <<"ce-claude-code-managed-settings-2026-10-06">>
@@ -45,6 +46,7 @@ update(Client, Params) ->
 ) -> result().
 update(Client, #{settings := _} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaClaudeCodeRBACGroupDefaultManagedSettings">>,
         template => <<"/v1/organizations/claude_code/managed_settings/rbac_group_default">>,
         method => post,
         body_descriptor => <<"RBACGroupDefaultUpdateParams">>,

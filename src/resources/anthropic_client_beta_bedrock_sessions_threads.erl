@@ -31,6 +31,7 @@ archive(Client, #{session_id := SessionId, thread_id := ThreadId} = Params, Opti
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsBedrockSessionThread">>,
         template => <<"/v1/sessions/{session_id}/threads/{thread_id}/archive">>,
         method => post,
         required_beta => <<"managed-agents-2026-04-01">>
@@ -54,6 +55,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, #{session_id := SessionId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.Bedrock.Sessions.Threads.Page">>,
         template => <<"/v1/sessions/{session_id}/threads">>,
         method => get,
         query_descriptor => <<"BedrockThreadListParams">>,
@@ -82,6 +84,7 @@ retrieve(Client, #{session_id := SessionId, thread_id := ThreadId} = Params, Opt
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaManagedAgentsBedrockSessionThread">>,
         template => <<"/v1/sessions/{session_id}/threads/{thread_id}">>,
         method => get,
         required_beta => <<"managed-agents-2026-04-01">>

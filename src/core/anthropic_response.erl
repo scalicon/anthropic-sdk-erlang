@@ -6,7 +6,7 @@
 -moduledoc "Immutable HTTP metadata, entity bytes and an optional parsed projection.".
 
 -export([from_wire/3, metadata/1, body/1, parse/2]).
--export([with_output_format/2]).
+-export([with_output_format/2, with_default_validation/2, validate_model/3]).
 -export_type([response/0, target/0, parsed_value/0, response_error/0]).
 
 -type target() ::
@@ -33,6 +33,7 @@
     metadata := metadata(),
     bytes := binary(),
     max_cache_bytes := non_neg_integer(),
+    default_validation => tolerant | strict,
     output_format => anthropic_structured_output:format(),
     cache => #{key := target(), value := parsed_value()}
 }.
@@ -55,13 +56,33 @@ body(#{bytes := Bytes}) -> Bytes.
 with_output_format(Response, Format) ->
     maps:remove(cache, Response#{output_format => Format}).
 
+-doc "Carry the Client default into deferred model parsing. An explicit target option still wins.".
+-spec with_default_validation(response(), tolerant | strict) -> response().
+with_default_validation(Response, Validation) ->
+    maps:remove(cache, Response#{default_validation => Validation}).
+
+-doc "Apply inherited strict validation to already decoded data while preserving the wire value.".
+-spec validate_model(response(), anthropic_schema:descriptor_id(), json:decode_value()) ->
+    ok | {error, {response_validation, anthropic_model:model_error()}}.
+validate_model(#{default_validation := strict}, Descriptor, Value) ->
+    case anthropic_model:construct(Descriptor, Value, #{validation => strict}) of
+        {ok, _} -> ok;
+        {error, Reason} -> {error, {response_validation, Reason}}
+    end;
+validate_model(_, _, _) ->
+    ok.
+
 -doc "Parse as bytes, UTF-8 text, JSON, or a specific model; retain at most one bounded cache entry.".
 -spec parse(response(), target()) -> {ok, parsed_value(), response()} | {error, response_error()}.
 parse(Response, Target) ->
     Key =
         case Target of
-            #{descriptor := _} -> maps:merge(#{validation => tolerant}, Target);
-            _ -> Target
+            #{descriptor := _} ->
+                maps:merge(
+                    #{validation => maps:get(default_validation, Response, tolerant)}, Target
+                );
+            _ ->
+                Target
         end,
     case Response of
         #{cache := #{key := Key, value := Value}} ->

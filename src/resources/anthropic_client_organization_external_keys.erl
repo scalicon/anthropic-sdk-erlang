@@ -3,6 +3,8 @@
 
 -module(anthropic_client_organization_external_keys).
 
+-export([delete_resource/4, list_resource/4, retrieve_resource/4, validate_resource/4]).
+
 -moduledoc "Manage external key configurations registered with the organization.".
 
 -export([
@@ -56,7 +58,8 @@ create(Client, #{provider_config := _} = Params, Options) when is_map(Params) ->
     Target = #{
         template => <<"/v1/organizations/external_keys">>,
         method => post,
-        body_descriptor => <<"Organization.ExternalKeyCreateParams">>
+        body_descriptor => <<"Organization.ExternalKeyCreateParams">>,
+        response_descriptor => <<"ExternalKey">>
     },
     Input = #{body => maps:without([betas], Params)},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
@@ -71,13 +74,28 @@ delete(Client, Params) ->
 -doc "Delete an external key registration and return the requested response representation.".
 -spec delete(anthropic_client:client(), id_params(), anthropic_resource_request:batch_id_options()) ->
     result().
-delete(Client, #{external_key_id := ExternalKeyId} = Params, Options) when is_map(Params) ->
+delete(Client, Params, Options) ->
+    delete_resource(Client, Params, Options, <<"Organization.ExternalKeyDeleteResponse">>).
+
+-doc "Dispatch External Keys delete with the caller's response model.".
+-spec delete_resource(
+    anthropic_client:client(),
+    id_params(),
+    anthropic_resource_request:batch_id_options(),
+    anthropic_schema:descriptor_id()
+) ->
+    result().
+delete_resource(Client, #{external_key_id := ExternalKeyId} = Params, Options, Descriptor) when
+    is_map(Params)
+->
     Target = #{
-        template => <<"/v1/organizations/external_keys/{external_key_id}">>, method => delete
+        response_descriptor => Descriptor,
+        template => <<"/v1/organizations/external_keys/{external_key_id}">>,
+        method => delete
     },
     Input = #{bindings => #{external_key_id => ExternalKeyId}},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-delete(_, _, _) ->
+delete_resource(_, _, _, _) ->
     {error, {invalid_option, external_key_id}}.
 
 -doc "List registered external key configurations with default client options.".
@@ -89,8 +107,19 @@ list(Client, Params) ->
 -spec list(
     anthropic_client:client(), list_params(), anthropic_resource_request:batch_list_options()
 ) -> list_result().
-list(Client, Params, Options) when is_map(Params) ->
+list(Client, Params, Options) ->
+    list_resource(Client, Params, Options, <<"Organization.ExternalKeys.Page">>).
+
+-doc "Dispatch External Keys list with the caller's response model.".
+-spec list_resource(
+    anthropic_client:client(),
+    list_params(),
+    anthropic_resource_request:batch_list_options(),
+    anthropic_schema:descriptor_id()
+) -> list_result().
+list_resource(Client, Params, Options, Descriptor) when is_map(Params) ->
     Target = #{
+        response_descriptor => Descriptor,
         template => <<"/v1/organizations/external_keys">>,
         method => get,
         query_descriptor => <<"Organization.ExternalKeyListParams">>,
@@ -98,7 +127,7 @@ list(Client, Params, Options) when is_map(Params) ->
     },
     Input = #{query_params => maps:with([limit, page], Params)},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-list(_, _, _) ->
+list_resource(_, _, _, _) ->
     {error, {invalid_option, params}}.
 
 -doc "Retrieve an external key registration with default client options.".
@@ -110,11 +139,27 @@ retrieve(Client, Params) ->
 -spec retrieve(
     anthropic_client:client(), id_params(), anthropic_resource_request:batch_id_options()
 ) -> result().
-retrieve(Client, #{external_key_id := ExternalKeyId} = Params, Options) when is_map(Params) ->
-    Target = #{template => <<"/v1/organizations/external_keys/{external_key_id}">>, method => get},
+retrieve(Client, Params, Options) ->
+    retrieve_resource(Client, Params, Options, <<"ExternalKey">>).
+
+-doc "Dispatch External Keys retrieve with the caller's response model.".
+-spec retrieve_resource(
+    anthropic_client:client(),
+    id_params(),
+    anthropic_resource_request:batch_id_options(),
+    anthropic_schema:descriptor_id()
+) -> result().
+retrieve_resource(Client, #{external_key_id := ExternalKeyId} = Params, Options, Descriptor) when
+    is_map(Params)
+->
+    Target = #{
+        response_descriptor => Descriptor,
+        template => <<"/v1/organizations/external_keys/{external_key_id}">>,
+        method => get
+    },
     Input = #{bindings => #{external_key_id => ExternalKeyId}},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-retrieve(_, _, _) ->
+retrieve_resource(_, _, _, _) ->
     {error, {invalid_option, external_key_id}}.
 
 -doc "Update the supplied external key settings with default client options.".
@@ -130,7 +175,8 @@ update(Client, #{external_key_id := ExternalKeyId} = Params, Options) when is_ma
     Target = #{
         template => <<"/v1/organizations/external_keys/{external_key_id}">>,
         method => post,
-        body_descriptor => <<"Organization.ExternalKeyUpdateParams">>
+        body_descriptor => <<"Organization.ExternalKeyUpdateParams">>,
+        response_descriptor => <<"ExternalKey">>
     },
     Input = #{
         bindings => #{external_key_id => ExternalKeyId},
@@ -149,11 +195,25 @@ validate(Client, Params) ->
 -spec validate(
     anthropic_client:client(), id_params(), anthropic_resource_request:batch_id_options()
 ) -> result().
-validate(Client, #{external_key_id := ExternalKeyId} = Params, Options) when is_map(Params) ->
+validate(Client, Params, Options) ->
+    validate_resource(Client, Params, Options, <<"Organization.ExternalKeyValidateResponse">>).
+
+-doc "Dispatch External Keys validate with the caller's response model.".
+-spec validate_resource(
+    anthropic_client:client(),
+    id_params(),
+    anthropic_resource_request:batch_id_options(),
+    anthropic_schema:descriptor_id()
+) -> result().
+validate_resource(Client, #{external_key_id := ExternalKeyId} = Params, Options, Descriptor) when
+    is_map(Params)
+->
     Target = #{
-        template => <<"/v1/organizations/external_keys/{external_key_id}/validate">>, method => post
+        response_descriptor => Descriptor,
+        template => <<"/v1/organizations/external_keys/{external_key_id}/validate">>,
+        method => post
     },
     Input = #{bindings => #{external_key_id => ExternalKeyId}},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
-validate(_, _, _) ->
+validate_resource(_, _, _, _) ->
     {error, {invalid_option, external_key_id}}.

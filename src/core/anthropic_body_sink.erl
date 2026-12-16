@@ -3,10 +3,13 @@
 
 -module(anthropic_body_sink).
 
+-include_lib("kernel/include/file.hrl").
+
 -moduledoc "Bounded Body downloads with explicit borrowed resources and atomic file publication.".
 
 -export([write_to_file/3, write_to_sink/2]).
--export_type([file_options/0, file_result/0, sink/0, sink_result/0, sink_error/0]).
+-export([publish_bytes/3]).
+-export_type([file_options/0, file_result/0, sink/0, sink_result/0, sink_error/0, error_details/0]).
 
 -type context() :: #{
     attempt := 0,
@@ -36,14 +39,21 @@
     | cancelled
     | cleanup_timeout
     | anthropic_body:body_error().
--type sink_error() ::
-    {sink_error, #{
-        reason := reason(),
-        partial := sink_result(),
-        cleanup := confirmed | unconfirmed,
-        partial_path => file:filename_all()
-    }}.
+-type error_details() :: #{
+    reason := reason(),
+    partial := sink_result(),
+    cleanup := confirmed | unconfirmed,
+    partial_path => file:filename_all()
+}.
+-type sink_error() :: {sink_error, error_details()}.
 -type writer() :: fun((binary()) -> ok | {error, reason()}).
+-type bytes_options() :: #{
+    overwrite := boolean(),
+    before_publish := fun(() -> ok | {error, cancelled | timeout}),
+    executable => boolean(),
+    preserve_mode => boolean()
+}.
+-type permissions() :: private | owner_executable | default | 0..8#777.
 
 -doc "Write a Body to a valid temporary sibling and publish the complete result atomically.".
 -spec write_to_file(anthropic_body:body(), file:filename_all(), file_options()) ->
@@ -80,19 +90,88 @@ begin_file(Body, Path, Overwrite, Deadline) ->
 -spec open_temp(anthropic_body:body(), file:filename_all(), boolean(), integer()) ->
     {ok, file_result()} | {error, sink_error()}.
 open_temp(Body, Path, Overwrite, Deadline) ->
+    guarded_file(Path, Overwrite, default, fun(Device) ->
+        stream(Body, fun(Bytes) -> file_result(file:write(Device, Bytes)) end, Deadline, 0)
+    end).
+
+-doc false.
+-spec publish_bytes(binary(), file:filename_all(), bytes_options()) ->
+    {ok, file_result()} | {error, sink_error()}.
+publish_bytes(Bytes, Path, #{overwrite := Overwrite, before_publish := Check} = Options) ->
+    case byte_permissions(Path, Options) of
+        {ok, Permissions} -> publish_bytes_with_mode(Bytes, Path, Permissions, {Overwrite, Check});
+        {error, Reason} -> error_result({io, Reason}, 0, confirmed)
+    end.
+
+-doc "Preserve ordinary permissions of a regular target without inheriting special mode bits or following a symlink.".
+-spec byte_permissions(file:filename_all(), bytes_options()) ->
+    {ok, permissions()} | {error, file:posix()}.
+byte_permissions(Path, #{preserve_mode := true}) ->
+    case file:read_link_info(Path) of
+        {ok, #file_info{type = regular, mode = Mode}} -> {ok, Mode band 8#777};
+        {ok, #file_info{type = directory}} -> {error, eisdir};
+        {ok, _} -> {error, einval};
+        {error, enoent} -> {ok, private};
+        {error, _} = Error -> Error
+    end;
+byte_permissions(_, Options) ->
+    Permissions =
+        case maps:get(executable, Options, false) of
+            true -> owner_executable;
+            false -> private
+        end,
+    {ok, Permissions}.
+
+-doc "Stage bytes with the selected mode, then check cancellation before publishing them.".
+-spec publish_bytes_with_mode(
+    binary(),
+    file:filename_all(),
+    permissions(),
+    {boolean(), fun(() -> ok | {error, cancelled | timeout})}
+) ->
+    {ok, file_result()} | {error, sink_error()}.
+publish_bytes_with_mode(Bytes, Path, Permissions, {Overwrite, Check}) ->
+    guarded_file(Path, Overwrite, Permissions, fun(Device) ->
+        Result =
+            case file:write(Device, Bytes) of
+                ok -> file:sync(Device);
+                {error, _} = Error -> Error
+            end,
+        case Result of
+            ok ->
+                case Check() of
+                    ok -> {ok, #{bytes_written => byte_size(Bytes)}};
+                    {error, Reason} -> error_result(Reason, byte_size(Bytes), confirmed)
+                end;
+            {error, Failure} ->
+                error_result({io, Failure}, 0, confirmed)
+        end
+    end).
+
+-doc "Publish bytes or a complete download from a sibling guarded against owner death.".
+-spec guarded_file(
+    file:filename_all(),
+    boolean(),
+    permissions(),
+    fun((file:io_device()) -> {ok, sink_result()} | {error, sink_error()})
+) ->
+    {ok, file_result()} | {error, sink_error()}.
+guarded_file(Path, Overwrite, Permissions, Transfer) ->
     Name = [".anthropic-", binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16)))],
     Temp = filename:join(filename:dirname(Path), iolist_to_binary(Name)),
     Owner = self(),
-    {Guard, Monitor} = spawn_monitor(fun() -> guard_file(Owner, Temp) end),
+    InitialMode =
+        case is_integer(Permissions) of
+            true -> private;
+            false -> Permissions
+        end,
+    {Guard, Monitor} = spawn_monitor(fun() -> guard_file(Owner, Temp, InitialMode) end),
     receive
         {Guard, {ok, Device}} ->
-            try
-                stream(
-                    Body, fun(Bytes) -> file_result(file:write(Device, Bytes)) end, Deadline, 0
-                )
-            of
+            try Transfer(Device) of
                 Result ->
-                    Published = publish(Result, file:close(Device), Temp, Path, Overwrite),
+                    Ready = finalize_mode(Result, Temp, Permissions),
+                    Published = publish(Ready, file:close(Device), Temp, Path, Overwrite),
                     case await_cleanup(Guard, Monitor, ok) of
                         confirmed -> Published;
                         unconfirmed -> with_temp(finish_sink(Published, unconfirmed), Temp)
@@ -111,27 +190,60 @@ open_temp(Body, Path, Overwrite, Deadline) ->
     end.
 
 -doc "Open the temporary sibling in a process that survives the reader and owns rollback.".
--spec guard_file(pid(), file:filename_all()) -> ok.
-guard_file(Owner, Temp) ->
+-spec guard_file(pid(), file:filename_all(), permissions()) -> ok.
+guard_file(Owner, Temp, Permissions) ->
     OwnerMonitor = monitor(process, Owner),
     case file:open(Temp, [write, binary, exclusive]) of
         {ok, Device} ->
-            Owner ! {self(), {ok, Device}},
-            Closed =
-                receive
-                    {settle, Owner, ok} ->
-                        ok;
-                    {'DOWN', OwnerMonitor, process, Owner, _} ->
-                        file:close(Device)
-                end,
-            case {Closed, file:delete(Temp)} of
-                {ok, ok} -> exit({cleanup, confirmed});
-                {ok, {error, enoent}} -> exit({cleanup, confirmed});
-                _ -> exit({cleanup, unconfirmed})
-            end;
+            file_ready(Owner, OwnerMonitor, Temp, Device, temp_permissions(Temp, Permissions));
         {error, _} = Error ->
             Owner ! {self(), Error},
             ok
+    end.
+
+-doc "Restrict private temporary files before the writer can send any bytes.".
+-spec temp_permissions(file:filename_all(), private | owner_executable | default) ->
+    ok | {error, file:posix()}.
+temp_permissions(Temp, private) -> file:change_mode(Temp, 8#600);
+temp_permissions(Temp, owner_executable) -> file:change_mode(Temp, 8#700);
+temp_permissions(_, default) -> ok.
+
+-doc "Keep the staging file private until complete and fail before rename when chmod fails.".
+-spec finalize_mode(
+    {ok, sink_result()} | {error, sink_error()}, file:filename_all(), permissions()
+) ->
+    {ok, sink_result()} | {error, sink_error()}.
+finalize_mode({ok, #{bytes_written := Bytes}} = Ready, Temp, Mode) when is_integer(Mode) ->
+    case file:change_mode(Temp, Mode) of
+        ok -> Ready;
+        {error, Reason} -> error_result({io, Reason}, Bytes, confirmed)
+    end;
+finalize_mode(Result, _, _) ->
+    Result.
+
+-doc "Notify the writer and remove the sibling after publication or owner death.".
+-spec file_ready(
+    pid(), reference(), file:filename_all(), file:io_device(), ok | {error, file:posix()}
+) -> ok.
+file_ready(Owner, Monitor, Temp, Device, ok) ->
+    Owner ! {self(), {ok, Device}},
+    Closed =
+        receive
+            {settle, Owner, ok} -> ok;
+            {'DOWN', Monitor, process, Owner, _} -> file:close(Device)
+        end,
+    case {Closed, file:delete(Temp)} of
+        {ok, ok} -> exit({cleanup, confirmed});
+        {ok, {error, enoent}} -> exit({cleanup, confirmed});
+        _ -> exit({cleanup, unconfirmed})
+    end;
+file_ready(Owner, _, Temp, Device, {error, _} = Error) ->
+    case {file:close(Device), file:delete(Temp)} of
+        {ok, ok} ->
+            Owner ! {self(), Error},
+            ok;
+        _ ->
+            exit({cleanup, unconfirmed})
     end.
 
 -doc "Keep the original failure, and publish only after file and Body have been fully closed.".

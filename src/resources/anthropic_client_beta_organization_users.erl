@@ -36,6 +36,7 @@ sign_out(Client, #{user_id := Id} = Params, Options) ->
     Target = #{
         template => <<"/v1/organizations/users/{user_id}/sign_out">>,
         method => post,
+        response_descriptor => <<"BetaOrganizationUser">>,
         required_beta => <<"admin-user-sign-out-2026-10-08">>
     },
     Input = #{bindings => #{user_id => Id}, betas => maps:get(betas, Params, omit)},
@@ -59,7 +60,9 @@ list(Client, Params) ->
 list(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_users:list(Client, maps:remove(betas, Params), Resolved);
+            anthropic_client_organization_users:list_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"Beta.Organization.Users.Page">>
+            );
         {error, _} = Error ->
             Error
     end;
@@ -76,8 +79,15 @@ remove(Client, Params) ->
 remove(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_users:remove(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_users:member(
+                Client,
+                maps:remove(betas, Params),
+                Resolved,
+                #{
+                    method => delete,
+                    response_descriptor => <<"Beta.Organization.UserRemoveResponse">>
+                },
+                none
             );
         {error, _} = Error ->
             Error
@@ -95,8 +105,12 @@ retrieve(Client, Params) ->
 retrieve(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_users:retrieve(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_users:member(
+                Client,
+                maps:remove(betas, Params),
+                Resolved,
+                #{method => get, response_descriptor => <<"BetaOrganizationUser">>},
+                none
             );
         {error, _} = Error ->
             Error
@@ -114,8 +128,8 @@ update(Client, Params) ->
 update(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_users:update(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_users:update_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"BetaOrganizationUser">>
             );
         {error, _} = Error ->
             Error

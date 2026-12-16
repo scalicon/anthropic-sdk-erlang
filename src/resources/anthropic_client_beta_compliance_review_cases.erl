@@ -53,6 +53,7 @@ list(Client, Params, Options) when is_map(Params) ->
         template => <<"/v1/compliance/review/cases">>,
         method => get,
         query_descriptor => <<"CaseListParams">>,
+        response_descriptor => <<"Beta.Compliance.Review.Cases.Page">>,
         page => page_cursor
     },
     Input = #{
@@ -94,7 +95,8 @@ respond(Client, #{case_id := CaseId, determination := _} = Params, Options) when
     Target = #{
         template => <<"/v1/compliance/review/cases/{case_id}/respond">>,
         method => post,
-        body_descriptor => <<"CaseRespondParams">>
+        body_descriptor => <<"CaseRespondParams">>,
+        response_descriptor => <<"BetaComplianceReviewCase">>
     },
     Input = #{
         bindings => #{case_id => CaseId},
@@ -115,7 +117,11 @@ retrieve(Client, Params) ->
     anthropic_client:client(), id_params(), anthropic_resource_request:batch_id_options()
 ) -> result().
 retrieve(Client, #{case_id := CaseId} = Params, Options) when is_map(Params) ->
-    Target = #{template => <<"/v1/compliance/review/cases/{case_id}">>, method => get},
+    Target = #{
+        template => <<"/v1/compliance/review/cases/{case_id}">>,
+        method => get,
+        response_descriptor => <<"BetaComplianceReviewCase">>
+    },
     Input = #{bindings => #{case_id => CaseId}, betas => maps:get(betas, Params, omit)},
     anthropic_resource_request:request_endpoint(Client, Target, Input, Options);
 retrieve(_, _, _) ->

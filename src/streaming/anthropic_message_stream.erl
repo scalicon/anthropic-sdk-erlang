@@ -57,7 +57,9 @@ cached final message, local projections or text until it closes the stream.
 ]).
 
 -export_type([stream/0, item/0, snapshot_limits/0, snapshot_error/0]).
--export([with_item_hook/2]).
+-export([with_item_hook/2, track_runner_cursor/1]).
+-export([finish_observed/1]).
+-export_type([observation/0]).
 
 -define(DEFAULT_SNAPSHOT_BYTES, 1048576).
 
@@ -74,13 +76,22 @@ cached final message, local projections or text until it closes the stream.
     snapshot := anthropic_message_accumulator:snapshot(),
     pending := [item()],
     stopped := boolean(),
+    completed := non_neg_integer(),
     snapshot_limit := non_neg_integer(),
     format := anthropic_structured_output:format(),
     parsed := [anthropic_structured_output:projection()],
     dialect := anthropic_message_accumulator:dialect(),
     tool_mode := anthropic_partial_json:mode(),
     item_hook => fun((item()) -> ok | {error, term()}),
+    runner_cursor => true,
     terminal := ets:tid()
+}.
+-type terminal_result() :: {ok, anthropic_structured_output:parsed_message()} | {error, term()}.
+-type observation() :: #{
+    result := terminal_result(),
+    snapshot := anthropic_message_accumulator:snapshot(),
+    completed_blocks := non_neg_integer(),
+    message_stop := boolean()
 }.
 
 -doc """
@@ -96,6 +107,7 @@ new(Raw) ->
         snapshot => undefined,
         pending => [],
         stopped => false,
+        completed => 0,
         snapshot_limit => ?DEFAULT_SNAPSHOT_BYTES,
         format => omit,
         parsed => [],
@@ -231,8 +243,32 @@ next_owned(#{terminal := Table} = Stream) ->
         [{final, {ok, _}}] -> eos;
         [{final, {error, empty_stream}}] -> eos;
         [{final, {error, _} = Error}] -> Error;
-        [] -> read_next(Stream)
+        [] -> read_tracked(Stream)
     end.
+
+-doc false.
+-spec track_runner_cursor(stream()) -> stream().
+track_runner_cursor(Stream) ->
+    Stream#{runner_cursor => true}.
+
+-doc "Retain one current cursor for a runner that may resume after partial application reads.".
+-spec read_tracked(stream()) -> {ok, item(), stream()} | eos | {error, term()}.
+read_tracked(#{terminal := Table, runner_cursor := true} = Stream) ->
+    Current =
+        case ets:lookup(Table, current_cursor) of
+            [{current_cursor, Last}] -> Last;
+            [] -> Stream
+        end,
+    case read_next(Current) of
+        {ok, _, Next} = Result ->
+            true = ets:insert(Table, {current_cursor, Next}),
+            Result;
+        Terminal ->
+            true = ets:delete(Table, current_cursor),
+            Terminal
+    end;
+read_tracked(Stream) ->
+    read_next(Stream).
 
 -doc false.
 -spec with_item_hook(stream(), fun((item()) -> ok | {error, term()})) -> stream().
@@ -251,7 +287,15 @@ read_next(#{pending := [Item | Rest]} = Stream) ->
                 {error, _} = Error -> processing_failure(Stream, Error)
             end
     end;
-read_next(#{raw := Raw, snapshot := Snapshot, stopped := Stopped, dialect := Dialect} = Stream) ->
+read_next(
+    #{
+        raw := Raw,
+        snapshot := Snapshot,
+        stopped := Stopped,
+        completed := Completed,
+        dialect := Dialect
+    } = Stream
+) ->
     Read =
         try
             anthropic_stream:next(Raw)
@@ -274,6 +318,7 @@ read_next(#{raw := Raw, snapshot := Snapshot, stopped := Stopped, dialect := Dia
                             raw := NewRaw,
                             snapshot := Updated,
                             pending := Items,
+                            completed := Completed + stopped_block(Event),
                             stopped := Stopped orelse is_message_stop(Event)
                         });
                     {error, _} = Error ->
@@ -295,6 +340,11 @@ read_next(#{raw := Raw, snapshot := Snapshot, stopped := Stopped, dialect := Dia
             remember(Stream, Error),
             Error
     end.
+
+-doc "Count a complete content block independently of derived event delivery.".
+-spec stopped_block(anthropic_stream:event()) -> 0 | 1.
+stopped_block(#{<<"type">> := <<"content_block_stop">>}) -> 1;
+stopped_block(_) -> 0.
 
 -doc "Release the lease and cache the primary error with its cleanup outcome when required.".
 -spec processing_failure(stream(), {error, term()}) -> {error, term()}.
@@ -329,7 +379,7 @@ advance(
     case anthropic_structured_output:value(Text, Format) of
         {ok, Value} ->
             Projection = #{index => Index, value => Value},
-            next(Stream#{
+            read_next(Stream#{
                 parsed := [Projection | Earlier], pending := [Stop#{parsed_output => Value}]
             });
         {error, Reason} ->
@@ -339,9 +389,9 @@ advance(
     #{<<"type">> := <<"message_stop">>},
     #{pending := [Stop], format := Format, parsed := Earlier} = Stream
 ) when Format =/= omit ->
-    next(Stream#{pending := [Stop#{parsed_output => lists:reverse(Earlier)}]});
+    read_next(Stream#{pending := [Stop#{parsed_output => lists:reverse(Earlier)}]});
 advance(_, Stream) ->
-    next(Stream).
+    read_next(Stream).
 
 -doc "Preserve the observed snapshot and prior projections when a block fails validation.".
 -spec structured_failure(stream(), non_neg_integer(), anthropic_structured_output:reason()) ->
@@ -377,6 +427,32 @@ get_final_parsed_message(#{terminal := Table} = Stream) ->
         {error, _} = Error ->
             Error
     end.
+
+-doc "Finish using the existing stream state machine and retain the latest observed snapshot even upon failure.".
+-spec finish_observed(stream()) -> observation().
+finish_observed(#{terminal := Table} = Stream) ->
+    case ets:info(Table, owner) of
+        undefined ->
+            observation(Stream, {error, closed});
+        Owner when Owner =:= self() ->
+            Result = get_final_parsed_message(Stream),
+            case ets:lookup(Table, observed) of
+                [{observed, Observed}] -> Observed;
+                [] -> observation(Stream, Result)
+            end;
+        _ ->
+            observation(Stream, {error, invalid_stream_owner})
+    end.
+
+-doc "Describe the actually observed snapshot and block boundaries without inventing a final message.".
+-spec observation(stream(), terminal_result()) -> observation().
+observation(#{snapshot := Snapshot, completed := Completed, stopped := Stopped}, Result) ->
+    #{
+        snapshot => Snapshot,
+        completed_blocks => Completed,
+        message_stop => Stopped,
+        result => Result
+    }.
 
 -doc """
 The message as it stands after the items read so far, or `undefined` before
@@ -496,6 +572,6 @@ final_result(#{snapshot := Message, parsed := Parsed}) ->
 -doc "Retain one terminal outcome until explicit close or owner death.".
 -spec remember(stream(), {ok, anthropic_structured_output:parsed_message()} | {error, term()}) ->
     ok.
-remember(#{terminal := Table}, Result) ->
-    true = ets:insert(Table, {final, Result}),
+remember(#{terminal := Table} = Stream, Result) ->
+    true = ets:insert(Table, [{final, Result}, {observed, observation(Stream, Result)}]),
     ok.

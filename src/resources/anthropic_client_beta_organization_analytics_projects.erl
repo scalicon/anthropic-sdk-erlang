@@ -33,6 +33,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.Organization.Analytics.SessionProjectActivity.Page">>,
         template => <<"/v1/organizations/analytics/projects">>,
         method => get,
         query_descriptor => <<"Beta.Organization.Analytics.ProjectListParams">>,

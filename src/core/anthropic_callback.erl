@@ -5,7 +5,7 @@
 
 -moduledoc "Run application callbacks while enforcing operation cancellation and deadline.".
 
--export([run/3, run_next/4, check/2]).
+-export([run/3, run/4, run_next/4, check/2]).
 
 -type callback_error() :: {error, cancelled | timeout | callback_failed}.
 
@@ -128,15 +128,21 @@ check(Ref, Deadline) ->
 -spec run(reference(), integer() | infinity, fun(() -> Value)) ->
     {ok, Value} | {error, cancelled | timeout | callback_failed}.
 run(Ref, Deadline, Fun) ->
+    run(Ref, Deadline, Fun, fun(_) -> ok end).
+
+-doc "Run an acquiring callback and dispose completed values when a deadline or cancellation blocks handoff.".
+-spec run(reference(), integer() | infinity, fun(() -> Value), fun((Value) -> ok)) ->
+    {ok, Value} | callback_error().
+run(Ref, Deadline, Fun, Discard) ->
     case check(Ref, Deadline) of
-        ok -> start(Ref, Deadline, Fun);
+        ok -> start(Ref, Deadline, Fun, Discard);
         {error, _} = Error -> Error
     end.
 
 -doc "Watch the caller and kill callback work if its caller disappears.".
--spec start(reference(), integer() | infinity, fun(() -> Value)) ->
+-spec start(reference(), integer() | infinity, fun(() -> Value), fun((Value) -> ok)) ->
     {ok, Value} | {error, cancelled | timeout | callback_failed}.
-start(Ref, Deadline, Fun) ->
+start(Ref, Deadline, Fun, Discard) ->
     Caller = self(),
     Operation = get(anthropic_operation),
     Tag = make_ref(),
@@ -160,18 +166,38 @@ start(Ref, Deadline, Fun) ->
         {Tag, Result} ->
             _ = demonitor(Monitor, [flush]),
             case check(Ref, Deadline) of
-                ok -> Result;
-                {error, _} = Error -> Error
+                ok ->
+                    Result;
+                {error, _} = Error ->
+                    ok = discard_callback(Result, Discard),
+                    Error
             end;
         {'DOWN', Monitor, process, Worker, _} ->
             {error, callback_failed};
         {anthropic_cancel, Ref} ->
-            stop(Worker, Monitor, Tag),
+            cancel_callback(Worker, Monitor, Tag, Discard),
             {error, cancelled}
     after Wait ->
-        stop(Worker, Monitor, Tag),
+        cancel_callback(Worker, Monitor, Tag, Discard),
         {error, timeout}
     end.
+
+-doc "Wait for callback death before taking custody of any completed but unhanded value.".
+-spec cancel_callback(pid(), reference(), reference(), fun((term()) -> ok)) -> ok.
+cancel_callback(Worker, Monitor, Tag, Discard) ->
+    exit(Worker, kill),
+    receive
+        {'DOWN', Monitor, process, Worker, _} -> ok
+    end,
+    receive
+        {Tag, Result} -> discard_callback(Result, Discard)
+    after 0 -> ok
+    end.
+
+-doc "Run the caller's disposal action only when callback evaluation has produced a value.".
+-spec discard_callback({ok, Value} | callback_error(), fun((Value) -> ok)) -> ok.
+discard_callback({ok, Value}, Discard) -> Discard(Value);
+discard_callback({error, _}, _) -> ok.
 
 -doc "Terminate the callback, await worker exit and remove any queued completion.".
 -spec stop(pid(), reference(), reference()) -> ok.

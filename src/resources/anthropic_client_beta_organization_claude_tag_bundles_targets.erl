@@ -36,6 +36,7 @@ create(Client, Params) ->
 ) -> result().
 create(Client, #{bundle_id := Id, target := Body} = Params, Options) when is_map(Body) ->
     Target = #{
+        response_descriptor => <<"BetaClaudeTagBundleTarget">>,
         template => <<"/v1/organizations/claude_tag/bundles/{bundle_id}/targets">>,
         method => post,
         body_descriptor => <<"BetaClaudeTagBundleTargetCreateParam">>,
@@ -58,6 +59,7 @@ delete(Client, #{bundle_id := BundleId, target_id := TargetId} = Params, Options
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaClaudeTagDeletedBundleTarget">>,
         template => <<"/v1/organizations/claude_tag/bundles/{bundle_id}/targets/{target_id}">>,
         method => delete,
         required_beta => <<"experimental-claude-tag-2026-10-21">>
@@ -81,6 +83,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, #{bundle_id := BundleId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.Organization.ClaudeTag.BundleTargets.Page">>,
         template => <<"/v1/organizations/claude_tag/bundles/{bundle_id}/targets">>,
         method => get,
         query_descriptor => <<"TargetListParams">>,
@@ -109,6 +112,7 @@ retrieve(Client, #{bundle_id := BundleId, target_id := TargetId} = Params, Optio
     is_map(Params)
 ->
     Target = #{
+        response_descriptor => <<"BetaClaudeTagBundleTarget">>,
         template => <<"/v1/organizations/claude_tag/bundles/{bundle_id}/targets/{target_id}">>,
         method => get,
         required_beta => <<"experimental-claude-tag-2026-10-21">>

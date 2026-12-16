@@ -6,6 +6,7 @@
 -moduledoc "Read organization analytics for connectors; dates use ISO 8601 binaries.".
 
 -export([list/2, list/3]).
+-export([list_resource/4]).
 -export_type([list_params/0]).
 
 -type optional_string() :: binary() | null | omit.
@@ -33,7 +34,18 @@ list(Client, Params) ->
 ) ->
     result().
 list(Client, Params, Options) ->
+    list_resource(Client, Params, Options, <<"Organization.Analytics.ConnectorActivity.Page">>).
+
+-doc "Fetch analytics using the response page model of the calling namespace.".
+-spec list_resource(
+    anthropic_client:client(),
+    list_params(),
+    anthropic_resource_request:batch_list_options(),
+    anthropic_schema:descriptor_id()
+) -> result().
+list_resource(Client, Params, Options, Descriptor) ->
     Target = #{
+        response_descriptor => Descriptor,
         path => <<"/v1/organizations/analytics/connectors">>,
         query_descriptor => <<"Organization.Analytics.ConnectorListParams">>,
         page => page_cursor

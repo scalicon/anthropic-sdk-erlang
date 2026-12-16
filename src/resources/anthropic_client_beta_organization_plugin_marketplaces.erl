@@ -76,6 +76,7 @@ validate_multipart(Client, File, Options) ->
     case maps:get(extra_json, Options, #{}) of
         Extra when is_map(Extra) ->
             Target = #{
+                response_descriptor => <<"BetaPluginMarketplace">>,
                 method => post,
                 path => <<"/v1/organizations/plugin_marketplaces/validate_archive">>,
                 mode => parsed
@@ -100,6 +101,7 @@ list(Client, Params) ->
 ) -> list_result().
 list(Client, Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"Beta.Organization.PluginMarketplaces.Page">>,
         template => <<"/v1/organizations/plugin_marketplaces">>,
         method => get,
         query_descriptor => <<"PluginMarketplaceListParams">>,
@@ -125,6 +127,7 @@ retrieve(Client, Params) ->
 ) -> result().
 retrieve(Client, #{marketplace_id := MarketplaceId} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaPluginMarketplace">>,
         template => <<"/v1/organizations/plugin_marketplaces/{marketplace_id}">>,
         method => get,
         query_descriptor => <<"PluginMarketplaceRetrieveParams">>,
@@ -154,6 +157,7 @@ update(
     Options
 ) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaPluginMarketplace">>,
         template => <<"/v1/organizations/plugin_marketplaces/{marketplace_id}">>,
         method => post,
         body_descriptor => <<"PluginMarketplaceUpdateParams">>,
@@ -179,6 +183,7 @@ validate_repository(Client, Params) ->
 ) -> result().
 validate_repository(Client, #{repository_url := _} = Params, Options) when is_map(Params) ->
     Target = #{
+        response_descriptor => <<"BetaPluginMarketplaceValidationReport">>,
         template => <<"/v1/organizations/plugin_marketplaces/validate_repository">>,
         method => post,
         body_descriptor => <<"PluginMarketplaceValidateRepositoryParams">>,

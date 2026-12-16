@@ -44,7 +44,10 @@ create(Client, #{requests := [_ | _] = Requests} = Params, Options) when is_list
                 requests := lists:map(fun message_wire/1, Requests)
             },
             anthropic_client_messages_batches:create_resource(
-                Client, Payload, Resolved, <<"Beta.Messages.BatchCreateParams">>
+                Client, Payload, Resolved, #{
+                    request => <<"Beta.Messages.BatchCreateParams">>,
+                    response => <<"BetaMessageBatch">>
+                }
             );
         {error, _} = Error ->
             Error
@@ -69,8 +72,8 @@ list(Client, Params) ->
 list(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_messages_batches:list(
-                Client, maps:remove(betas, Params), maps:remove(extra_json, Resolved)
+            anthropic_client_messages_batches:list_resource(
+                Client, maps:remove(betas, Params), maps:remove(extra_json, Resolved), beta
             );
         {error, _} = Error ->
             Error
@@ -88,8 +91,8 @@ retrieve(Client, Params) ->
 retrieve(Client, #{message_batch_id := Id} = Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_messages_batches:retrieve(
-                Client, Id, maps:remove(extra_json, Resolved)
+            anthropic_client_messages_batches:member_resource(
+                Client, Id, maps:remove(extra_json, Resolved), #{method => get, namespace => beta}
             );
         {error, _} = Error ->
             Error
@@ -107,7 +110,9 @@ cancel(Client, Params) ->
 cancel(Client, #{message_batch_id := Id} = Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_messages_batches:cancel(Client, Id, Resolved);
+            anthropic_client_messages_batches:member_resource(
+                Client, Id, Resolved, #{method => post, namespace => beta}
+            );
         {error, _} = Error ->
             Error
     end;
@@ -124,7 +129,9 @@ delete(Client, Params) ->
 delete(Client, #{message_batch_id := Id} = Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_messages_batches:delete(Client, Id, Resolved);
+            anthropic_client_messages_batches:member_resource(
+                Client, Id, Resolved, #{method => delete, namespace => beta}
+            );
         {error, _} = Error ->
             Error
     end;
@@ -141,8 +148,8 @@ results(Client, Params) ->
 results(Client, #{message_batch_id := Id} = Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_messages_batches:results(
-                Client, Id, maps:remove(extra_json, Resolved)
+            anthropic_client_messages_batches:results_resource(
+                Client, Id, maps:remove(extra_json, Resolved), beta
             );
         {error, _} = Error ->
             Error

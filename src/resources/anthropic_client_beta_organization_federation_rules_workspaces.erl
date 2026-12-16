@@ -34,8 +34,8 @@ add(Client, Params) ->
 add(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_federation_rules_workspaces:add(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_federation_rules_workspaces:add_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"BetaFederationRuleWorkspace">>
             );
         {error, _} = Error ->
             Error
@@ -55,8 +55,11 @@ list(Client, Params) ->
 list(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_federation_rules_workspaces:list(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_federation_rules_workspaces:list_resource(
+                Client,
+                maps:remove(betas, Params),
+                Resolved,
+                <<"Beta.Organization.Federation.Rules.Workspaces.Page">>
             );
         {error, _} = Error ->
             Error
@@ -76,8 +79,11 @@ remove(Client, Params) ->
 remove(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_federation_rules_workspaces:remove(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_federation_rules_workspaces:remove_resource(
+                Client,
+                maps:remove(betas, Params),
+                Resolved,
+                <<"Beta.Organization.Federation.Rules.WorkspaceRemoveResponse">>
             );
         {error, _} = Error ->
             Error

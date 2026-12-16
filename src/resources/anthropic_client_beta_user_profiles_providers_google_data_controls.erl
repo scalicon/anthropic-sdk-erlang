@@ -40,7 +40,9 @@ retrieve(Client, #{user_profile_id := Id} = Params, Options) ->
         {ok, Resolved} ->
             Target = #{
                 method => get,
-                template => <<"/v1/user_profiles/{user_profile_id}/providers/google/data_controls">>
+                template =>
+                    <<"/v1/user_profiles/{user_profile_id}/providers/google/data_controls">>,
+                response_descriptor => <<"BetaGoogleManagedDataControls">>
             },
             anthropic_resource_request:member(
                 Client, Target, #{user_profile_id => Id}, none, Resolved
@@ -69,7 +71,8 @@ update(Client, #{user_profile_id := Id} = Params, Options) ->
                 method => post,
                 template =>
                     <<"/v1/user_profiles/{user_profile_id}/providers/google/data_controls">>,
-                descriptor => <<"Beta.UserProfiles.Providers.Google.DataControlUpdateParams">>
+                descriptor => <<"Beta.UserProfiles.Providers.Google.DataControlUpdateParams">>,
+                response_descriptor => <<"BetaGoogleManagedDataControls">>
             },
             anthropic_resource_request:member(
                 Client,

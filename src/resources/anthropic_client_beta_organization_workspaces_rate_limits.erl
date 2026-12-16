@@ -38,8 +38,11 @@ list(Client, Params) ->
 list(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_workspaces_rate_limits:list(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_workspaces_rate_limits:list_resource(
+                Client,
+                maps:remove(betas, Params),
+                Resolved,
+                <<"Beta.Organization.Workspaces.RateLimits.Page">>
             );
         {error, _} = Error ->
             Error
@@ -59,8 +62,8 @@ update(Client, Params) ->
 update(Client, Params, Options) when is_map(Params) ->
     case anthropic_resource_request:with_betas(maps:get(betas, Params, omit), Options) of
         {ok, Resolved} ->
-            anthropic_client_organization_workspaces_rate_limits:update(
-                Client, maps:remove(betas, Params), Resolved
+            anthropic_client_organization_workspaces_rate_limits:update_resource(
+                Client, maps:remove(betas, Params), Resolved, <<"BetaWorkspaceRateLimit">>
             );
         {error, _} = Error ->
             Error

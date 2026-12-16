@@ -61,6 +61,7 @@ archive(Client, #{environment_id := EnvironmentId} = Params, Options) when is_ma
     Target = #{
         template => <<"/v1/environments/{environment_id}/archive">>,
         method => post,
+        response_descriptor => <<"BetaEnvironment">>,
         required_beta => <<"managed-agents-2026-04-01">>
     },
     Input = #{
@@ -83,6 +84,7 @@ create(Client, #{name := _} = Params, Options) when is_map(Params) ->
     Target = #{
         template => <<"/v1/environments">>,
         method => post,
+        response_descriptor => <<"BetaEnvironment">>,
         required_beta => <<"managed-agents-2026-04-01">>,
         body_descriptor => <<"EnvironmentCreateParams">>
     },
@@ -103,6 +105,7 @@ delete(Client, #{environment_id := EnvironmentId} = Params, Options) when is_map
     Target = #{
         template => <<"/v1/environments/{environment_id}">>,
         method => delete,
+        response_descriptor => <<"BetaEnvironmentDeleteResponse">>,
         required_beta => <<"managed-agents-2026-04-01">>
     },
     Input = #{
@@ -127,6 +130,7 @@ list(Client, Params, Options) when is_map(Params) ->
         method => get,
         required_beta => <<"managed-agents-2026-04-01">>,
         query_descriptor => <<"EnvironmentListParams">>,
+        response_descriptor => <<"Wire.BetaEnvironmentListResponse">>,
         page => page_cursor
     },
     Input = #{
@@ -150,6 +154,7 @@ retrieve(Client, #{environment_id := EnvironmentId} = Params, Options) when is_m
     Target = #{
         template => <<"/v1/environments/{environment_id}">>,
         method => get,
+        response_descriptor => <<"BetaEnvironment">>,
         required_beta => <<"managed-agents-2026-04-01">>
     },
     Input = #{
@@ -172,6 +177,7 @@ update(Client, #{environment_id := EnvironmentId} = Params, Options) when is_map
     Target = #{
         template => <<"/v1/environments/{environment_id}">>,
         method => post,
+        response_descriptor => <<"BetaEnvironment">>,
         required_beta => <<"managed-agents-2026-04-01">>,
         body_descriptor => <<"EnvironmentUpdateParams">>
     },

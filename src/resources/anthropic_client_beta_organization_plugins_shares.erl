@@ -33,6 +33,7 @@ list(Client, #{plugin_id := PluginId} = Params, Options) when is_map(Params) ->
         template => <<"/v1/organizations/plugins/{plugin_id}/shares">>,
         method => get,
         query_descriptor => <<"ShareListParams">>,
+        response_descriptor => <<"Beta.Organization.Plugins.Shares.Page">>,
         required_beta => <<"ce-plugins-2026-09-01">>,
         page => page_cursor
     },
