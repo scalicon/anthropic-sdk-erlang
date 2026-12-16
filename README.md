@@ -4,19 +4,15 @@ The Anthropic SDK for Erlang provides access to the [Claude API](https://docs.an
 
 ## Documentation
 
-- [API reference](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/docs/API.md) for supported operations, options, and limitations
-- [Runnable examples](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/examples/README.md)
-- [Python to Erlang API mapping](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/docs/PYTHON-ERLANG-API-MAPPING.md)
+- [API reference](docs/API.md) for supported operations, options, and limitations
+- [Runnable examples](examples/README.md)
+- [Python to Erlang API mapping](docs/PYTHON-ERLANG-API-MAPPING.md)
 
-The SDK does not follow [HTTP redirects](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/docs/API.md#redirects).
-[Session Skills setup](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/docs/API.md#local-workspace-file-tools) supports ZIP,
-TAR, and TAR.GZ archives.
+The SDK does not follow [HTTP redirects](docs/API.md#redirects). [Session Skills setup](docs/API.md#local-workspace-file-tools) supports ZIP, TAR, and TAR.GZ archives.
 
 ## Installation
 
-These instructions are for the upcoming `0.1.0` release. The Hex package
-`anthropic_sdk_erlang` has yet to be published. The OTP application is
-`anthropic`.
+These instructions are for the upcoming `0.1.0` release. The Hex package `anthropic_sdk_erlang` has yet to be published. The OTP application is `anthropic`.
 
 For rebar3, add the dependency to `rebar.config`:
 
@@ -39,8 +35,7 @@ For Mix, add this entry to `deps/0` in `mix.exs`:
 {:anthropic, "0.1.0", hex: :anthropic_sdk_erlang}
 ```
 
-In a consuming Erlang application, add `anthropic` to the existing
-`applications` list in its `.app.src` file.
+In a consuming Erlang application, add `anthropic` to the existing `applications` list in its `.app.src` file.
 
 ## Getting started
 
@@ -48,11 +43,13 @@ In a consuming Erlang application, add `anthropic` to the existing
 export ANTHROPIC_API_KEY="your-api-key"
 ```
 
-For interactive use, start the application in your Erlang shell:
+For interactive use, start the application in your Erlang project:
 
 ```erlang
 {ok, _} = application:ensure_all_started(anthropic).
 ```
+
+Once `anthropic` and its dependencies are running, create a client and send a request to Claude.
 
 ```erlang
 {ok, Client} = anthropic_client:new(#{
@@ -67,8 +64,14 @@ io:format("~p~n", [maps:get(<<"content">>, Message)]),
 ok = anthropic_client:close(Client).
 ```
 
-In production, handle errors and ensure the Client closes even when a request
-fails. See [Client options and lifecycle](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/docs/API.md#anthropic_clientnew1).
+Example output
+
+```erlang
+[#{<<"text">> => <<"2 + 2 = 4.">>, <<"type">> => <<"text">>}]
+ok
+```
+
+In production, handle errors and ensure the Client closes even when a request fails. See [Client options and lifecycle](docs/API.md#anthropic_clientnew1).
 
 ## Requirements
 
@@ -76,12 +79,12 @@ Erlang/OTP 27+
 
 ## Contributing
 
-See [CONTRIBUTING.md](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Security
 
-See [SECURITY.md](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/SECURITY.md).
+See [SECURITY.md](SECURITY.md).
 
 ## License
 
-This project is licensed under the Apache License, Version 2.0. See the [LICENSE](https://github.com/anthropics/anthropic-sdk-python/blob/main/LICENSE) file for details.
+This project is licensed under the Apache License, Version 2.0. See the [LICENSE](LICENSE) file for details.

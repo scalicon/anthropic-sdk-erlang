@@ -1,14 +1,10 @@
 # Anthropic SDK for Erlang
 
-The Anthropic SDK for Erlang provides access to the
-[Claude API](https://platform.claude.com/docs/en/api/overview) from Erlang
-applications. Its client configuration follows the official
-[Claude SDK for Python](PYTHON-ERLANG-API-MAPPING.md#client).
+The Anthropic SDK for Erlang provides access to the [Claude API](https://platform.claude.com/docs/en/api/overview) from Erlang applications. Its client configuration follows the official [Claude SDK for Python](PYTHON-ERLANG-API-MAPPING.md#client).
 
 ## Requirements
 
-Erlang/OTP 27 or later. OTP 26 and earlier are not supported. The SDK uses Gun and Cowlib for HTTP. Start the `anthropic` application
-before creating a Client:
+Erlang/OTP 27 or later. OTP 26 and earlier are not supported. The SDK uses Gun and Cowlib for HTTP. Start the `anthropic` application before creating a Client:
 
 ```erlang
 {ok, _} = application:ensure_all_started(anthropic).
@@ -16,20 +12,13 @@ before creating a Client:
 
 ## Usage
 
-`anthropic_client_messages:create/2` is the equivalent of `client.messages.create`
-in the [Python SDK](PYTHON-ERLANG-API-MAPPING.md#messages).
+`anthropic_client_messages:create/2` is the equivalent of `client.messages.create` in the [Python SDK](PYTHON-ERLANG-API-MAPPING.md#messages).
 
-Follow the [quick start](../README.md#quick-start) to create and close a Client,
-send a buffered Messages request and handle its result. See the
-[API reference](API.md) for authentication precedence, typed options and
-error shapes.
+Follow the [quick start](../README.md#quick-start) to create and close a Client, send a buffered Messages request and handle its result. See the [API reference](API.md) for authentication precedence, typed options and error shapes.
 
 ## Message batches
 
-`anthropic_client_messages_batches` is the equivalent of `client.messages.batches`
-in the [Python SDK](PYTHON-ERLANG-API-MAPPING.md#message-batches).
-A batch takes many Messages requests, each with a `custom_id` and the same
-`params` as `anthropic_client_messages:create/2`:
+`anthropic_client_messages_batches` is the equivalent of `client.messages.batches` in the [Python SDK](PYTHON-ERLANG-API-MAPPING.md#message-batches). A batch takes many Messages requests, each with a `custom_id` and the same `params` as `anthropic_client_messages:create/2`:
 
 ```erlang
 {ok, #{<<"id">> := BatchId}} = anthropic_client_messages_batches:create(Client, #{
@@ -46,8 +35,7 @@ A batch takes many Messages requests, each with a `custom_id` and the same
 }).
 ```
 
-Once the batch has been processed, which `retrieve/2` shows with
-`processing_status` `<<"ended">>`, read the results with `results/2`:
+Once the batch has been processed, which `retrieve/2` shows with `processing_status` `<<"ended">>`, read the results with `results/2`:
 
 ```erlang
 {ok, #{<<"processing_status">> := <<"ended">>}} =
@@ -58,14 +46,11 @@ Once the batch has been processed, which `retrieve/2` shows with
       <<"result">> := #{<<"type">> := <<"succeeded">>, <<"message">> := Message}} <- Results].
 ```
 
-`list/1,2`, `cancel/2` and `delete/2` complete the API. See
-[Message batches](API.md#message-batches) in the API reference.
+`list/1,2`, `cancel/2` and `delete/2` complete the API. See [Message batches](API.md#message-batches) in the API reference.
 
 ## TLS
 
-Requests to `https://api.anthropic.com` are verified with the trust store of
-the operating system. Nothing needs to be
-configured.
+Requests to `https://api.anthropic.com` are verified with the trust store of the operating system. Nothing needs to be configured.
 
 A private CA or a corporate TLS proxy needs `cacertfile`:
 
@@ -79,11 +64,7 @@ See [Server certificate verification](API.md#server-certificate-verification).
 
 ## Streaming
 
-With streaming, the answer arrives in small parts while it is being written,
-so you can show the first words long before the message is finished.
-`anthropic_client_messages:stream/2` is the equivalent of
-`client.messages.stream` in the
-[Python SDK](PYTHON-ERLANG-API-MAPPING.md#stream-operations):
+With streaming, the answer arrives in small parts while it is being written, so you can show the first words long before the message is finished. `anthropic_client_messages:stream/2` is the equivalent of `client.messages.stream` in the [Python SDK](PYTHON-ERLANG-API-MAPPING.md#stream-operations):
 
 ```erlang
 {ok, Stream} = anthropic_client_messages:stream(Client, #{
@@ -101,20 +82,13 @@ after
 end.
 ```
 
-To get the raw events of the API instead, pass `stream => true` to
-`anthropic_client_messages:create/2`, the equivalent of
-`client.messages.create(stream=True)`, and read them with
-`anthropic_stream:next/1`. Close the Client separately after its last stream
-or request. A complete program is in
-[`examples/stream_example.erl`](../examples/stream_example.erl).
+To get the raw events of the API instead, pass `stream => true` to `anthropic_client_messages:create/2`, the equivalent of `client.messages.create(stream=True)`, and read them with `anthropic_stream:next/1`. Close the Client separately after its last stream or request. A complete program is in [`examples/messages_stream.erl`](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/examples/messages_stream.erl).
 
-See [Streaming](API.md#streaming) for a step-by-step guide, the events, tool
-calls, extended thinking, errors and timeouts.
+See [Streaming](API.md#streaming) for a step-by-step guide, the events, tool calls, extended thinking, errors and timeouts.
 
 ## Python SDK equivalents
 
-If you know the [Python SDK](PYTHON-ERLANG-API-MAPPING.md#client),
-this table shows where each call lives in Erlang.
+If you know the [Python SDK](PYTHON-ERLANG-API-MAPPING.md#client), this table shows where each call lives in Erlang.
 
 | Python | Erlang | Notes |
 |--------|--------|-------|
@@ -131,16 +105,12 @@ this table shows where each call lives in Erlang.
 | `stream.close()` | [`anthropic_stream:close/1`](API.md#anthropic_streamclose1), [`anthropic_message_stream:close/1`](API.md#anthropic_message_streamclose1) | |
 | `except anthropic.APIError` | `{error, Reason}` | Nothing is raised. HTTP errors are `{error, {http_error, #{status, request_id, body}}}`. |
 
-The streaming differences are listed in
-[Differences from the Python SDK](API.md#differences-from-the-python-sdk).
+The streaming differences are listed in [Differences from the Python SDK](API.md#differences-from-the-python-sdk).
 
 ## Documentation
 
 - [API reference](API.md): options, types, defaults, parameters, the response, errors and streaming.
-- Generic HTTP and data: [models and serialization](API.md#model-projection-options),
-  [raw Response and lazy Body](API.md#generic-raw-and-body-responses),
-  [limits](API.md#body-and-upload-limits), [Page](API.md#generic-page),
-  [multipart](API.md#multipart-requests).
+- Generic HTTP and data: [models and serialization](API.md#model-projection-options), [raw Response and lazy Body](API.md#generic-raw-and-body-responses), [limits](API.md#body-and-upload-limits), [Page](API.md#generic-page), [multipart](API.md#multipart-requests).
 - [Pinned Python to Erlang mapping](PYTHON-ERLANG-API-MAPPING.md)
 - [Examples](../examples): complete programs to run.
 - [Batch processing guide](https://platform.claude.com/docs/en/build-with-claude/batch-processing)

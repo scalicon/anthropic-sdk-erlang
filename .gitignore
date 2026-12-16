@@ -2,3 +2,4 @@ rebar3
 _build
 .DS_Store
 _checkout
+*.beam

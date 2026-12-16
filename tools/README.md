@@ -29,13 +29,9 @@ The package catalog records declarations, class annotations and defaults, assign
 
 Manual mappings use a versioned `entries` envelope. Audit writes `mappings-report.json` and checks pinned source anchors and actual Erlang exports. Supply the active registry explicitly to verify each owner against its operation and source definition. Unknown or mismatched owners, malformed entries and duplicates fail the audit. Missing and stale entries appear in the report. The audit leaves mapping and task state untouched.
 
-Generic helper mappings and descriptor mappings document the corresponding
-implemented mechanism. A descriptor binding does not enable a resource wrapper.
-See the [public mapping](../docs/PYTHON-ERLANG-API-MAPPING.md#generic-representations).
+Generic helper mappings and descriptor mappings document the corresponding implemented mechanism. A descriptor binding does not enable a resource wrapper. See the [public mapping](../docs/PYTHON-ERLANG-API-MAPPING.md#generic-representations).
 
-Descriptor mappings can specify `descriptor_id` when a source-local alias has a
-qualified Erlang descriptor ID. The mapping must include
-`anthropic_schema:descriptor/1` and the documentation row must show the qualified ID.
+Descriptor mappings can specify `descriptor_id` when a source-local alias has a qualified Erlang descriptor ID. The mapping must include `anthropic_schema:descriptor/1` and the documentation row must show the qualified ID.
 
 Outputs use fresh relative directories under `_checkout/` with existing parents. Traversal, symlink parents and overwrites are rejected.
 

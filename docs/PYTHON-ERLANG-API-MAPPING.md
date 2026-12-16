@@ -1615,13 +1615,7 @@ See the [Erlang API reference](API.md) for specs and return values. Response obj
 | `client.messages.batches.cancel` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L330) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L771) | `anthropic_client_messages_batches:cancel/2` and /3 | Normal map | Returns the decoded response. |
 | `client.messages.batches.results` | [sync](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L397) · [async](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/resources/messages/batches.py#L838) | `anthropic_client_messages_batches:results/2` and /3 | Buffered JSONL list | Retrieves the batch first and interpolates its ID in the returned URL before checking the origin and downloading. |
 
-Stable Batches retrieve, delete, cancel and results use
-`anthropic_path:path_template/2`, corresponding to the pinned
-[`path_template` utility](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/_utils/_path.py#L78).
-The Erlang helper takes nonempty UTF-8 binary values, supports path and query
-substitution and returns tagged validation errors. Python also coerces values
-and supports fragments. The four public Erlang callers report template failures
-as `{error, {invalid_option, path}}`.
+Stable Batches retrieve, delete, cancel and results use `anthropic_path:path_template/2`, corresponding to the pinned [`path_template` utility](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/_utils/_path.py#L78). The Erlang helper takes nonempty UTF-8 binary values, supports path and query substitution and returns tagged validation errors. Python also coerces values and supports fragments. The four public Erlang callers report template failures as `{error, {invalid_option, path}}`.
 
 ## Stream operations
 
@@ -1643,14 +1637,11 @@ The Client supports portable credential callbacks. Python-specific provider inte
 
 ## Erlang module names
 
-Create clients with `anthropic_client:new/1`. The resource modules
-`anthropic_client_messages` and `anthropic_client_messages_batches` correspond
-to `client.messages` and `client.messages.batches`.
+Create clients with `anthropic_client:new/1`. The resource modules `anthropic_client_messages` and `anthropic_client_messages_batches` correspond to `client.messages` and `client.messages.batches`.
 
 ## Generic representations
 
-These mappings describe generic Client calls. Resource wrappers keep their
-documented return shapes until they explicitly expose a representation.
+These mappings describe generic Client calls. Resource wrappers keep their documented return shapes until they explicitly expose a representation.
 
 | Pinned Python definition | Erlang MFA | Adaptation |
 |---|---|---|
@@ -1664,9 +1655,7 @@ documented return shapes until they explicitly expose a representation.
 
 ## Stable resource response wrappers
 
-Select `raw` for an observed buffered Response and `lazy` for an owned Body.
-The pinned wrappers can parse those bytes into Python-specific stream or JSONL readers.
-See [resource options](API.md#stable-resource-options) for the native readers and limits.
+Select `raw` for an observed buffered Response and `lazy` for an owned Body. The pinned wrappers can parse those bytes into Python-specific stream or JSONL readers. See [resource options](API.md#stable-resource-options) for the native readers and limits.
 
 | Resource call | Pinned raw / body assignments | Erlang MFA |
 |---|---|---|
@@ -1689,9 +1678,7 @@ See [resource options](API.md#stable-resource-options) for the native readers an
 
 The prefix helper also accepts explicit options in `anthropic_message_stream:parsed_snapshot/2`. Structured streams return local projections with `anthropic_message_stream:get_final_parsed_message/1`.
 
-Metadata carries the observed status, headers and optional request and workspace IDs. Python's
-underlying HTTP response object maps to that metadata and the owned Erlang stream. The beta rows
-describe the shared replay mechanism. Beta resource calls are outside this SDK surface.
+Metadata carries the observed status, headers and optional request and workspace IDs. Python's underlying HTTP response object maps to that metadata and the owned Erlang stream. The beta rows describe the shared replay mechanism. Beta resource calls are outside this SDK surface.
 
 | Pinned stream member | Erlang MFA | Scope |
 |---|---|---|
@@ -1722,8 +1709,7 @@ describe the shared replay mechanism. Beta resource calls are outside this SDK s
 
 ### Derived stream event fields
 
-The stream returns derived events as maps with atom keys. The local structured
-projection stays separate from the wire message or content block.
+The stream returns derived events as maps with atom keys. The local structured projection stays separate from the wire message or content block.
 
 | Pinned event field | Erlang MFA | Scope |
 |---|---|---|
@@ -1754,10 +1740,7 @@ projection stays separate from the wire message or content block.
 
 ### Model and helper definitions
 
-Locally scoped aliases use the consuming model and alias as their descriptor
-ID. Models with repeated names use their resource namespace. This keeps
-bindings for names such as RetryStatus and APIKeyListParams distinct.
-Pass the qualified binary ID shown below to the descriptor API.
+Locally scoped aliases use the consuming model and alias as their descriptor ID. Models with repeated names use their resource namespace. This keeps bindings for names such as RetryStatus and APIKeyListParams distinct. Pass the qualified binary ID shown below to the descriptor API.
 
 | Python definition | Erlang |
 |---|---|
@@ -3358,9 +3341,7 @@ Pass the qualified binary ID shown below to the descriptor API.
 | [`Source`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/document_block.py#L11) | `anthropic_schema:descriptor/1` with `DocumentBlock.Source` |
 | [`Source`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/organization/workspaces/workspace_rate_limit_value.py#L10) | `anthropic_schema:descriptor/1` with `WorkspaceRateLimitValue.Source` |
 
-These unions retain their declared discriminator tags inside larger
-response projections. BetaIterationsUsage describes a list of iteration
-items. Optional consuming fields handle null independently of that alias.
+These unions retain their declared discriminator tags inside larger response projections. BetaIterationsUsage describes a list of iteration items. Optional consuming fields handle null independently of that alias.
 
 | Python definition | Erlang |
 |---|---|
@@ -3372,10 +3353,7 @@ items. Optional consuming fields handle null independently of that alias.
 | [`BetaErrorObject`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/beta_error_object.py#L17) | `anthropic_schema:descriptor/1` |
 | [`BetaIterationsUsage`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/beta/beta_iterations_usage.py#L22) | `anthropic_schema:descriptor/1` |
 
-These response projections distinguish the SDK default for an omitted
-field from an explicit wire null. Strict mode enforces the wire nullability
-and array cardinality. A missing field with a pinned null default stays
-absent in the default wire dump.
+These response projections distinguish the SDK default for an omitted field from an explicit wire null. Strict mode enforces the wire nullability and array cardinality. A missing field with a pinned null default stays absent in the default wire dump.
 
 | Python definition | Erlang |
 |---|---|
@@ -3507,9 +3485,7 @@ absent in the default wire dump.
 | [`ContainerSkill`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/container_skill.py#L8) | `anthropic_schema:descriptor/1` |
 | [`BetaAdvisorMessageIterationUsage`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/beta/beta_advisor_message_iteration_usage.py#L11) | `anthropic_schema:descriptor/1` |
 
-These wire error objects are selected by their declared fields and tags.
-The Erlang projection leaves Python exception classes to the existing
-HTTP error conversion path.
+These wire error objects are selected by their declared fields and tags. The Erlang projection leaves Python exception classes to the existing HTTP error conversion path.
 
 | Python definition | Erlang |
 |---|---|
@@ -3532,8 +3508,7 @@ HTTP error conversion path.
 | [`UserProfile`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/user_profile.py#L15) | `anthropic_schema:descriptor/1` |
 | [`WebSearchToolResultErrorObject`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/web_search_tool_result_error_object.py#L9) | `anthropic_schema:descriptor/1` |
 
-These discriminated unions use the same field, literal tags and
-fully qualified branch models as the pinned SDK and OpenAPI.
+These discriminated unions use the same field, literal tags and fully qualified branch models as the pinned SDK and OpenAPI.
 
 | Python definition | Erlang |
 |---|---|
@@ -3544,9 +3519,7 @@ fully qualified branch models as the pinned SDK and OpenAPI.
 | [`BetaComplianceReviewContentUnavailableReason`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/beta/compliance/review/beta_compliance_review_content_unavailable_reason.py#L10) | `anthropic_schema:descriptor/1` |
 | [`BetaManagedAgentsWorkflowRunErrorObject`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/beta/sessions/beta_managed_agents_workflow_run_error_object.py#L17) | `anthropic_schema:descriptor/1` |
 
-These aliases accept any string in both the SDK and OpenAPI. The literal
-suggestions do not restrict which model or beta identifiers callers can
-provide. Native projection preserves an explicit string verbatim.
+These aliases accept any string in both the SDK and OpenAPI. The literal suggestions do not restrict which model or beta identifiers callers can provide. Native projection preserves an explicit string verbatim.
 
 | Python definition | Erlang |
 |---|---|
@@ -3556,9 +3529,7 @@ provide. Native projection preserves an explicit string verbatim.
 | [`Model`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/model.py#L6) | `anthropic_schema:descriptor/1` |
 | [`ModelParam`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/model_param.py#L8) | `anthropic_schema:descriptor/1` |
 
-The following typed requests combine the pinned optional fields and
-aliases with explicit wire constraints. Omitted server defaults remain
-under service control.
+The following typed requests combine the pinned optional fields and aliases with explicit wire constraints. Omitted server defaults remain under service control.
 
 | Python definition | Erlang |
 |---|---|
@@ -3601,10 +3572,7 @@ under service control.
 | [`UserLocationParam`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/user_location_param.py#L9) | `anthropic_schema:descriptor/1` |
 | [`BetaManagedAgentsSearchResultBlockParam`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/beta/sessions/beta_managed_agents_search_result_block_param.py#L12) | `anthropic_schema:descriptor/1` |
 
-Tool-use projections bind their inline caller to the canonical caller
-union. An absent caller follows the pinned model's null default and
-remains absent from the default wire dump. Strict mode rejects an explicit
-null caller because the OpenAPI union does not include null.
+Tool-use projections bind their inline caller to the canonical caller union. An absent caller follows the pinned model's null default and remains absent from the default wire dump. Strict mode rejects an explicit null caller because the OpenAPI union does not include null.
 
 | Python definition | Erlang |
 |---|---|
@@ -3613,10 +3581,7 @@ null caller because the OpenAPI union does not include null.
 | [`BetaToolUseBlock`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/beta/beta_tool_use_block.py#L16) | `anthropic_schema:descriptor/1` |
 | [`BetaServerToolUseBlock`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/beta/beta_server_tool_use_block.py#L16) | `anthropic_schema:descriptor/1` |
 
-These aliases validate the discriminator against the exact set of pinned
-branches. The stable and beta tool caller projections bind their own
-versioned model descriptors even where OpenAPI uses an underscore in the
-component name.
+These aliases validate the discriminator against the exact set of pinned branches. The stable and beta tool caller projections bind their own versioned model descriptors even where OpenAPI uses an underscore in the component name.
 
 | Python definition | Erlang |
 |---|---|
@@ -3640,8 +3605,7 @@ component name.
 | [`ToolUseCaller`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/tool_use_caller.py#L11) | `anthropic_schema:descriptor/1` |
 | [`UserProfileEnforcementAction`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/user_profile_enforcement_action.py#L10) | `anthropic_schema:descriptor/1` |
 
-These fields use the fixed ASCII identifier patterns declared in OpenAPI.
-The pattern belongs to the descriptor and is never taken from request data.
+These fields use the fixed ASCII identifier patterns declared in OpenAPI. The pattern belongs to the descriptor and is never taken from request data.
 
 | Python definition | Erlang |
 |---|---|
@@ -3654,9 +3618,7 @@ The pattern belongs to the descriptor and is never taken from request data.
 | [`ToolReferenceBlock`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/tool_reference_block.py#L8) | `anthropic_schema:descriptor/1` |
 | [`ToolSearchToolSearchResultBlock`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/tool_search_tool_search_result_block.py#L10) | `anthropic_schema:descriptor/1` |
 
-The following bindings include OpenAPI string length constraints, counted
-in Unicode scalar values. For renamed components resolved through a
-consumer field, the crosswalk retains the consumer source anchor.
+The following bindings include OpenAPI string length constraints, counted in Unicode scalar values. For renamed components resolved through a consumer field, the crosswalk retains the consumer source anchor.
 
 | Python definition | Erlang |
 |---|---|
@@ -3686,10 +3648,7 @@ consumer field, the crosswalk retains the consumer source anchor.
 | [`BetaFederationIssuerPollStatus`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/beta/organization/federation/beta_federation_issuer_poll_status.py#L9) | `anthropic_schema:descriptor/1` |
 | [`FederationIssuerPollStatus`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/organization/federation/federation_issuer_poll_status.py#L9) | `anthropic_schema:descriptor/1` |
 
-For these response objects, strict projection enforces an explicit OpenAPI
-rule that disallows additional properties. Tolerant projection preserves
-unknown JSON fields. Dictionary fields validate each value while retaining
-the dynamic string keys.
+For these response objects, strict projection enforces an explicit OpenAPI rule that disallows additional properties. Tolerant projection preserves unknown JSON fields. Dictionary fields validate each value while retaining the dynamic string keys.
 
 | Python definition | Erlang |
 |---|---|
@@ -3943,20 +3902,14 @@ the dynamic string keys.
 | [`UserProfileCyberProgram`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/user_profile_cyber_program.py#L11) | `anthropic_schema:descriptor/1` |
 | [`UserProfilePrograms`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/user_profile_programs.py#L10) | `anthropic_schema:descriptor/1` |
 
-The stable StopReason literal is distinct from Managed Agents aliases
-with the same name. ErrorType preserves the larger literal set defined
-by the Python SDK, including its three additions to the OpenAPI enum.
+The stable StopReason literal is distinct from Managed Agents aliases with the same name. ErrorType preserves the larger literal set defined by the Python SDK, including its three additions to the OpenAPI enum.
 
 | Python definition | Erlang |
 |---|---|
 | [`ErrorType`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/shared/error_type.py#L5) | `anthropic_schema:descriptor/1` |
 | [`StopReason`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/stop_reason.py#L5) | `anthropic_schema:descriptor/1` |
 
-The stable and beta citation unions map to inline OpenAPI discriminators
-under their respective text block components. Strict native validation
-checks one-based fields and Unicode code-point length limits declared by
-the wire schema. The corresponding pinned Python annotations expose
-ordinary integers and strings.
+The stable and beta citation unions map to inline OpenAPI discriminators under their respective text block components. Strict native validation checks one-based fields and Unicode code-point length limits declared by the wire schema. The corresponding pinned Python annotations expose ordinary integers and strings.
 
 | Python definition | Erlang |
 |---|---|
@@ -3977,10 +3930,7 @@ ordinary integers and strings.
 | [`BetaTextCitation`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/beta/beta_text_citation.py#L13) | `anthropic_schema:descriptor/1` |
 | [`BetaTextBlock`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/beta/beta_text_block.py#L10) | `anthropic_schema:descriptor/1` |
 
-These typed request descriptors use the SDK field name for input and the
-wire alias for serialization. Server defaults remain absent from the
-serialized request unless explicitly supplied. Nested request model
-references retain their source namespace.
+These typed request descriptors use the SDK field name for input and the wire alias for serialization. Server defaults remain absent from the serialized request unless explicitly supplied. Nested request model references retain their source namespace.
 
 | Python definition | Erlang |
 |---|---|
@@ -4177,9 +4127,7 @@ references retain their source namespace.
 | [`BrowserToolsetConfigsParam`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/browser_toolset_configs_param.py#L41) | `anthropic_schema:descriptor/1` |
 | [`ComputerToolsetConfigsParam`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/computer_toolset_configs_param.py#L27) | `anthropic_schema:descriptor/1` |
 
-These response projections keep the SDK descriptor name when OpenAPI
-uses a different component name. The mapping requires matching field
-names, types, nullability and references as well as Python runtime evidence.
+These response projections keep the SDK descriptor name when OpenAPI uses a different component name. The mapping requires matching field names, types, nullability and references as well as Python runtime evidence.
 
 | Python definition | Erlang |
 |---|---|
@@ -4229,10 +4177,7 @@ names, types, nullability and references as well as Python runtime evidence.
 | [`ThinkingBlock`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/thinking_block.py#L8) | `anthropic_schema:descriptor/1` |
 | [`WebSearchResultBlock`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/web_search_result_block.py#L9) | `anthropic_schema:descriptor/1` |
 
-Temporal fields in these response projections retain their wire strings
-instead of becoming host datetime objects. Discriminated aliases dispatch
-on the pinned literal tag and link to the corresponding stable or beta
-branch descriptor.
+Temporal fields in these response projections retain their wire strings instead of becoming host datetime objects. Discriminated aliases dispatch on the pinned literal tag and link to the corresponding stable or beta branch descriptor.
 
 | Python definition | Erlang |
 |---|---|
@@ -4261,10 +4206,7 @@ branch descriptor.
 | [`CacheMissReason`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/cache_miss_reason.py#L14) | `anthropic_schema:descriptor/1` |
 | [`ComplianceSettingsState`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/organization/compliance_settings_state.py#L10) | `anthropic_schema:descriptor/1` |
 
-For the response projections below, fields with a pinned optional null
-default remain optional during model construction. OpenAPI can separately
-require the service to supply that field in its response. Stable and beta
-objects keep distinct identifiers even when their projections coincide.
+For the response projections below, fields with a pinned optional null default remain optional during model construction. OpenAPI can separately require the service to supply that field in its response. Stable and beta objects keep distinct identifiers even when their projections coincide.
 
 | Python definition | Erlang |
 |---|---|
@@ -4571,8 +4513,7 @@ objects keep distinct identifiers even when their projections coincide.
 | [`AnalyticsConnectorActivity`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/organization/analytics_connector_activity.py#L13) | `anthropic_schema:descriptor/1` |
 | [`AnalyticsSkillActivity`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/organization/analytics_skill_activity.py#L14) | `anthropic_schema:descriptor/1` |
 
-These object projections preserve the source namespace of nested references
-and list items. They retain the pinned optional response defaults.
+These object projections preserve the source namespace of nested references and list items. They retain the pinned optional response defaults.
 
 | Python definition | Erlang |
 |---|---|
@@ -4597,9 +4538,7 @@ and list items. They retain the pinned optional response defaults.
 | [`BetaThinkingCapability`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/beta/beta_thinking_capability.py#L7) | `anthropic_schema:descriptor/1` |
 | [`ThinkingCapability`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/thinking_capability.py#L7) | `anthropic_schema:descriptor/1` |
 
-These request projections derive required fields from the pinned
-`TypedDict` declarations and check them against the OpenAPI components.
-Strict serialization rejects unknown keys and missing required fields.
+These request projections derive required fields from the pinned `TypedDict` declarations and check them against the OpenAPI components. Strict serialization rejects unknown keys and missing required fields.
 
 | Python definition | Erlang |
 |---|---|
@@ -4620,9 +4559,7 @@ Strict serialization rejects unknown keys and missing required fields.
 | [`BetaManagedAgentsTokenEndpointAuthNoneParam`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/beta/vaults/beta_managed_agents_token_endpoint_auth_none_param.py#L8) | `anthropic_schema:descriptor/1` |
 | [`BetaManagedAgentsUnrestrictedCredentialNetworkingParams`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/beta/vaults/beta_managed_agents_unrestricted_credential_networking_params.py#L8) | `anthropic_schema:descriptor/1` |
 
-The following exact literal sets come from pinned SDK aliases exported by
-their defining modules. They have no standalone same-named OpenAPI
-component. Stable and beta IDs preserve their respective namespaces.
+The following exact literal sets come from pinned SDK aliases exported by their defining modules. They have no standalone same-named OpenAPI component. Stable and beta IDs preserve their respective namespaces.
 
 | Python definition | Erlang |
 |---|---|
@@ -4647,9 +4584,7 @@ component. Stable and beta IDs preserve their respective namespaces.
 | [`OrganizationRole`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/organization_role.py#L5) | `anthropic_schema:descriptor/1` |
 | [`ThreadUnsupportedFeatureName`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/thread_unsupported_feature_name.py#L5) | `anthropic_schema:descriptor/1` |
 
-The following object projections preserve the pinned required fields and
-nullable defaults. Stable and beta descriptor IDs remain distinct when
-their field rules coincide.
+The following object projections preserve the pinned required fields and nullable defaults. Stable and beta descriptor IDs remain distinct when their field rules coincide.
 
 | Python definition | Erlang |
 |---|---|
@@ -4685,9 +4620,7 @@ their field rules coincide.
 | [`AnalyticsLinesOfCode`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/organization/analytics_lines_of_code.py#L6) | `anthropic_schema:descriptor/1` |
 | [`AnalyticsToolActionCounts`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/organization/analytics_tool_action_counts.py#L6) | `anthropic_schema:descriptor/1` |
 
-These literal projections use the exact string sets shared by the pinned
-Python declaration and OpenAPI component. Strict validation rejects values
-outside each descriptor. Tolerant validation preserves unknown JSON strings.
+These literal projections use the exact string sets shared by the pinned Python declaration and OpenAPI component. Strict validation rejects values outside each descriptor. Tolerant validation preserves unknown JSON strings.
 
 | Python definition | Erlang |
 |---|---|
@@ -4779,8 +4712,7 @@ outside each descriptor. Tolerant validation preserves unknown JSON strings.
 | [`WebFetchToolResultErrorCode`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/web_fetch_tool_result_error_code.py#L5) | `anthropic_schema:descriptor/1` |
 | [`WebSearchToolResultErrorCode`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/web_search_tool_result_error_code.py#L5) | `anthropic_schema:descriptor/1` |
 
-Beta batch projections retain their own descriptor IDs and share the stable
-wire field rules. The beta batch links to the beta counter descriptor.
+Beta batch projections retain their own descriptor IDs and share the stable wire field rules. The beta batch links to the beta counter descriptor.
 
 | Python definition | Erlang |
 |---|---|
@@ -4788,9 +4720,7 @@ wire field rules. The beta batch links to the beta counter descriptor.
 | [`BetaMessageBatch`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/beta/messages/beta_message_batch.py#L11) | `anthropic_schema:descriptor/1` |
 | [`BetaMessageBatchRequestCounts`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/beta/messages/beta_message_batch_request_counts.py#L6) | `anthropic_schema:descriptor/1` |
 
-Stable Usage and its nested counters apply the OpenAPI non-negative bounds
-in strict projection. Optional Usage fields use the pinned model's null
-defaults. Nested counters declared required in the pinned SDK stay required.
+Stable Usage and its nested counters apply the OpenAPI non-negative bounds in strict projection. Optional Usage fields use the pinned model's null defaults. Nested counters declared required in the pinned SDK stay required.
 
 | Python definition | Erlang |
 |---|---|
@@ -4958,7 +4888,4 @@ These entries link implemented equivalents to the pinned source declarations. Ge
 | [`PermissionErrorObject`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/shared/permission_error_object.py#L8) | `anthropic_schema:descriptor/1` |
 | [`RateLimitErrorObject`](https://github.com/anthropics/anthropic-sdk-python/blob/c7000d81a2ebb2c449b4b46d4aa70718e1ee5df5/src/anthropic/types/shared/rate_limit_error_object.py#L8) | `anthropic_schema:descriptor/1` |
 
-Some Erlang functions expose native adaptations. Page metadata returns
-an observed HTTP metadata map. A borrowed Body sink uses an Erlang
-callback, and a paginated fold uses an Erlang accumulator and budget.
-These are native Erlang conveniences. The Batches operations use the pinned path utility and Erlang helper linked above.
+Some Erlang functions expose native adaptations. Page metadata returns an observed HTTP metadata map. A borrowed Body sink uses an Erlang callback, and a paginated fold uses an Erlang accumulator and budget. These are native Erlang conveniences. The Batches operations use the pinned path utility and Erlang helper linked above.
