@@ -1,6 +1,14 @@
 # API reference
 
-See the [Python to Erlang API mapping](PYTHON-ERLANG-API-MAPPING.md) for the corresponding pinned Python definitions.
+See the [Python to Erlang API mapping](PYTHON-ERLANG-API-MAPPING.md) for the corresponding definitions in the pinned Anthropic Python SDK v2.18.0.
+
+## Contents
+
+- Client: [Construction and options](#anthropic_clientnew1), [credentials and extensions](#client-lifetime-and-extensions), [retries](#retries), [HTTP errors](#http-errors), [concurrency](#concurrent-client-calls).
+- Messages: [Create](#anthropic_client_messagescreate2), [streaming](#streaming), [stop reasons](#message-completion), [structured output](#structured-messages-and-snapshots), [beta](#beta-messages-and-message-batches).
+- Resources: [Message Batches](#message-batches), [Models](#models), [Files and Skills](#files-and-skills), [User Profiles](#user-profiles), [Organization](#organization), [managed beta resources](#beta-managed-resources).
+- Helpers: [Webhooks](#webhooks), [Messages runner](#messages-tool-runner), [Session runner and work leases](#session-tools-and-work-leases), [local MCP adapters](#local-mcp-adapters), [workspace tools](#local-workspace-file-tools), [browser and computer](#browser-and-computer-toolsets), [Bash](#local-bash-session).
+- Shared mechanisms: [Model projections](#model-projection-options), [Raw and Body](#generic-raw-and-body-responses), [Page](#generic-page), [Multipart](#multipart-requests), [inline sources](#inline-base64-sources), [limits of this SDK](#limitations).
 
 ## `anthropic_client:new/1`
 
@@ -10,7 +18,7 @@ See the [Python to Erlang API mapping](PYTHON-ERLANG-API-MAPPING.md) for the cor
 
 Creates an opaque Client handle for a new supervised context. Start the `anthropic` application first. The constructor validates settings and credentials locally. It opens the first connection on request.
 
-Pass either `api_key` or `auth_token`. An omitted or `undefined` credential does not count as explicit. When both are absent, the first nonempty value in `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` wins, in that order. An invalid explicit value fails during client construction and prevents fallback. The pinned Python client builds an empty Bearer value for an explicit empty string, while Erlang rejects it during construction.
+For static credentials, pass either `api_key` or `auth_token`. An omitted or `undefined` credential does not count as explicit. When both are absent, the first nonempty value in `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` wins, in that order. An invalid explicit value fails during client construction and prevents fallback. The pinned Python client builds an empty Bearer value for an explicit empty string, while Erlang rejects it during construction.
 
 Both credential sources send Bearer authentication by default. To migrate a deployment that still expects the previous header, pass `auth_mode => legacy_x_api_key` with an API key. To retain the previous wire version, pass `version => "2023-06-01"`.
 
@@ -30,8 +38,27 @@ Both credential sources send Bearer authentication by default. To migrate a depl
 | `anthropic_user_profile_id` | `string()`                      | `""` | User profile ID to attribute the requests to. Use it when acting on behalf of a party other than your organization. `anthropic_client_messages:create/2` and `anthropic_client_messages_batches:create/2` send it as the `anthropic-user-profile-id` header. An empty string sends no header. |
 | `anthropic_workspace_id` | `string()`                      | `""` | Workspace ID to select the Workspace for the requests, for example `"wrkspc_..."`. Every request sends it as the `anthropic-workspace-id` header. An empty string sends no header. |
 | `cacertfile` | `file:filename()` | `undefined` | Path to a PEM file with the CA certificates the API server is verified against. See [Server certificate verification](#server-certificate-verification). |
+| `auth_mode` | `bearer\|legacy_x_api_key` | `bearer` | Selects the authentication header. Legacy mode requires an API key. |
+| `credentials` | `anthropic_client:credentials()` | Unset | Token provider. See [credential providers](#credential-providers). |
+| `config` | `anthropic_client:credential_config()` | Unset | Explicit provider configuration with optional origin and headers. |
+| `profile` | `binary()\|undefined` | Unset | Case-sensitive UTF-8 name in `profiles`. |
+| `profiles` | `#{binary() => credential_config()}` | `#{}` | Application-supplied profile registry. |
+| `default_headers` | `[#{name := binary(), value := binary() \| omit}]` | `[]` | Ordered header overrides. Overrides compatible environment custom headers. |
+| `default_query` | `[#{name := binary(), value := binary() \| omit}]` | `[]` | Ordered default query entries, including repeated values. |
+| `timeout` | `#{connect_ms => Milliseconds, receive_ms => Milliseconds, total_ms => Milliseconds \| undefined}` | `#{}` | Phase overrides, with no total deadline by default. See [Timeouts](#timeouts). |
+| `protocols` | `[http \| http2, ...]` | `[http]` | HTTP/1.1, strict TLS HTTP/2 or dual mode. |
+| `transport_limits` | `anthropic_limits:options()` | See [pool options](#pool-options) | Shared connection, admission and idle limits. |
+| `body_limits` | `anthropic_body:limits()` | See [Body and upload limits](#body-and-upload-limits) | Buffer, read, parse and upload limits. |
+| `inline_source_limits` | `anthropic_inline_source:limits()` | See [Inline base64 sources](#inline-base64-sources) | Raw and encoded byte limits for explicit inline sources. |
+| `transport` | `anthropic_transport_adapter:adapter()` | Built-in Gun transport | See [transport adapter](#transport-adapter). |
+| `middleware` | `[anthropic_http:middleware()]` | `[]` | Outermost-first attempt callbacks. See [Middleware and tracing](#middleware-and-tracing). |
+| `tracing` | `disabled \| fun((Event) -> ok)` | `disabled` | Redacted operation, attempt and stream events. |
+| `strict_response_validation` | `boolean()` | `false` | Applies the selected descriptor to modeled JSON responses. |
+| `webhook_key` | `string()\|undefined` | `ANTHROPIC_WEBHOOK_SIGNING_KEY` if set | Signing secret for local [Webhook verification](#webhooks). |
 
-See [Client lifetime and extensions](#client-lifetime-and-extensions) for timeouts, protocol selection, credential providers, profiles, transport, middleware and tracing. The server checks credential validity on the request.
+Credentials are checked by the service on the request.
+
+In the typed `timeout` map, `connect_ms`, `receive_ms` and any integer `total_ms` range from 0 through 4,294,967,295 milliseconds. The constructor validates the legacy `connect_timeout` and `recv_timeout` options as non-negative integers without imposing an upper bound.
 
 A visible ASCII string holds only the characters `$!`..`$~`: no spaces, control characters such as `\r\n`, or non-ASCII characters. Binaries are rejected, pass `"sk-ant-..."`, not `<<"sk-ant-...">>`.
 
@@ -50,7 +77,7 @@ Use `cacertfile` for a private CA or a corporate CA. It replaces the system trus
 
 No client certificate is ever sent: the SDK sets neither `certfile` nor `cert`, so it does not support mTLS.
 
-The file is PEM. You can generate a self-signed one with a single `openssl` command, or create a certificate signing request (CSR) and have it signed by a certificate authority; both are described in [Creating an RSA Public/Private Key Pair and Certificate](https://techdocs.broadcom.com/us/en/vmware-cis/vsphere/vsphere-sdks-tools/9-1/ovf-tool-user-s-guide/ovf-package-signing/creating-an-rsa-public-private-key-pair-and-certificate.html). A certificate obtained from a CA may need to be converted to PEM first.
+The file must contain PEM certificates.
 
 ```erlang
 {ok, Client} = anthropic_client:new(#{
@@ -74,7 +101,7 @@ The file is PEM. You can generate a self-signed one with a single `openssl` comm
 
 ### Examples
 
-Use the [quick start](../README.md#quick-start) for a request with guaranteed Client cleanup. With credentials supplied through the environment, these options override the receive timeout and retry limit:
+See [Getting started](../README.md#getting-started) for a first request and an explicit close on the success path. See [Client lifetime](#client-lifetime-and-extensions) for cleanup on failures. With credentials supplied through the environment, these options override the receive timeout and retry limit:
 
 ```erlang
 Options = #{recv_timeout => 600000, max_retries => 5}.
@@ -125,7 +152,7 @@ The Python SDK equivalent is `client.messages.create`, see its [pinned definitio
 | `stream` | `boolean()` | no | Receive the answer as a stream of server-sent events, see [Streaming](#streaming). With `true` the result is a stream to read the events from. Default `false`. |
 | `tools` | `[map()]` | no | Definitions of tools the model may use. Each client tool has `name`, `description` and `input_schema` (a JSON schema). The model answers with `tool_use` blocks. |
 | `tool_choice` | `map()` | no | How the model uses the tools: a specific tool, any tool, decide by itself, or no tools. |
-| `thinking` | `map()` | no | Extended thinking configuration. When enabled, the response has `thinking` blocks before the answer. Needs a budget of at least 1024 tokens, which counts towards `max_tokens`. |
+| `thinking` | `map()` | no | Extended thinking configuration. When enabled, the response has `thinking` blocks before the answer. See [Extended thinking](#extended-thinking) for adaptive and manual settings. |
 | `metadata` | `map()` | no | Metadata about the request, for example `#{user_id => <<"...">>}`. |
 | `service_tier` | `binary()` | no | `<<"auto">>` uses priority capacity when it is available. `<<"standard_only">>` uses standard capacity. |
 | `speed` | `binary()` \| `null` | no | Inference speed mode: `<<"standard">>` or `<<"fast">>`. |
@@ -219,17 +246,27 @@ Example of a decoded response:
                    <<"speed">> => <<"standard">>}}
 ```
 
-The text of the answer is in the first text block:
+Collect text blocks in content order. The list can be empty, including when the model only requests a tool:
 
 ```erlang
-[#{<<"text">> := Text} | _] = maps:get(<<"content">>, Message).
+Texts = [Text || #{<<"type">> := <<"text">>, <<"text">> := Text} <- maps:get(<<"content">>, Message)].
 ```
+
+### Message completion
+
+Inspect `maps:get(<<"stop_reason">>, Message)` on a buffered Message or on the Message returned by `anthropic_message_stream:get_final_message/1`. HTTP 200, a successful SDK return and SSE `message_stop` each describe a different layer of completion.
+
+| Stop reason | What to do |
+|---|---|
+| `<<"end_turn">>` | The model ended its turn normally. Check the content your application needs. |
+| `<<"max_tokens">>` | The generation budget was exhausted. Treat the result as potentially truncated. |
+| `<<"tool_use">>` | Process the requested client tool calls and submit their results to continue. |
+| `<<"stop_sequence">>` | A configured stop sequence ended generation. Inspect `stop_sequence` when it matters. |
+| Other values | Handle service-specific reasons such as `pause_turn` and preserve unrecognized values. |
 
 ### Redirects
 
 Redirects are never followed, for streamed requests too. A `301`, `302`, `303`, `307` or `308` answer is returned as `{error, {http_error, #{status => 307, ...}}}` and nothing is sent to its `Location`, so the credential header and the request body cannot reach another host, or be sent over plain `http://`. If your `base_url` sits behind a redirect, set it to the final URL.
-
-Loopback fixtures check that the redirect destination receives no request.
 
 ### Retries
 
@@ -260,9 +297,15 @@ Start the application with `application:ensure_all_started(anthropic)`. `anthrop
 
 `is_closed/1` reports whether the shared context has stopped admitting work. `close/1` on any view closes the context, cancels admitted work and waits for cleanup. It returns `{error, cleanup_timeout}` if cleanup cannot be confirmed. Within the request's own callback, `ok` acknowledges the close; the coordinator continues cleanup after the callback returns or is cancelled. Borrowed components stay open. Stream handles have their own close operation.
 
-The Gun pool reads `transport_limits` at construction. The defaults are eight active requests, eight physical connections, up to eight idle connections capped by `max_connections`, `keepalive_expiry_ms => null`, `pool_wait => false`, and `max_waiters => 0`. A finite keep-alive expiry is in milliseconds. Enabling `pool_wait` requires an explicit `max_waiters`. These limits apply per Client context. On pool saturation a request receives `{error, pool_busy}` unless space is available in its configured wait queue. HTTP/1.1 is the default. Use `protocols => [http2]` for strict TLS HTTP/2 or `[http2,http]` for TLS negotiation with HTTP/1.1 fallback. The two orders of dual mode normalize to the same policy. h2c is out of scope.
+#### Pool options
 
-`credentials` accepts a `fetch` callback that receives `base_url` and an optional monotonic `deadline_ms`. Return `{ok, #{token => Binary, expires_at_ms => UnixMilliseconds}}` or `{error, ReasonAtom}`. An unexpired token can be reused inside the shared context for the same provider and network origin. A wire 401 drops the rejected token from that scope. The first attempt can retry with a fresh fetch if the retry budget permits. Callbacks use the same inputs for both fetches, while the pinned Python provider receives `force_refresh=True` for the replacement. Concurrent cache misses for the same provider and origin share one fetch. Each waiting request has its own deadline. Cancelling the leader stops its fetch without publishing a token, and a surviving caller can start a replacement. Set `ownership => owned` and supply `close` when the Client should release the provider. `config` adds optional `base_url` and headers to a provider. `profile` names an entry in the caller-supplied `profiles` map. A copied view inherits this validated registry and can select another profile. Profile and config discovery are explicit. When a view replaces credentials, it discards the old profile's default origin and headers. An explicitly selected origin stays in effect unless the view overrides it.
+The Gun pool reads `transport_limits` at construction. The keys are `max_requests` and `max_connections` (positive integers, both default to 8), `max_idle_connections` (0 through `max_connections`, default the lesser of 8 and `max_connections`), `keepalive_expiry_ms` (non-negative integer or `null`, default `null`), `pool_wait` (boolean, default false) and `max_waiters` (non-negative integer, default 0). A finite keep-alive expiry is in milliseconds. Enabling `pool_wait` requires an explicit `max_waiters`. These limits apply per Client context. On pool saturation a request receives `{error, pool_busy}` unless space is available in its configured wait queue. HTTP/1.1 is the default. Use `protocols => [http2]` for strict TLS HTTP/2 or `[http2,http]` for TLS negotiation with HTTP/1.1 fallback. The two orders of dual mode normalize to the same policy. h2c is out of scope.
+
+#### Credential providers
+
+Pass `credentials => #{fetch := Fetch, ownership => borrowed | owned, close => Close}` as a map shape. Only `fetch` is required. Ownership defaults to `borrowed`, and `Close` is an optional `fun(() -> ok)`. Use a configuration `#{credentials := Provider, base_url => string(), headers => [Header]}` via `config` or as a registry entry in `profiles`. Select exactly one explicit source among `api_key`, `auth_token`, `credentials`, `config` and `profile`.
+
+`credentials` accepts a `fetch` callback that receives `#{base_url := Binary, deadline_ms := Deadline}`, where `Deadline` is an absolute monotonic millisecond integer or `undefined`. Return `{ok, #{token => Binary, expires_at_ms => UnixMilliseconds}}` or `{error, ReasonAtom}`. An unexpired token can be reused inside the shared context for the same provider and network origin. A wire 401 drops the rejected token from that scope. The first attempt can retry with a fresh fetch if the retry budget permits. Callbacks use the same inputs for both fetches, while the pinned Python provider receives `force_refresh=True` for the replacement. Concurrent cache misses for the same provider and origin share one fetch. Each waiting request has its own deadline. Cancelling the leader stops its fetch without publishing a token, and a surviving caller can start a replacement. Set `ownership => owned` and supply `close` when the Client should release the provider. `config` adds optional `base_url` and headers to a provider. `profile` names an entry in the caller-supplied `profiles` map. A copied view inherits this validated registry and can select another profile. Profile and config discovery are explicit. When a view replaces credentials, it discards the old profile's default origin and headers. An explicitly selected origin stays in effect unless the view overrides it.
 
 The optional `webhook_key` string overrides `ANTHROPIC_WEBHOOK_SIGNING_KEY`. Omission or `undefined` uses the environment default. A non-string value returns `{error, <<"Invalid webhook signing key">>}` during construction. This setting is independent of request authentication.
 
@@ -270,13 +313,27 @@ The generic request API can carry an explicit `x-stainless-helper` header. Set i
 
 Messages creation emits a structured OTP warning for model IDs marked deprecated by the pinned reference. The warning includes the model ID and its end-of-life date. It does not change the request or response.
 
+#### Transport adapter
+
+The `transport` map requires `start => fun((Attempt) -> {ok, Handle} | {error, atom()})`, `cancel => fun((HandleOrRef) -> ok)` and `await_cleanup => fun((HandleOrRef) -> ok | {error, atom()})`. Optional `ownership` defaults to `borrowed`. Supply `close => fun(() -> ok)` for an owned adapter that needs a context-level release.
+
+The attempt includes `method`, binary `url` and `body`, a list of binary name/value `headers`, `owner`, `ref`, the zero-based `attempt` number and `deadline_ms` (absolute monotonic milliseconds or `undefined`). The terminal `Result` is `{ok, #{status := 100..599, headers := Headers, body := Binary}}` or `{error, Atom}`.
+
 A buffered `transport` adapter provides `start`, `cancel` and `await_cleanup` callbacks. The starter receives the normalized attempt, including a unique `ref` and receiver `owner`. It returns a handle and delivers `{anthropic_transport, Ref, Result}` to that receiver. On a started attempt cancellation passes the handle; during startup it passes the attempt reference. The adapter must support both and confirm release through `await_cleanup`. A failed confirmation is reported as `{error, {callback_failed, transport_cleanup}}`. This adapter does not expose SSE or a lazy response body.
+
+#### Middleware and tracing
+
+A middleware callback has the form `fun(Request, Next) -> Result end`. `Request` uses [generic request fields](#generic-raw-and-body-responses) plus `retries_taken`, and a callback can pass an updated request to `Next`. A callback returns `{error, Reason}` or `{ok, #{status := Status, headers := Headers, body := Body}}`. The body can be a binary, a live `{stream, Stream}` or an owned `{body, BodyHandle}`, as appropriate for the operation.
 
 The `middleware` option is an outermost-first list of two-argument callbacks for buffered requests and SSE opening. The request view includes a zero-based `retries_taken` count. A successful wire SSE opening passes an owned reader in `body => {stream, Stream}`. A short-circuit can supply finite SSE bytes with `content-type: text/event-stream`. Each attempt receives a fresh continuation. Calling it twice returns a middleware callback error on the second call. Rewritten requests are validated before credentials or transport. The continuation applies rewritten timeout phases and can shorten the operation's total deadline within the SDK retry limit. A short-circuit produces an attempt trace with `wire => false`. `tracing` defaults to `disabled` and emits operation and attempt events without authentication values, body or URL. For parsed SSE pulls the same optional hook emits `stream_start` on the first pull, `stream_item` for each delivered event, and one `stream_stop` with outcome `read`, `failed` or `closed`. An explicit close before the first pull emits only the terminal event. Raw pulls do not emit start or item events. Stream hooks use a separate bounded callback after handoff.
 
 The Erlang tracing option accepts `disabled` or a unary event callback. Environment pollers report `work_received`, `work_ack`, `work_processing`, `work_stop` and `work_end` under a single `request_id` per item. Events contain the work and environment IDs and, when available, an outcome. A poller ends the correlation at the next item or on close. Application code is responsible for its own trace context.
 
-`strict_response_validation` defaults to `false` and is inherited by Client copies unless overridden. Messages, Count Tokens, Models, Organization Users, Beta Environments, Environment Work and Beta Sessions validate parsed responses against their response model when enabled. An empty Environment Work poll still returns `null` in parsed mode. A generic `anthropic_client:request/2` can supply a `response_descriptor`. A mismatch returns `{error, {response_validation, Reason}}`; successful values keep their normal shape, including `with_metadata`. Raw responses keep their bytes. A Page reports a response validation failure as `{error, {page_error, #{reason := {dispatch, {response_validation, Reason}}}}}`. Message Batches validate creation, retrieval, cancellation, deletion and list pages against their stable or beta model. Results applies that model to its preliminary batch lookup. As in the Python JSONL decoder, records in the separate download bypass the Client's strict model validation. Stable and beta Files validate list pages, metadata, upload and deletion responses against their respective models. File downloads retain their binary response contract. Managed Agents and Bedrock Agents use their own metadata and version-list models, even where the endpoint paths coincide. Skills and Skill Versions validate JSON responses using the selected stable or beta model, including after multipart uploads. Binary version downloads retain their existing response modes. Organization Plugins, versions, shares and installation settings validate their JSON responses against operation-specific models. Plugin version downloads return the original bytes. Managed and Bedrock Memory Stores share the model for individual memory records. Store and memory-version responses use their respective provider's models. Vaults and Credentials validate JSON responses using the operation's model, including the dedicated result for MCP OAuth validation. Organization Webhooks likewise uses a dedicated response model for signing-secret regeneration. Managed and Bedrock Sessions use their own event and session models for buffered JSON. The event streams retain their SSE contract. Compliance Review and Tunnels also validate their buffered results, including the distinct tunnel token and certificate models. Organization API Keys, Compliance Settings, Invites and Workspaces select the stable or beta response model explicitly where they share a request path. An explicit model parse on a raw response inherits strict validation unless the target overrides it. Lazy bodies and SSE remain unparsed streams. Request validation and credential source selection have their own controls. The Python pin exposes the strict flag as a private constructor argument and its plain copy resets it. Erlang treats the option as a Client view setting. Python's `open_telemetry` configuration has different semantics. Its resolved propagation defaults to true when configured. Its trace options default to enabled, `metadata_only` and a 750000-byte content limit. `traces=False` disables spans while retaining the resolved settings. Python also supports environment discovery, a tracer provider and a conversation ID. Erlang exposes its documented operation and stream events through the callback. The callback has no trace-context propagation, content capture or resolved OpenTelemetry options.
+#### Response validation
+
+`strict_response_validation` defaults to `false` and Client copies inherit it unless overridden. Modeled JSON resource operations apply their operation-specific stable or beta descriptor. Generic `anthropic_client:request/2` can supply `response_descriptor`. Successful validation preserves the result shape. A mismatch returns `{error, {response_validation, Reason}}`. Through Page it is wrapped as `{error, {page_error, #{reason := {dispatch, {response_validation, Reason}}}}}`.
+
+Raw preserves bytes. Explicit model parses inherit the flag unless their target overrides it. Lazy bodies and SSE remain streams. Binary downloads and Batches JSONL records are outside this validation, while the initial Batches results lookup is modeled. The Erlang trace callback emits documented events without OpenTelemetry propagation or content capture.
 
 When `mode => with_metadata` a status error includes a `class` atom for the generic status family. The service-specific error subtype remains in the decoded response body. Legacy parsed error tuples retain their original shape.
 
@@ -302,6 +359,10 @@ For an error returned by the API, `body` looks like this:
                                <<"message">> => <<"invalid x-api-key">>},
               <<"request_id">> => <<"req_011CgDb556GVvArpMegdsJ5N">>}}}}
 ```
+
+### Error families
+
+Check errors at the API boundary that produced them. Constructor errors are `{error, Binary}`. Generic and resource options can fail locally with `{error, {invalid_option, Field}}`, while strict input or response validation reports the relevant validation error. An HTTP status failure carries the response, and a transport failure can happen without one. The [typed stream](#reading-a-stream), [Body](#lazy-body) and [Page](#generic-page) sections describe their own envelopes and partial results. Keep the primary reason and any separate cleanup status when logging or reporting a failure.
 
 ## Streaming
 
@@ -336,8 +397,8 @@ messages_stream:run().
 - **One process.** The parts of the answer are delivered to the mailbox of the process that opened the stream. Call `next/1` and `close/1` from that same process. To read a stream in another process, open it in that process, see [Reading in another process](#reading-in-another-process).
 - **Read on demand.** The next part of the answer is read from the connection only when you call `next/1`. A slow reader does not fill its mailbox.
 - **Timeouts.** The receive timeout bounds opening the answer and waiting for each part. An optional total request deadline also covers opening, retries and backoff through handoff. After handoff each read has its own timeout. See [Timeouts](#timeouts).
-- **Read to the end, or close.** Read a stream until `next/1` returns `eos` or an error. If you stop before that, call `close/1` to cancel the request and confirm cleanup. Handle `{error, cleanup_timeout}` if cleanup cannot be confirmed. Close the Client separately when all its work is done. See [Stopping early](#stopping-early).
-- **Read once.** A stream is a value, not an object that changes as it is read. Each `next/1` gives the stream to continue with, and a stream that `text_stream/3`, `get_final_message/1` or `get_final_text/1` has read to the end cannot be read again. To get both the text and the message, see [Print the text and keep the message](#print-the-text-and-keep-the-message).
+- **Close after use.** EOF normally releases the network lease. For typed streams, the owner still holds the terminal cache until `close/1` or owner exit. Close after collecting the final result, or close early to cancel and confirm release. Handle `{error, cleanup_timeout}` if cleanup cannot be confirmed. Close the Client separately.
+- **One pass through events.** Each `next/1` returns the continuation. An older cursor keeps its own immutable snapshot and cannot replay events. Final accessors can reuse the cached terminal outcome on the original typed handle while it remains open.
 - **Exceptions of your function.** If the function you pass to `text_stream/3` raises, the stream is closed and the exception reaches you as it was raised. You don't need to call `close/1` then.
 
 ### Events
@@ -403,7 +464,7 @@ Two kinds of events are handled for you:
 - `ping` events keep the connection alive and are never returned.
 - An `error` event ends the stream with `{error, {api_error, Body}}`, see [Reading a stream](#reading-a-stream).
 
-Events of a type that this version of the SDK does not know yet are returned as they are, so new features of the API reach your code without an SDK update. (Python SDK v1.12.0 drops them: it yields only the event types it lists.) All events and their fields are described in the [streaming reference](https://platform.claude.com/docs/en/api/messages-streaming).
+Events of a type that this version of the SDK does not know yet are returned as they are, so new features of the API reach your code without an SDK update. All events and their fields are described in the [streaming reference](https://platform.claude.com/docs/en/api/messages-streaming).
 
 ### The message while it is written
 
@@ -454,22 +515,15 @@ You rarely need to call `next/1` yourself. These functions read the stream for y
 | [`current_message_snapshot/1`](#anthropic_message_streamcurrent_message_snapshot1) | `stream.current_message_snapshot` | Returns the message as built from the events read so far. |
 | [`close/1`](#anthropic_message_streamclose1) | `stream.close()` | Stops the stream before the answer is complete. |
 
-### Differences from the Python SDK
+### Python streaming reference
 
-This historical streaming comparison uses the Python SDK v1.12.0 (commit `22feda09befc5f7740b9c96121e6f3f2034dd7e7`). For the current pinned definitions, see the [stream operations mapping](PYTHON-ERLANG-API-MAPPING.md#stream-operations).
-
-| Erlang | Python v1.12.0 |
-|--------|----------------|
-| A stream is a value that is read once, see [Rules for every stream](#rules-for-every-stream). | `MessageStream` is a mutable object: after `text_stream`, `get_final_message()` of the same object still works. |
-| `text_stream/3` returns only `{ok, Acc}`. To keep the message too, see [Print the text and keep the message](#print-the-text-and-keep-the-message). | `get_final_message()` can be called after `text_stream`. |
-| The `snapshot` of an `input_json` event is the JSON text of the tool call so far, a binary. The decoded `input` comes with `content_block_stop`. | The `snapshot` is the input parsed from the partial JSON. |
-| The stream is read from the process that opened it. | Any thread can read the stream. |
-| Errors are returned as `{error, Reason}`. | Errors are raised as exceptions. |
-| Events of an unknown type are returned as they are. | Events of an unknown type are dropped. |
+See the [pinned streaming mapping](PYTHON-ERLANG-API-MAPPING.md#stream-operations) for Python v2.18.0. Erlang exposes explicit cursor continuations and owner-side close. A derived `input_json` event keeps its binary prefix as `snapshot` and can also include a decoded `parsed_snapshot`.
 
 ### Use cases
 
-The examples below use this `Params`, and a `Client` from [`anthropic_client:new/1`](#anthropic_clientnew1):
+These snippets assume an open `Client`. Blocks with function definitions are module fragments. Maps shown as results are illustrative. For complete runnable commands, see the [example index](../examples/README.md#contents).
+
+The snippets use this `Params`, and a `Client` from [`anthropic_client:new/1`](#anthropic_clientnew1):
 
 ```erlang
 Params = #{
@@ -485,44 +539,43 @@ When you don't need the pieces, but still want the answer to start arriving earl
 
 ```erlang
 {ok, Stream} = anthropic_client_messages:stream(Client, Params),
-{ok, Message} = anthropic_message_stream:get_final_message(Stream),
-io:format("stop reason: ~ts~n", [maps:get(<<"stop_reason">>, Message)]).
+Result = anthropic_message_stream:get_final_message(Stream),
+ok = anthropic_message_stream:close(Stream),
+{ok, Message} = Result,
+maps:get(<<"stop_reason">>, Message).
 ```
 
 Only the text, with the text of every text block joined:
 
 ```erlang
 {ok, Stream} = anthropic_client_messages:stream(Client, Params),
-case anthropic_message_stream:get_final_text(Stream) of
+TextResult = anthropic_message_stream:get_final_text(Stream),
+ok = anthropic_message_stream:close(Stream),
+case TextResult of
     {ok, Text} -> io:format("~ts~n", [Text]);
-    {error, no_text_content} -> io:format("The answer has no text, only tool calls.~n");
+    {error, no_text_content} -> io:format("The answer has no text blocks.~n");
     {error, Reason} -> io:format("Failed: ~p~n", [Reason])
 end.
 ```
 
 #### Print the text and keep the message
 
-`text_stream/3` gives you only the text. To print the text as it arrives and also get the complete message at the end, read the derived events yourself:
+With `Client` and `Params` already bound, run this shell snippet. The final accessor can use the original handle because the owner retains the terminal outcome:
 
 ```erlang
-print_and_keep(Stream) ->
-    case anthropic_message_stream:next(Stream) of
-        {ok, #{type := text, text := Text}, Next} ->
-            io:format("~ts", [Text]),
-            print_and_keep(Next);
-        {ok, _Event, Next} ->
-            print_and_keep(Next);
-        eos ->
-            io:format("~n"),
-            {ok, anthropic_message_stream:current_message_snapshot(Stream)};
-        {error, Reason} ->
-            {error, Reason}
-    end.
+{ok, Stream} = anthropic_client_messages:stream(Client, Params),
+Print = fun(Text, ok) -> io:format("~ts", [Text]), ok end,
+try
+    {ok, ok} = anthropic_message_stream:text_stream(Print, ok, Stream),
+    anthropic_message_stream:get_final_message(Stream)
+after
+    _ = anthropic_message_stream:close(Stream)
+end.
 ```
 
-At `eos`, the snapshot of the stream is the complete message. The message is built from the same events, so no second request is sent. This is `run_final/0` of [`examples/messages_stream.erl`](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/examples/messages_stream.erl).
+In production, record or handle a failed close separately so it does not replace the primary error.
 
-In the Python SDK, the same is `get_final_message()` after `text_stream`. That does not work here: `text_stream/3` reads the stream to the end, and the stream it was given is not changed by that.
+In [messages_stream.erl](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/examples/messages_stream.erl), `run/0` prints text and completed blocks, and `run_final/0` calls the final Message accessor directly.
 
 #### Streaming a tool call
 
@@ -544,8 +597,14 @@ Tools = [#{
     tools => Tools,
     messages => [#{role => <<"user">>, content => <<"What is the weather in Lviv?">>}]
 }),
-{ok, Calls} = tool_calls(Stream, []).
+CallsResult = tool_calls(Stream, []),
+ok = anthropic_message_stream:close(Stream),
+{ok, Calls} = CallsResult.
+```
 
+Place the helper in the same module as the calling function:
+
+```erlang
 %% Collects every tool call of the answer.
 tool_calls(Stream, Calls) ->
     case anthropic_message_stream:next(Stream) of
@@ -574,15 +633,29 @@ Run the tool, then send its result back in a new request. The [tool use guide](h
 
 #### Extended thinking
 
-With [extended thinking](https://platform.claude.com/docs/en/build-with-claude/extended-thinking) enabled, the model thinks before it answers, and the thinking is streamed too, as `thinking` events before the `text` events:
+With [extended thinking](https://platform.claude.com/docs/en/build-with-claude/extended-thinking), the stream can yield `thinking` events before `text` events. Choose a configuration that the selected model supports. See the service's model-specific guidance before using legacy manual mode.
+
+| Mode | Params value | Budget |
+|---|---|---|
+| Adaptive | `#{type => <<"adaptive">>}` | The model manages thinking within the request's output budget. Omit `budget_tokens`. |
+| Manual | `#{type => <<"enabled">>, budget_tokens => N}` | Use at least 1024 tokens and keep the budget below `max_tokens`. Supported only on compatible models. |
+| Disabled | `#{type => <<"disabled">>}` | No thinking budget. |
+
+See the runnable [adaptive streaming example](../examples/README.md#thinking_streamerl). Use a model that supports adaptive thinking in this fragment. The helper consumes thinking and text events:
 
 ```erlang
 {ok, Stream} = anthropic_client_messages:stream(Client, Params#{
     max_tokens => 4096,
-    thinking => #{type => <<"enabled">>, budget_tokens => 2048}
+    thinking => #{type => <<"adaptive">>}
 }),
-print_thinking(Stream).
+ThinkingResult = print_thinking(Stream),
+ok = anthropic_message_stream:close(Stream),
+ThinkingResult.
+```
 
+Place the helper in the same module as the calling function:
+
+```erlang
 print_thinking(Stream) ->
     case anthropic_message_stream:next(Stream) of
         {ok, #{type := thinking, thinking := Thinking}, Next} ->
@@ -647,11 +720,12 @@ start_reader(Client, Params, Parent) ->
         {ok, Stream} = anthropic_client_messages:stream(Client, Params),
         Send = fun(Text, ok) -> Parent ! {text, self(), Text}, ok end,
         Result = anthropic_message_stream:text_stream(Send, ok, Stream),
-        Parent ! {done, self(), Result}
+        Cleanup = anthropic_message_stream:close(Stream),
+        Parent ! {done, self(), Result, Cleanup}
     end).
 ```
 
-The parent receives `{text, Reader, Text}` for each piece of text, then `{done, Reader, {ok, ok}}`, or `{done, Reader, {error, Reason}}` if the stream failed.
+The parent receives `{text, Reader, Text}` for each piece of text, then `{done, Reader, Result, Cleanup}`. Check the stream outcome and cleanup independently.
 
 #### Timeouts
 
@@ -701,9 +775,9 @@ So a stream can run much longer than `recv_timeout`, as long as the parts keep c
 | `{error, {incomplete_tool_input, Index}}` | `message_stop` arrived while the tool call at `Index` had no `content_block_stop`. |
 | `{error, {incomplete_message, Snapshot}}` | The response ended before `message_stop`, so the message is cut short. `Snapshot` is the message as far as it got. |
 
-For a message stream, `eos` means `message_stop` was received, not just that the HTTP body ended. `get_final_message/1` and `get_final_text/1` return `{error, {incomplete_message, Snapshot}}` for a cut answer and never a partial message as `{ok, _}`. To keep the partial text after a cut or a cancellation, use the `Snapshot` of the error, or [`current_message_snapshot/1`](#anthropic_message_streamcurrent_message_snapshot1) of the stream you cancelled with `close/1`. A text block that was never closed is not an error by itself: only a missing `message_stop` is. `anthropic_stream` (raw events) does not know about messages and returns `eos` at the end of the body.
+A typed stream yields `eos` on a completed Message or an empty stream. Its final accessor distinguishes an empty stream with `{error, empty_stream}`. Once a Message starts, the final result requires `message_stop`. `get_final_message/1` and `get_final_text/1` return `{error, {incomplete_message, Snapshot}}` for a cut answer and never a partial message as `{ok, _}`. To keep the partial text after a cut or a cancellation, use the `Snapshot` of the error, or [`current_message_snapshot/1`](#anthropic_message_streamcurrent_message_snapshot1) of the stream you cancelled with `close/1`. A missing text-block stop alone does not invalidate a completed Message. Tool input has the stronger completion rules listed above. `anthropic_stream` (raw events) does not know about messages and returns `eos` at the end of the body.
 
-After `eos` or an error the stream is over and its request is closed. Don't call `next/1` on it again.
+After `eos` or an error, stop reading. A terminal error can carry its own cleanup result. Follow the [close rules](#rules-for-every-stream) for typed handles.
 
 ## `anthropic_client_messages:stream/2`
 
@@ -802,17 +876,22 @@ Print the text as it arrives:
 ```erlang
 {ok, Stream} = anthropic_client_messages:stream(Client, Params),
 Print = fun(Text, ok) -> io:format("~ts", [Text]), ok end,
-{ok, ok} = anthropic_message_stream:text_stream(Print, ok, Stream).
+PrintResult = anthropic_message_stream:text_stream(Print, ok, Stream),
+ok = anthropic_message_stream:close(Stream),
+PrintResult.
 ```
 
 Count the pieces while printing them:
 
 ```erlang
+{ok, Stream} = anthropic_client_messages:stream(Client, Params),
 Count = fun(Text, N) -> io:format("~ts", [Text]), N + 1 end,
-{ok, Pieces} = anthropic_message_stream:text_stream(Count, 0, Stream).
+CountResult = anthropic_message_stream:text_stream(Count, 0, Stream),
+ok = anthropic_message_stream:close(Stream),
+CountResult.
 ```
 
-If `Fun` raises, the stream is closed and the exception reaches the caller with its class, reason and stacktrace. So `Fun` can also stop the answer early with `throw/1`:
+If `Fun` raises, the stream is closed and the exception reaches the caller with its class, reason and stacktrace. For a still-open stream, `Fun` can also stop the answer early with `throw/1`. Close explicitly on the normal path:
 
 ```erlang
 Limit = fun(_Text, N) when N >= 100 -> throw(too_long);
@@ -823,6 +902,8 @@ try anthropic_message_stream:text_stream(Limit, 0, Stream) of
     {error, Reason} -> {error, Reason}
 catch
     throw:too_long -> cut_off
+after
+    _ = anthropic_message_stream:close(Stream)
 end.
 ```
 
@@ -841,8 +922,9 @@ Returns `{ok, Message}` only once `message_stop` arrived, an error of [`next/1`]
 
 ```erlang
 {ok, Stream} = anthropic_client_messages:stream(Client, Params),
-{ok, Message} = anthropic_message_stream:get_final_message(Stream),
-#{<<"usage">> := #{<<"output_tokens">> := OutputTokens}} = Message.
+FinalResult = anthropic_message_stream:get_final_message(Stream),
+ok = anthropic_message_stream:close(Stream),
+{ok, #{<<"usage">> := #{<<"output_tokens">> := OutputTokens}}} = FinalResult.
 ```
 
 ## `anthropic_message_stream:get_final_text/1`
@@ -858,7 +940,9 @@ Returns `{ok, Text}`, an error of [`get_final_message/1`](#anthropic_message_str
 
 ```erlang
 {ok, Stream} = anthropic_client_messages:stream(Client, Params),
-{ok, Text} = anthropic_message_stream:get_final_text(Stream),
+FinalText = anthropic_message_stream:get_final_text(Stream),
+ok = anthropic_message_stream:close(Stream),
+{ok, Text} = FinalText,
 io:format("~ts~n", [Text]).
 ```
 
@@ -869,7 +953,7 @@ io:format("~ts~n", [Text]).
     #{binary() => json:decode_value()} | undefined.
 ```
 
-Returns the message as built from the events read so far, without reading any further. Before the first event it is `undefined`. While the answer is being written, the last block of `content` is the one being written, and `stop_reason` is `null`. After `eos` it is the complete message. The Python SDK equivalent is `stream.current_message_snapshot`.
+Returns the message as built from the events read so far, without reading any further. Before the first event it is `undefined`. While the answer is being written, the last block of `content` is the one being written, and `stop_reason` is `null`. The last continuation after consuming `message_stop` holds the complete Message. Earlier cursors keep their earlier snapshots, even if a final accessor can now return the cached Message. The Python SDK equivalent is `stream.current_message_snapshot`.
 
 Use it to keep what has arrived when you stop early:
 
@@ -888,7 +972,7 @@ Partial = anthropic_message_stream:current_message_snapshot(Stream2).
     ok | {error, cleanup_timeout | invalid_stream_owner}.
 ```
 
-Stops a stream opened with `stream/2` before the answer is complete, the same as [`anthropic_stream:close/1`](#anthropic_streamclose1). The message built so far stays available from [`current_message_snapshot/1`](#anthropic_message_streamcurrent_message_snapshot1). The Python SDK equivalent is `stream.close()`. A successful close returns `ok`. Handle `{error, cleanup_timeout}` if cleanup cannot be confirmed and `{error, invalid_stream_owner}` if a different process attempts the close.
+Releases the typed stream terminal cache and, if the network lease is still active, cancels and releases it. Call from the owner even after successful EOF. The message built so far stays available from [`current_message_snapshot/1`](#anthropic_message_streamcurrent_message_snapshot1). The Python SDK equivalent is `stream.close()`. A successful close returns `ok`. Handle `{error, cleanup_timeout}` if cleanup cannot be confirmed and `{error, invalid_stream_owner}` if a different process attempts the close.
 
 ## Models
 
@@ -908,7 +992,7 @@ Archives use the existing Body buffer limit and separate `max_entries` and `max_
 
 `anthropic_client_files:list/2,3` accepts `ids`, `limit` and `page`. Select `mode => page` for the service's opaque cursor. The `retrieve_metadata/2,3`, `download/2,3` and `delete/2,3` functions take `#{file_id := FileId}`. Download returns the original binary bytes. Explicit `raw` and `lazy` modes return Response and Body respectively.
 
-Use `anthropic_client_files:upload/2,3` with `#{file => #{source => #{bytes => Bytes}, filename => <<"fixture.bin">>}}`. File and producer sources use the same ownership and replay rules as [multipart requests](#multipart-requests). Optional `expires_in_seconds` sets the file's lifetime. Extra form fields override the named expiration.
+Use `anthropic_client_files:upload/2,3` with `#{file => #{source => #{bytes => Bytes}, filename => <<"upload.bin">>}}`. File and producer sources use the same ownership and replay rules as [multipart requests](#multipart-requests). Optional `expires_in_seconds` sets the file's lifetime. Extra form fields override the named expiration.
 
 `anthropic_client_beta_files` provides the same operations and response modes. Its list parameters accept `scope_id`. Every operation accepts an optional `betas` list of binary flags. Explicit `anthropic-beta` headers take precedence over these flags. The `workspace_id` option sets the workspace header.
 
@@ -948,7 +1032,28 @@ Memory paths are fields sent to the service. For conditional updates use `precon
 
 ## Webhooks
 
-`anthropic_client_beta_webhooks:unwrap/3,4` accepts the original payload bytes and a list of binary-keyed header entries such as `#{name => <<"webhook-id">>, value => Id}`. It verifies an HMAC-SHA256 v1 signature in a five-minute replay window and returns the decoded event or a tagged verification or decoding error. A binary `key` supplies raw key bytes and a string `key` supplies an ASCII base64 secret with an optional `whsec_` prefix. An omitted or `undefined` key falls back to the client configuration. `parse_unverified/1` decodes an independently authenticated payload.
+Use `anthropic_client_beta_webhooks:unwrap(Client, Payload, Headers)` or pass `#{key => Key}` as the fourth argument. Preserve the original HTTP body as a binary. Supply `webhook-id`, `webhook-timestamp` and `webhook-signature` in a list of `#{name := binary(), value := binary()}` entries. Names are case-insensitive and the last value wins.
+
+An explicit nonempty binary key is raw key bytes. A string is a base64 signing secret with an optional `whsec_` prefix. Omission or `undefined` uses the Client's `webhook_key`, which defaults to `ANTHROPIC_WEBHOOK_SIGNING_KEY`. Verification checks HMAC-SHA256 v1 and a five-minute timestamp window before parsing JSON. The helper borrows the Client's configuration and performs no network I/O.
+
+| Result | Meaning |
+|---|---|
+| `{ok, EventMap}` | The original body was authenticated and decoded as a JSON object. |
+| `{error, missing_webhook_key}` | No signing key was configured. |
+| `{error, {webhook_verification_failed, Reason}}` | `invalid_headers`, `invalid_key`, `timestamp` or `signature`. |
+| `{error, {invalid_webhook_payload, Reason}}` | `invalid_utf8`, `invalid_json` or `invalid_event`. |
+
+In an HTTP handler that already has `Client`, `RawBody` and the three header values, pass them without decoding or re-encoding the body:
+
+```erlang
+anthropic_client_beta_webhooks:unwrap(Client, RawBody, [
+    #{name => <<"webhook-id">>, value => Id},
+    #{name => <<"webhook-timestamp">>, value => Timestamp},
+    #{name => <<"webhook-signature">>, value => Signature}
+]).
+```
+
+Use `anthropic_client_beta_webhooks:parse_unverified/1` only after independently authenticating the payload. It returns the same decoded object or a payload error.
 
 ## Beta Messages and Message Batches
 
@@ -1025,7 +1130,18 @@ Glob patterns are relative to the selected directory. A leading `./` is optional
 
 `anthropic_beta_toolsets:browser(Driver, Options)` and `anthropic_beta_toolsets:computer(Driver, Options)` construct borrowed-driver toolsets for beta Messages. Drivers declare the member names they implement and a function `execute(Action, Context)`. Browser drivers also provide `state(Context)` for current tabs and state changes. The SDK never opens a browser or desktop on the application's behalf.
 
-`Options` accepts per-member `configs`, a `confirm` callback, and browser `url_policy` and `file_policy` callbacks. Set `tool_configs => #{cache_control => Value}` to configure the toolset definition's cache control. `null` is sent as JSON null, and omitting the key leaves it absent. The input descriptor is selected by family and member. The SDK validates it and applies the policies before invoking the driver. Invalid input reports the first field problem without repeating the rejected value. The action exposes the validated `input` and the original `raw_input` separately. A call from a Messages runner also includes its observed `tool_use` block, including caller metadata when present. Drivers use `input` for execution, including normalized history commands and approved upload paths. For local execution the driver determines coordinate-list lengths and supported durations and scroll amounts. The OpenAPI bounds still apply to strict validation of API payloads. The confirmation callback can return `true`, `false`, or `{error, Text}` for an application-supplied refusal. Screenshot driver results require binary `data`. Omit `media_type` for `image/png`, or supply `image/jpeg`, `image/gif` or `image/webp`. The driver supplies the base64 data. The SDK forwards that binary unchanged. Browser upload paths and document IDs require an explicit file policy. URL and upload policies receive the validated input's named `tab_id`, or `undefined` when absent or empty. Browser confirmation receives `tab_id` and `tab_url` from the last validated state report. If the input names no tab, confirmation uses the active tab. A named tab absent from the report keeps its ID and has `undefined` for the URL. Browser state is read after a refused action as well as after a successful one. Download paths are disclosed only when the file policy approves them.
+| Option | Purpose |
+|---|---|
+| `configs` | Per-member definitions. |
+| `confirm` | Application approval, returning `true`, `false` or `{error, Text}`. |
+| `url_policy`, `file_policy` | Browser policy callbacks for URLs, uploads and download path disclosure. |
+| `tool_configs => #{cache_control => Value}` | Toolset wire cache settings. Omission leaves the field absent. Explicit `null` sends JSON null. |
+
+The input descriptor is selected by family and member. The SDK validates it and applies the policies before invoking the driver. Invalid input reports the first field problem without repeating the rejected value. The action exposes the validated `input` and the original `raw_input` separately. A call from a Messages runner also includes its observed `tool_use` block, including caller metadata when present. Drivers use `input` for execution, including normalized history commands and approved upload paths. For local execution the driver determines coordinate-list lengths and supported durations and scroll amounts. The OpenAPI bounds still apply to strict validation of API payloads.
+
+Screenshot driver results require binary `data`. Omit `media_type` for `image/png`, or supply `image/jpeg`, `image/gif` or `image/webp`. The driver supplies the base64 data. The SDK forwards that binary unchanged.
+
+Browser upload paths and document IDs require an explicit file policy. URL and upload policies receive the validated input's named `tab_id`, or `undefined` when absent or empty. Browser confirmation receives `tab_id` and `tab_url` from the last validated state report. If the input names no tab, confirmation uses the active tab. A named tab absent from the report keeps its ID and has `undefined` for the URL. Browser state is read after a refused action as well as after a successful one. Download paths are disclosed only when the file policy approves them.
 
 `anthropic_browser_file_policy:new/1` builds a default-deny policy for application-owned Unix directories. Pass its `callbacks/1` result as the Browser `file_policy` option. Configure existing absolute `upload_roots`, an `upload_document_ids` allowlist and a separate existing `download_dir`. Download path disclosure requires `expose_download_paths => true`. The constructor rejects overlap in either direction. Upload and disclosure checks refuse symlinks and traversal. Relative paths are refused. The driver still owns the browser and decides where downloads are written.
 
@@ -1059,13 +1175,61 @@ After a yielded tool call, a due reconciliation checks local and remote digests.
 
 Closing a worker with an active operation returns `{ok, pending}` while it cancels the operation. The blocked operation reports the outcome. If a heartbeat is interrupted before its result is known, the operation reports cancellation with `cleanup => {error, lease_unconfirmed}`. The SDK does not send an unchecked stop for that lease.
 
-### Local MCP adapters
+### Messages tool runner
 
-`anthropic_mcp:mcp_tool(Definition, #{adapter => Pid}, Options)` validates a tool definition and borrows a local adapter process. `Definition` requires `name` as a binary and `input_schema` as a JSON object. An omitted or `null` description is published as the empty string. An explicit binary description is preserved. Optional tool settings include `cache_control`, `defer_loading`, `allowed_callers`, `eager_input_streaming`, `input_examples` and `strict`. A setting of `null` is omitted from the wire definition. Explicit `false` and empty lists are retained. The content conversion helpers also omit an explicit `null` cache setting. `anthropic_mcp:call_tool/3` sends one invocation over the supplied adapter. The application owns discovery, the connected session and its teardown. The calling process can supply an absolute monotonic millisecond deadline. A matching adapter cancellation confirmation reports local cleanup independently of the original cancellation or deadline. Conversion helpers also work on supplied values without a session.
+Call `anthropic_client_beta_messages:tool_runner(Client, Params, Options)` with `#{model := binary(), max_tokens := non_neg_integer(), messages := [Message], tools := [Tool]}`. It returns `{ok, Runner}` or an error such as `invalid_runner_params`, `invalid_runner_options` or a tool registration error. The runner borrows the Client. Omit `thread` for server-thread behavior, or set `thread => false` to send full history. Tools can mix local callables, [MCP adapters](#local-mcp-adapters) and wire-only definitions.
 
-The beta Messages runner accepts MCP tools alongside local callables and wire tool definitions. Construct it with `anthropic_client_beta_messages:tool_runner(Client, Params, Options)` where Params includes `model`, `max_tokens`, `messages` and `tools`. The runner supports `thread => false` to send full history, `max_iterations` to bound the number of turns, and `request` for common request options. The first request starts at `anthropic_tool_runner:next/1`. A local function definition omits a null `cache_control` and preserves explicit false options such as `strict` and `eager_input_streaming`. A built-in callback with an MCP server name registers under that alias. A wire-only MCP toolset definition still has no local callback. A zero turn limit yields EOF without opening a request. When a turn exhausts the limit with `tool_use`, advancing or draining the runner still resolves its local tool calls once. The runner keeps the last Message and sends no extra turn. `generate_tool_call_response/1` returns the cached results for the current turn. A rejected follow-up preserves the last observed Message and its cached tool result so consulting either accessor does not rerun the tool. A normal tool failure is sent in a result block with `is_error => true`. A callback can return `{error, {tool_error, Content}}` with binary text or ordered content blocks. The SDK preserves the blocks and replaces malformed UTF-8 in tool text with U+FFFD before publishing. Buffered turns are the default. Use `stream => true` to receive a process-owned Message Stream per turn. The owner can read a stream before advancing the runner. Advancing finalizes the prior turn and then dispatches its tools. With `run_tools_eagerly => true`, a completed tool call becomes eligible after the model advances to the next block or ends with `tool_use`. Call `anthropic_tool_runner:defer_tool_call(Runner, ToolUseId)` before that eligible call is dispatched to hold the invocation for later result generation. The function also accepts a map with the call's `id`. A late deferral or a deferral outside an eager turn has no effect. Later calls in the same toolset wait for the explicitly deferred call. `deferred_tool_calls/1` returns the completed held calls in observed order and clears them after results are generated. Results of eager calls are retained for the same turn and are not recomputed. Use `add_tools/2` and `remove_tools/2` with the inline-tools beta to stage definition changes without rewriting the initial tools field.
+| Option | Default | Effect |
+|---|---|---|
+| `stream` | `false` | Return a process-owned typed stream per turn when true. |
+| `run_tools_eagerly` | `false` | Requires streaming. Dispatch completed calls as they become eligible. |
+| `max_iterations` | `infinity` | Non-negative turn budget. Zero yields EOF before a request. At the limit the runner can resolve the last turn's calls once without sending another turn. |
+| `output_format` | Omitted | Optional local [structured output descriptor](#structured-messages-and-snapshots). |
+| `request` | `#{}` | Resource request options, including timeout overrides. |
+
+`anthropic_tool_runner:next/1` starts the first request and returns `{ok, ParsedMessageOrStream}`, `eof` or `{error, Reason}`. `anthropic_tool_runner:until_done/1` drains the runner and returns `{ok, ParsedMessage}` or an error (including `empty_runner` if no turn ran). Advancing a streamed turn finalizes its live stream and dispatches its tools. Close the runner from its owner with `anthropic_tool_runner:close/1`. `{ok, pending}` means an active operation accepted cancellation and is draining. Close the borrowed Client separately once finished with its other work.
+
+An ordinary tool failure becomes a `tool_result` with `is_error => true`. A callback can return `{error, {tool_error, Content}}` with text or ordered content blocks. The SDK replaces malformed UTF-8 in tool text with U+FFFD before publishing. `anthropic_tool_runner:generate_tool_call_response/1` yields `{ok, ToolResultMessage}`, `none` or an error. It caches results for the current turn so access and follow-up failure do not invoke tools again.
+
+An eager call becomes eligible when the model advances to the next block or ends with `tool_use`. Use `anthropic_tool_runner:defer_tool_call/2` with the call ID or a map containing it, before dispatch, to hold it. Later calls in the same toolset wait behind the held call. `anthropic_tool_runner:deferred_tool_calls/1` lists the held calls in observed order. See the runnable [deferred runner example](../examples/README.md#tools_runner_deferred_streamingerl). Use `anthropic_tool_runner:add_tools/2` and `anthropic_tool_runner:remove_tools/2` with inline-tools to stage definition changes.
 
 `anthropic_tool_runner:set_messages_params/2` replaces the next turn's Messages parameters with a map containing `model`, `max_tokens` and `messages`. Omitted beta and scope fields are inherited, except an omitted user profile is dropped when the previous billing policy is removed. Set parameters between turns. An open stream returns `{error, busy}` and a change to a threaded system or tools definition returns `{error, immutable_thread_definition}`. A successful update invalidates unpublished cached tool results.
+
+### Local MCP adapters
+
+`anthropic_mcp:mcp_tool(Definition, #{adapter => Pid}, Options)` validates a tool definition and borrows a local adapter process. `Definition` requires `name` as a binary and `input_schema` as a JSON object. An omitted or `null` description is published as the empty string. An explicit binary description is preserved. Optional tool settings are `cache_control` (a map with binary `type` and optional binary `ttl`), `defer_loading`, `eager_input_streaming` and `strict` (booleans), `input_examples` (a list of JSON objects) and `allowed_callers` (a list of `direct`, `code_execution_20250825`, `code_execution_20260120` or `code_execution_20260521`). A setting of `null` is omitted from the wire definition. Explicit `false` and empty lists are retained. The content conversion helpers also omit an explicit `null` cache setting. `anthropic_mcp:call_tool/3` sends one invocation over the supplied adapter. The application owns discovery, the connected session and its teardown. Conversion helpers also work on supplied values without a session.
+
+Create a runnable tool with an application-supplied adapter PID and pass the resulting `Tool` in the runner's `tools` list:
+
+```erlang
+{ok, Tool} = anthropic_mcp:mcp_tool(
+    #{name => <<"lookup">>, input_schema => #{<<"type">> => <<"object">>}},
+    #{adapter => AdapterPid},
+    #{strict => false}
+).
+```
+
+For a direct invocation, use `anthropic_mcp:call_tool(Tool, Arguments, Options)`. `Arguments` is a JSON object. Options defaults to an empty map, which uses `deadline => infinity` and a fresh cancellation reference. A finite `deadline` is an absolute monotonic millisecond value. Supply `cancel_ref => CancelRef` to request cancellation with `{anthropic_cancel, CancelRef}` sent to the calling process.
+
+| Direction | Message |
+|---|---|
+| SDK to adapter | `{mcp_call_tool, #{name := Name, arguments := Arguments}, #{ref := Ref, reply_to := RelayPid, deadline := Deadline}}` |
+| Adapter to relay | `{mcp_result, Ref, {ok, ToolValue}}` or `{mcp_result, Ref, {error, SessionError}}` |
+| SDK to adapter on cancellation, deadline or owner death | `{mcp_cancel, Ref, Reason}` |
+| Adapter to relay after local release | `{mcp_cancelled, Ref, confirmed}` or `{mcp_cancelled, Ref, unconfirmed}` |
+
+Correlate each request by `Ref`. `ToolValue` is `#{content := [Content], is_error := boolean(), structured_content => JsonObjectOrNull}`. A session error can be `session_closed`, `session_unavailable`, `deadline`, `{protocol_error, IntegerCode}`, `invalid_result` or `adapter_failed`. Conversion reports `{invalid_mcp_value, Reason}` or `{unsupported_mcp_value, Reason}`. A cancellation report has `#{reason := Reason, cleanup := confirmed | unconfirmed}`. The relay waits for a result according to the invocation deadline, which can be `infinity`. If it sends a cancellation after an explicit cancel, deadline expiry or owner death, it waits up to five seconds for confirmation of local cleanup. Confirmation applies to the invocation. The application still owns the session and determines what its transport can cancel remotely.
+
+| Helper | Input and result |
+|---|---|
+| `anthropic_mcp:definition/1` | A runnable tool to its wire definition map, without the adapter binding. |
+| `anthropic_mcp:mcp_content/1,2` | Text, supported image or embedded resource to `{ok, Block}`. Audio and resource links return an unsupported-value error. |
+| `anthropic_mcp:mcp_message/1,2` | `#{role := Role, content := Content}` to `{ok, #{role := Role, content := [Block]}}`. |
+| `anthropic_mcp:mcp_resource_to_content/1,2` | `#{contents := Resources}` to the first supported resource's projected block, or a conversion error. A malformed first supported resource fails. |
+| `anthropic_mcp:mcp_resource_to_file/1` | The first resource to `{ok, #{bytes := Binary}}` with optional filename and media type. No file is written. |
+| `anthropic_mcp:tool_result/1` | Error results return `{error, {tool_error, Blocks}}`. Success gives `{ok, Blocks}` when ordinary content is present, or `{ok, JsonText}` for a structured-only object. |
+
+Content maps use `#{type => text, text => Binary}`, `#{type => image, mime_type => Mime, data => Base64}` or `#{type => resource, resource => Resource}`. A resource has a binary `uri`, optional `mime_type` and one of `text` or `blob` (base64). Content projection accepts JPEG, PNG, GIF and WebP, PDF resources and UTF-8 text resources (`text/*` or unspecified MIME). Image and PDF base64 is passed through. Optional `#{cache_control => #{type := Binary, ttl => Binary}}` applies to projected content. Omit it or use `null` to leave it absent.
 
 ### Local Bash session
 
@@ -1108,6 +1272,13 @@ The flow is create, poll, collect:
       <<"result">> := #{<<"type">> := <<"succeeded">>, <<"message">> := Message}} <- Results].
 ```
 
+### Stable and beta Batch arguments
+
+| Operation | `anthropic_client_messages_batches` | `anthropic_client_beta_messages_batches` |
+|---|---|---|
+| `create/2,3` and `list/2,3` | Params map, optional final Options map. Stable also has `list/1`. | Params map, optional final Options map. |
+| `retrieve/2,3`, `cancel/2,3`, `delete/2,3`, `results/2,3` | Binary batch ID, optional final Options map. | `#{message_batch_id := BinaryId}` with optional named fields, then optional Options map. |
+
 ### Limits
 
 | Limit | Value |
@@ -1146,7 +1317,7 @@ The functions return these results and do not raise for them.
 
 ### Batch object
 
-`create/2`, `retrieve/2` and `cancel/2` return a batch, and `list/2` returns a list of them. A batch is a map with binary keys:
+`create/2`, `retrieve/2` and `cancel/2` return a batch, and `list/2` returns `{ok, PageMap}` with the batches in `<<"data">>`. A batch is a map with binary keys:
 
 | Key | Type | Description |
 |-----|------|-------------|
@@ -1203,6 +1374,8 @@ Each `batch_request()` is a map:
 | `params` | `message_params()` | yes | The same params as [`anthropic_client_messages:create/2`](#params). |
 
 `params` are checked by the API only while the batch is processed: a request the Messages API would refuse is accepted here and ends as `errored` in the results.
+
+`create/2` sets `max_retries => 0`. Use `create/3` to inherit the Client retry count or override it for this operation. A retry may create another batch if the first request reached the service.
 
 ### Return values
 
@@ -1457,7 +1630,7 @@ Request failures return `{error, Reason}`. Invalid options return `{error, {inva
 
 Keep `UpdatedResponse` to reuse the single cached target and value. The cache key includes the validation mode for model targets. If a value exceeds the cache budget, parsing succeeds without caching it. Alternate targets can replace the cache. A failed parse leaves the original Response usable for another target and does not perform I/O.
 
-With a Client configured for a fixture that serves JSON at `/entity`:
+With a Client and an endpoint that serves JSON at `/entity`:
 
 ```erlang
 {ok, Raw} = anthropic_client:get(Client, #{path => <<"/entity">>, mode => raw}),
@@ -1466,7 +1639,7 @@ With a Client configured for a fixture that serves JSON at `/entity`:
 {ok, Decoded, UpdatedResponse} = anthropic_response:parse(UpdatedResponse, json).
 ```
 
-The second match assumes the decoded fixture value fits the cache. A complete Client lifecycle is in the [representations example](../examples/README.md#raw-lazy-and-paginated-responses).
+The second match assumes the decoded value fits the cache. A complete Client lifecycle is in the [representations example](../examples/README.md#sdkrepresentationserl).
 
 ### Lazy Body
 
@@ -1537,7 +1710,7 @@ A missing, null or empty cursor has no continuation. Reuse the same Client view 
 
 `PageError` is `{page_error, #{reason := Reason}}` with optional observed `metadata`. Reasons include `invalid_page`, `invalid_continuation`, `client_closed`, `{dispatch, Reason}`, and the fold's `cycle`, `page_limit` and `item_limit`. `Batches.list` still returns one decoded map.
 
-For a fixture serving `/page` and then `/page?after_id=next`:
+For a service that serves `/page` and then `/page?after_id=next`:
 
 ```erlang
 {ok, First} = anthropic_client:get_api_list(Client, #{
@@ -1563,7 +1736,7 @@ Optional part fields are binary basename `filename`, binary `content_type` and `
 
 The callback context carries zero-based `attempt`, `max_bytes` (up to 65,536, zero for control callbacks), `deadline_ms` (absolute monotonic milliseconds) and a zero-argument `cancelled` predicate for the callback deadline. Callbacks run under monitored cancellation and can execute in different processes. An interrupted attempt calls `cancel`; the SDK closes owned producers on release and never closes borrowed ones. An upload containing a `never` producer disables retries. A replayable producer rewinds before a subsequent attempt; unconfirmed cleanup prevents replay. Producer failures return `{error, {producer_error, #{phase := Phase, reason := Reason, partial := #{bytes_sent := Count}, cleanup := Cleanup}}}`. An early HTTP error can retain its status/body with `upload_cleanup` recorded separately.
 
-For a loopback fixture with a multipart route that returns JSON:
+For a multipart route that returns JSON:
 
 ```erlang
 anthropic_client:post(Client, #{
@@ -1577,7 +1750,7 @@ anthropic_client:post(Client, #{
 }).
 ```
 
-This generic upload requires a route supplied by the caller. It does not expose a Files resource wrapper.
+This generic upload requires a route supplied by the caller. For the Files API, use [Files upload](#files-and-skills), which selects the route and builds the multipart body.
 
 ## Concurrent Client calls
 
@@ -1585,11 +1758,11 @@ A Client or any of its immutable views may be shared between Erlang processes. E
 
 Give each request a `timeout => #{total_ms => Milliseconds}` and use a separate overall deadline when joining the workers. Match results by reference and handle the monitor's DOWN independently. A lazy Body or stream remains with its request owner. Consume and close it in that process, then send the resulting value to the caller. Owner termination cancels its work. Closing any Client view closes the shared context and confirms cleanup or returns a cleanup error.
 
-See the runnable [concurrent requests example](../examples/README.md#concurrent-requests).
+See the runnable [concurrent requests example](../examples/README.md#sdkconcurrent_clienterl).
 
 ## Stable resource options
 
-Messages and Message Batches accept an optional last options map on the documented three-argument calls. The original calls retain buffered map/list defaults and the existing SSE result when named `stream => true` is passed to Messages create.
+Messages and Message Batches accept an optional last options map on the documented three-argument calls. The original calls retain the operation-specific buffered defaults and the existing SSE result when named `stream => true` is passed to Messages create.
 
 | Operation | Additional representation support |
 |---|---|
@@ -1619,10 +1792,34 @@ The optional `inline_source_limits` map can be set on the Client, a Client view 
 
 ### Structured Messages and snapshots
 
-`anthropic_client_messages:count_tokens/2` and `count_tokens/3` take `model` and `messages`. The output descriptor is selected by `output_format => #{descriptor => Id}` on count_tokens, parse and stream. A descriptor replaces `output_config.format` while keeping its other keys. Then `extra_json` replaces top-level values, including the entire `output_config`; `omit` removes a key. The selected local parser remains in force for parse and stream. Counts have no local parser. For a JSON Schema without local projection, pass the format directly in `output_config`.
+`anthropic_client_messages:count_tokens/2` and `count_tokens/3` take `model` and `messages`. The output descriptor is selected by `output_format => #{descriptor => Id}` on count_tokens, parse and stream. A descriptor replaces `output_config.format` while keeping its other keys. Then `extra_json` replaces top-level values, including the entire `output_config`; `omit` removes a key. The selected local parser remains in force for parse and stream. Counts have no local parser. For a user-defined wire JSON Schema, pass the format in Params. For example, add this to a Messages create request:
+
+```erlang
+WireParams = Params#{output_config => #{
+    format => #{type => <<"json_schema">>, schema => #{
+        <<"type">> => <<"object">>,
+        <<"properties">> => #{<<"answer">> => #{<<"type">> => <<"string">>}},
+        <<"required">> => [<<"answer">>],
+        <<"additionalProperties">> => false
+    }}
+}}.
+```
+
+For local projection call `anthropic_client_messages:parse(Client, Params, #{output_format => #{descriptor => Id}})` with an existing descriptor ID. Wire JSON Schema sets the service output format. Local projection validates against a built-in descriptor and has no public runtime descriptor registration API.
 
 A structured result is `#{message := Message, parsed_output := Projections}`. Each projection is `#{index := Index, value := Value}`, where `Index` is the zero-based position in the original content list. A structured_output_error includes that same index, response metadata, cleanup status and an immutable partial result with the original message or observed snapshot and earlier successful projections. No retry follows a local parse failure. On the stream helper, explicit null selects JSON null validation at text block stop; other valid JSON values or non-JSON text then fail. Omitting the option selects no local parser.
 
 `anthropic_stream:metadata/1` and `anthropic_message_stream:metadata/1` expose the opening response. Use `anthropic_message_stream:until_done/1` to drain, or `anthropic_message_stream:get_final_parsed_message/1` to obtain the final structured result. `anthropic_message_stream:parsed_snapshot/1,2` parse the derived text prefix, including an unfinished value string. A tool delta's binary `snapshot` is kept and successful partial JSON appears separately as `parsed_snapshot`. Automatic tool projection and explicit prefix helpers have a configurable `snapshot_limits.max_parse_bytes` (default 1 MiB, 0–4,294,967,295, undefined inherits from the default). The budget applies per parse and leaves stream accumulation and delivery unchanged. Over-budget explicit calls return `{error, snapshot_limit}`.
 
-A typed stream retains one observed terminal result for its owner until `close/1` or owner exit. Repeating a final accessor can reuse the result after confirmed EOF. Closing releases the cache as well as any live lease.
+Final accessors use the [typed stream terminal cache](#rules-for-every-stream).
+
+## Limitations
+
+| Area | Current scope |
+|---|---|
+| Providers | The Client targets the direct Anthropic API. The portable credential and buffered transport callbacks are extension points. Resource namespaces with provider names can still be Anthropic API resources. |
+| HTTP | TLS peer and hostname verification are required for HTTPS. No redirect following, cleartext HTTP/2 or mutual TLS. |
+| Local MCP | Integrates with an application-owned, open session through the adapter protocol. Session connection, discovery and teardown belong to the application. |
+| Local Bash | Uses the BEAM user's permissions. There is no sandbox. Confirmed close covers the owned Bash process. Descendants can outlive it. |
+| Skill archives | ZIP32, TAR and TAR.GZ are supported. TAR.BZ2, TAR.XZ and ZIP64 are unsupported. Existing destinations remain intact on collision. |
+| Structured output | Local projection uses built-in descriptors. User JSON Schema can be sent to the API through `output_config`. |
