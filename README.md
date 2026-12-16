@@ -1,7 +1,6 @@
 # Anthropic SDK for Erlang
 
-Access the [Anthropic API](https://platform.claude.com/docs/en/api/overview) from
-Erlang applications. Requires Erlang/OTP 27 or later.
+The Anthropic SDK for Erlang provides access to the [Claude API](https://docs.anthropic.com/en/api/) from Erlang applications.
 
 ## Documentation
 
@@ -43,7 +42,7 @@ For Mix, add this entry to `deps/0` in `mix.exs`:
 In a consuming Erlang application, add `anthropic` to the existing
 `applications` list in its `.app.src` file.
 
-## Usage
+## Getting started
 
 ```sh
 export ANTHROPIC_API_KEY="your-api-key"
@@ -71,6 +70,18 @@ ok = anthropic_client:close(Client).
 In production, handle errors and ensure the Client closes even when a request
 fails. See [Client options and lifecycle](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/docs/API.md#anthropic_clientnew1).
 
-## License and security
+## Requirements
 
-[Apache License 2.0](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/LICENSE) · [Reporting vulnerabilities](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/SECURITY.md)
+Erlang/OTP 27+
+
+## Contributing
+
+See [CONTRIBUTING.md](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/CONTRIBUTING.md).
+
+## Security
+
+See [SECURITY.md](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/SECURITY.md).
+
+## License
+
+This project is licensed under the Apache License, Version 2.0. See the [LICENSE](https://github.com/anthropics/anthropic-sdk-python/blob/main/LICENSE) file for details.
