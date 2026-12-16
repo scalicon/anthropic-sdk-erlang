@@ -27,7 +27,8 @@ $ rebar3 shell
 
 The SDK is written by hand; there is no code generator. Keep in mind:
 
-- Every source file starts with the copyright and `SPDX-License-Identifier: MIT` header.
+- Scalicon-owned source files use the `Copyright (c) 2026 SCALICON INC.` and
+  `SPDX-License-Identifier: Apache-2.0` header. Preserve third-party notices.
 - Every module has a `-moduledoc` and every exported function a `-doc` and a `-spec`.
 - Document each function's actual result shape, including stream termination
   (`eos`) and close results.

@@ -1,6 +1,6 @@
 #!/usr/bin/env escript
-%% Copyright (c) 2026 Scalicon Inc.
-%% SPDX-License-Identifier: MIT
+%% Copyright (c) 2026 SCALICON INC.
+%% SPDX-License-Identifier: Apache-2.0
 
 -mode(compile).
 

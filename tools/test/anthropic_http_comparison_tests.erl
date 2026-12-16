@@ -1,5 +1,5 @@
-%% Copyright (c) 2026 Scalicon Inc.
-%% SPDX-License-Identifier: MIT
+%% Copyright (c) 2026 SCALICON INC.
+%% SPDX-License-Identifier: Apache-2.0
 
 -module(anthropic_http_comparison_tests).
 

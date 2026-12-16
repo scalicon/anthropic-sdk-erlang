@@ -59,3 +59,7 @@ Beta resource APIs and many other Python SDK APIs are still pending.
 - [Overview](docs/README.md) and [API reference](docs/API.md)
 - [Examples](examples)
 - [Contributing, build and test instructions](CONTRIBUTING.md): `rebar3 compile`, `rebar3 ct`, `rebar3 check`
+
+## License
+
+[Apache License 2.0](LICENSE)
