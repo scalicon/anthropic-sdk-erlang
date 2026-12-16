@@ -1,65 +1,76 @@
-# anthropic-sdk-erlang
+# Anthropic SDK for Erlang
 
-See the [Python to Erlang API mapping](docs/PYTHON-ERLANG-API-MAPPING.md) for the corresponding pinned Python definitions.
-
-An Erlang/OTP SDK for the Anthropic API with buffered Messages, streaming, and
-Message Batches. HTTP transport uses Gun and Cowlib.
-
-Requires Erlang/OTP 27 or later.
-
-## Quick start
-
-Add the SDK to the `deps` of your `rebar.config`:
-
-```erlang
-{deps, [
-    {anthropic, {git, "https://github.com/scalicon/anthropic-sdk-erlang.git", {branch, "main"}}}
-]}.
-```
-
-Set `ANTHROPIC_API_KEY` through your environment or secret manager. Start
-`rebar3 shell` from your project and run:
-
-```erlang
-{ok, _} = application:ensure_all_started(anthropic),
-case anthropic_client:new(#{}) of
-    {ok, Client} ->
-        try
-            case anthropic_client_messages:create(Client, #{
-                model => <<"claude-haiku-4-5-20251001">>,
-                max_tokens => 32,
-                messages => [#{role => <<"user">>, content => <<"What is 2+2?">>}]
-            }) of
-                {ok, Message} -> io:format("~p~n", [maps:get(<<"content">>, Message)]);
-                {error, Reason} -> io:format("Request failed: ~p~n", [Reason])
-            end
-        after
-            ok = anthropic_client:close(Client)
-        end;
-    {error, Reason} ->
-        io:format("Client setup failed: ~p~n", [Reason])
-end.
-```
-
-The Client owns a supervised context. Close it when finished, including when a
-request or stream fails. Closing a stream releases that request. Closing any
-Client view closes the shared context. See [Client options and lifecycle](docs/API.md#anthropic_clientnew1).
-
-## What is implemented
-
-- `anthropic_client_messages:create/2`: the Messages API, with `stream => true` for raw server-sent events.
-- `anthropic_client_messages:stream/2`: a message stream with text, tool-input and final-message helpers.
-- Generic HTTP methods with explicit metadata mode, and bounded SDK retries.
-- Redirects are never followed; TLS verification can use your own CA file.
-
-Beta resource APIs and many other Python SDK APIs are still pending.
+Access the [Anthropic API](https://platform.claude.com/docs/en/api/overview) from
+Erlang applications. Requires Erlang/OTP 27 or later.
 
 ## Documentation
 
-- [Overview](docs/README.md) and [API reference](docs/API.md)
-- [Examples](examples)
-- [Contributing, build and test instructions](CONTRIBUTING.md): `rebar3 compile`, `rebar3 ct`, `rebar3 check`
+- [API reference](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/docs/API.md) for supported operations, options, and limitations
+- [Runnable examples](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/examples/README.md)
+- [Python to Erlang API mapping](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/docs/PYTHON-ERLANG-API-MAPPING.md)
 
-## License
+The SDK does not follow [HTTP redirects](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/docs/API.md#redirects).
+[Session Skills setup](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/docs/API.md#local-workspace-file-tools) supports ZIP,
+TAR, and TAR.GZ archives.
 
-[Apache License 2.0](LICENSE)
+## Installation
+
+These instructions are for the upcoming `0.1.0` release. The Hex package
+`anthropic_sdk_erlang` has yet to be published. The OTP application is
+`anthropic`.
+
+For rebar3, add the dependency to `rebar.config`:
+
+```erlang
+{deps, [
+    {anthropic, "0.1.0", {pkg, anthropic_sdk_erlang}}
+]}.
+```
+
+For Erlang.mk, add these lines before `include erlang.mk`:
+
+```makefile
+DEPS += anthropic
+dep_anthropic = hex 0.1.0 anthropic_sdk_erlang
+```
+
+For Mix, add this entry to `deps/0` in `mix.exs`:
+
+```elixir
+{:anthropic, "0.1.0", hex: :anthropic_sdk_erlang}
+```
+
+In a consuming Erlang application, add `anthropic` to the existing
+`applications` list in its `.app.src` file.
+
+## Usage
+
+```sh
+export ANTHROPIC_API_KEY="your-api-key"
+```
+
+For interactive use, start the application in your Erlang shell:
+
+```erlang
+{ok, _} = application:ensure_all_started(anthropic).
+```
+
+```erlang
+{ok, Client} = anthropic_client:new(#{
+    api_key => os:getenv("ANTHROPIC_API_KEY") % Default; this option can be omitted.
+}),
+{ok, Message} = anthropic_client_messages:create(Client, #{
+    model => <<"claude-haiku-4-5-20251001">>,
+    max_tokens => 32,
+    messages => [#{role => <<"user">>, content => <<"What is 2+2?">>}]
+}),
+io:format("~p~n", [maps:get(<<"content">>, Message)]),
+ok = anthropic_client:close(Client).
+```
+
+In production, handle errors and ensure the Client closes even when a request
+fails. See [Client options and lifecycle](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/docs/API.md#anthropic_clientnew1).
+
+## License and security
+
+[Apache License 2.0](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/LICENSE) · [Reporting vulnerabilities](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/SECURITY.md)
