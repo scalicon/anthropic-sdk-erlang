@@ -9,7 +9,7 @@
 Client configuration for the Anthropic API.
 """.
 
--export([new/1, auth_header/1, default_headers/1]).
+-export([new/0, new/1, auth_header/1, default_headers/1]).
 -export([config/1, snapshot/2, request_total/2, without_profile_header/1]).
 -export([
     start_link/2, init/1, handle_call/3, handle_cast/2, handle_info/2, format_status/1, terminate/2
@@ -128,6 +128,11 @@ Client configuration for the Anthropic API.
     anthropic_workspace_id => string(),
     cacertfile => file:filename() | undefined
 }.
+
+-doc "Equivalent to new(#{}).".
+-spec new() -> {ok, client()} | {error, binary()}.
+new() ->
+    new(#{}).
 
 -doc """
 Starts a supervised Client context and returns an opaque handle.

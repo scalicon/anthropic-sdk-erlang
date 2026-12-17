@@ -1,119 +1,148 @@
-# Anthropic SDK for Erlang
+# Anthropic SDK for Erlang documentation
 
-The Anthropic SDK for Erlang provides access to the [Claude API](https://platform.claude.com/docs/en/api/overview) from Erlang applications. Its client configuration follows the official [Claude SDK for Python](PYTHON-ERLANG-API-MAPPING.md#client).
+Start with the [Quickstart](first-steps/quickstart.md). Use the [API reference](API.md) for native SDK contracts, the [Python mapping](PYTHON-ERLANG-API-MAPPING.md) for pinned source definitions, and the [runnable examples](../examples/README.md) for complete scenarios.
 
-## Requirements
+## First steps
 
-Erlang/OTP 27 or later. OTP 26 and earlier are not supported. The SDK uses Gun and Cowlib for HTTP. Start the `anthropic` application before creating a Client:
+- [Quickstart](first-steps/quickstart.md)
+- [Connect to the API](first-steps/authentication.md)
 
-```erlang
-{ok, _} = application:ensure_all_started(anthropic).
-```
+## Building with Claude
 
-## Usage
+- [Features overview](building-with-claude/overview.md)
+- [Using the Messages API](building-with-claude/messages.md)
+- [Stop reasons and fallback](building-with-claude/stop-reasons.md)
+- [Refusals and fallback](building-with-claude/fallbacks.md#refusals-and-fallback)
+- [Fallback credit](building-with-claude/fallbacks.md#fallback-credit)
+- [Text watermark](building-with-claude/text-watermark.md)
 
-`anthropic_client_messages:create/2` is the equivalent of `client.messages.create` in the [Python SDK](PYTHON-ERLANG-API-MAPPING.md#messages).
+## Model capabilities
 
-Follow the [quick start](../README.md#quick-start) to create and close a Client, send a buffered Messages request and handle its result. See the [API reference](API.md) for authentication precedence, typed options and error shapes.
+- [Task budgets (beta)](model-capabilities/task-budgets.md)
+- [Fast mode](model-capabilities/fast-mode.md)
+- [Structured outputs](model-capabilities/structured-outputs.md)
+- [Citations](model-capabilities/citations.md)
+- [Streaming Messages](model-capabilities/streaming.md)
+- [Batch processing](model-capabilities/batch-processing.md)
+- [Search results](model-capabilities/search-results.md)
+- [Streaming refusals](building-with-claude/fallbacks.md#streaming-refusals)
+- [Multilingual support](model-capabilities/multilingual.md)
+- [Embeddings](model-capabilities/embeddings.md)
+- [Effort](model-capabilities/thinking.md#effort)
+- [Thinking](model-capabilities/thinking.md#extended-thinking)
 
-## Message batches
+## Tools
 
-`anthropic_client_messages_batches` is the equivalent of `client.messages.batches` in the [Python SDK](PYTHON-ERLANG-API-MAPPING.md#message-batches). A batch takes many Messages requests, each with a `custom_id` and the same `params` as `anthropic_client_messages:create/2`:
+- [Overview](tools/overview.md#overview)
+- [How tool use works](tools/overview.md#how-tool-use-works)
+- [Tutorial: Build a tool-using agent](tools/tutorial.md)
+- [Define tools](tools/function-tools.md#define-tools)
+- [Handle tool calls](tools/function-tools.md#handle-tool-calls)
+- [Parallel tool use](tools/parallel-tool-use.md)
+- [Tool runner (SDK)](tools/tool-runner.md)
+- [Strict tool use](tools/strict-tool-use.md)
+- [Server tools](tools/server-tools.md)
+- [Web search tool](tools/web-search.md)
+- [Web fetch tool](tools/web-fetch.md)
+- [Code execution tool](tools/code-execution.md)
+- [Advisor tool](tools/advisor.md)
+- [Tool search tool](tools/tool-search.md)
+- [Memory tool](tools/memory.md)
+- [Bash tool](tools/bash.md)
+- [Text editor tool](tools/workspace.md)
+- [Browser and computer use (SDK)](tools/browser-and-computer.md#browser-and-computer-toolsets)
+- [Computer use tool](tools/browser-and-computer.md#computer-use-tool)
+- [Browser use tool](tools/browser-and-computer.md#browser-use-tool)
+- [Troubleshooting](tools/troubleshooting.md)
+- [Async tools](tools/async-tools.md)
 
-```erlang
-{ok, #{<<"id">> := BatchId}} = anthropic_client_messages_batches:create(Client, #{
-    requests => [
-        #{custom_id => <<"my-first-request">>,
-          params => #{model => <<"claude-haiku-4-5-20251001">>,
-                      max_tokens => 1024,
-                      messages => [#{role => <<"user">>, content => <<"Hello, world">>}]}},
-        #{custom_id => <<"my-second-request">>,
-          params => #{model => <<"claude-haiku-4-5-20251001">>,
-                      max_tokens => 1024,
-                      messages => [#{role => <<"user">>, content => <<"Hi again, friend">>}]}}
-    ]
-}).
-```
+## Tool infrastructure
 
-Once the batch has been processed, which `retrieve/2` shows with `processing_status` `<<"ended">>`, read the results with `results/2`:
+- [Tool reference](tools/reference.md)
+- [Manage tool context](tool-infrastructure/context.md)
+- [Tool combinations](tool-infrastructure/combinations.md)
+- [Tool use with prompt caching](context-management/prompt-caching.md#tool-use-with-prompt-caching)
+- [Programmatic tool calling](tool-infrastructure/programmatic-tool-calling.md)
+- [Fine-grained tool streaming](tool-infrastructure/fine-grained-streaming.md)
 
-```erlang
-{ok, #{<<"processing_status">> := <<"ended">>}} =
-    anthropic_client_messages_batches:retrieve(Client, BatchId),
-{ok, Results} = anthropic_client_messages_batches:results(Client, BatchId),
-[io:format("~s: ~p~n", [Id, maps:get(<<"content">>, Message)])
- || #{<<"custom_id">> := Id,
-      <<"result">> := #{<<"type">> := <<"succeeded">>, <<"message">> := Message}} <- Results].
-```
+## Context management
 
-`list/1,2`, `cancel/2` and `delete/2` complete the API. See [Message batches](API.md#message-batches) in the API reference.
+- [Context windows](context-management/overview.md)
+- [Context editing](context-management/context-editing.md)
+- [Prompt caching](context-management/prompt-caching.md)
+- [Message threads](context-management/message-threads.md)
+- [Mid-conversation messages](context-management/mid-conversation-messages.md)
+- [Build an orchestration mode](context-management/orchestration.md)
+- [Cache diagnostics](context-management/cache-diagnostics.md)
+- [Token counting](context-management/token-counting.md)
+- [Compaction](context-management/compaction.md)
 
-## TLS
+## Working with files
 
-Requests to `https://api.anthropic.com` are verified with the trust store of the operating system. Nothing needs to be configured.
+- [Files API](working-with-files/files-api.md)
+- [PDF support](working-with-files/pdf.md)
+- [Images and vision](working-with-files/images.md)
 
-A private CA or a corporate TLS proxy needs `cacertfile`:
+## Skills
 
-```erlang
-{ok, Client} = anthropic_client:new(#{
-    cacertfile => "/etc/ssl/certs/corporate-ca.pem"
-}).
-```
+- [Overview](skills/overview.md#overview)
+- [Quickstart](skills/getting-started.md)
+- [Best practices](skills/overview.md#best-practices)
+- [Skills for enterprise](skills/overview.md#skills-for-enterprise)
+- [Skills in the API](skills/api.md)
 
-See [Server certificate verification](API.md#server-certificate-verification).
+## MCP
 
-## Streaming
+- [Remote MCP servers](mcp/remote-servers.md#remote-mcp-servers)
+- [MCP connector](mcp/remote-servers.md#mcp-connector)
 
-With streaming, the answer arrives in small parts while it is being written, so you can show the first words long before the message is finished. `anthropic_client_messages:stream/2` is the equivalent of `client.messages.stream` in the [Python SDK](PYTHON-ERLANG-API-MAPPING.md#stream-operations):
+## MCP tunnels
 
-```erlang
-{ok, Stream} = anthropic_client_messages:stream(Client, #{
-    model => <<"claude-haiku-4-5-20251001">>,
-    max_tokens => 1024,
-    messages => [#{role => <<"user">>, content => <<"Write a haiku about Erlang.">>}]
-}),
+- [Overview](mcp/tunnels.md#overview)
+- [Claude Platform](mcp/tunnels.md#claude-platform)
+- [Claude Enterprise](mcp/tunnels.md#claude-enterprise)
 
-%% Print each piece of text as it arrives.
-Print = fun(Text, ok) -> io:format("~ts", [Text]), ok end,
-try
-    anthropic_message_stream:text_stream(Print, ok, Stream)
-after
-    ok = anthropic_message_stream:close(Stream)
-end.
-```
+## OpenTelemetry
 
-To get the raw events of the API instead, pass `stream => true` to `anthropic_client_messages:create/2`, the equivalent of `client.messages.create(stream=True)`, and read them with `anthropic_stream:next/1`. Close the Client separately after its last stream or request. A complete program is in [`examples/messages_stream.erl`](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/examples/messages_stream.erl).
+- [Overview](observability/overview.md)
+- [Get Anthropic SDK spans](observability/tracing.md)
+- [Get Claude API spans](observability/api-spans.md)
 
-See [Streaming](API.md#streaming) for a step-by-step guide, the events, tool calls, extended thinking, errors and timeouts.
+## Claude on cloud platforms
 
-## Python SDK equivalents
+- [Amazon Bedrock (mantle)](cloud-platforms/bedrock.md#amazon-bedrock-mantle)
+- [Amazon Bedrock (runtime)](cloud-platforms/bedrock.md#amazon-bedrock-runtime)
+- [Claude Platform on AWS](cloud-platforms/claude-platform-on-aws.md)
+- [Microsoft Foundry](cloud-platforms/foundry.md)
+- [Google Cloud](cloud-platforms/google-cloud.md)
 
-If you know the [Python SDK](PYTHON-ERLANG-API-MAPPING.md#client), this table shows where each call lives in Erlang.
+## Native SDK reference
 
-| Python | Erlang | Notes |
-|--------|--------|-------|
-| `anthropic.Anthropic(api_key=..., base_url=..., max_retries=...)` | [`anthropic_client:new/1`](API.md#anthropic_clientnew1) | Options are a map: `api_key`, `base_url`, `connect_timeout`, `recv_timeout`, `max_retries`. |
-| `client.messages.create(...)` | [`anthropic_client_messages:create/2`](API.md#anthropic_client_messagescreate2) | Parameters are a map with atom keys. The message is a map with binary keys. |
-| `client.messages.create(..., stream=True)` | `anthropic_client_messages:create(Client, Params#{stream => true})` | Returns an `anthropic_stream:stream()` of raw events. |
-| `client.messages.stream(...)` | [`anthropic_client_messages:stream/2`](API.md#anthropic_client_messagesstream2) | Returns an `anthropic_message_stream:stream()`. |
-| `for event in stream` (raw stream) | [`anthropic_stream:next/1`](API.md#anthropic_streamnext1) | Returns `{ok, Event, Stream}`, then `eos`. |
-| `for event in stream` (message stream) | [`anthropic_message_stream:next/1`](API.md#anthropic_message_streamnext1) | Raw and derived events. |
-| `stream.text_stream` | [`anthropic_message_stream:text_stream/3`](API.md#anthropic_message_streamtext_stream3) | Takes a fold function and an accumulator. |
-| `stream.get_final_message()` | [`anthropic_message_stream:get_final_message/1`](API.md#anthropic_message_streamget_final_message1) | |
-| `stream.get_final_text()` | [`anthropic_message_stream:get_final_text/1`](API.md#anthropic_message_streamget_final_text1) | |
-| `stream.current_message_snapshot` | [`anthropic_message_stream:current_message_snapshot/1`](API.md#anthropic_message_streamcurrent_message_snapshot1) | |
-| `stream.close()` | [`anthropic_stream:close/1`](API.md#anthropic_streamclose1), [`anthropic_message_stream:close/1`](API.md#anthropic_message_streamclose1) | |
-| `except anthropic.APIError` | `{error, Reason}` | Nothing is raised. HTTP errors are `{error, {http_error, #{status, request_id, body}}}`. |
+- [Client configuration and lifecycle](reference/client.md)
+- [Concurrent requests](reference/concurrency.md)
+- [Errors and retries](reference/errors.md)
+- [Limits of the SDK](reference/limitations.md)
+- [Models and serialization](reference/models-and-serialization.md)
+- [Multipart requests](reference/multipart.md)
+- [Pagination](reference/pagination.md)
+- [Request options](reference/request-options.md)
+- [Resource directory](reference/resources.md)
+- [Raw Response and Body](reference/response-and-body.md)
+- [Streaming reference](reference/streaming.md)
+- [Webhooks](reference/webhooks.md)
 
-The streaming differences are listed in [Differences from the Python SDK](API.md#differences-from-the-python-sdk).
+## Managed Agents
 
-## Documentation
+- [Managed Agents](managed-agents/overview.md)
+- [Managed Sessions and tools](managed-agents/sessions.md)
+- [Environment workers](managed-agents/workers.md)
 
-- [API reference](API.md): options, types, defaults, parameters, the response, errors and streaming.
-- Generic HTTP and data: [models and serialization](API.md#model-projection-options), [raw Response and lazy Body](API.md#generic-raw-and-body-responses), [limits](API.md#body-and-upload-limits), [Page](API.md#generic-page), [multipart](API.md#multipart-requests).
-- [Pinned Python to Erlang mapping](PYTHON-ERLANG-API-MAPPING.md)
-- [Examples](../examples): complete programs to run.
-- [Batch processing guide](https://platform.claude.com/docs/en/build-with-claude/batch-processing)
-- [Python SDK documentation](PYTHON-ERLANG-API-MAPPING.md#client)
-- [Authentication](https://platform.claude.com/docs/en/manage-claude/authentication)
-- [Claude API reference](https://platform.claude.com/docs/en/api/overview)
+## Application helpers
+
+- [Local MCP adapters](mcp/local-adapters.md)
+
+## Related documentation
+
+- [Claude documentation](https://platform.claude.com/docs/en/get-started)
+- [API reference](API.md)
+- [Runnable examples](../examples/README.md)

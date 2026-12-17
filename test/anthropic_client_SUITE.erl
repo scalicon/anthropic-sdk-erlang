@@ -32,6 +32,7 @@ value under test; `end_per_testcase/2` restores the saved value.
     groups/0,
     init_per_suite/1,
     init_per_testcase/2,
+    new_defaults/1,
     opts_invalid/1,
     opts_valid/1
 ]).
@@ -51,6 +52,7 @@ groups() ->
             api_key_from_opts,
             api_key_from_os_env,
             api_key_opts_over_os_env,
+            new_defaults,
             opts_valid
         ]},
         {client_failure, [], [
@@ -109,6 +111,27 @@ api_key_from_opts(_) ->
 api_key_from_os_env(_) ->
     {ok, Client} = anthropic_client:new(#{}),
     ?assertEqual({"authorization", "Bearer sk-ant-os-env"}, anthropic_client:auth_header(Client)).
+
+-doc "Compare both constructors with the same environment and reject the same malformed key.".
+-spec new_defaults(list()) -> ok.
+new_defaults(_) ->
+    true = os:putenv("ANTHROPIC_API_KEY", "sk-ant-defaults"),
+    {ok, Short} = anthropic_client:new(),
+    {ok, Explicit} = anthropic_client:new(#{}),
+    ShortConfig = anthropic_client:config(Short),
+    ExplicitConfig = anthropic_client:config(Explicit),
+    ExplicitContext = maps:get(client_context, ExplicitConfig),
+    ShortContext = maps:get(client_context, ShortConfig),
+    ?assertNotEqual(ExplicitContext, ShortContext),
+    ?assertEqual(
+        maps:remove(client_context, ExplicitConfig), maps:remove(client_context, ShortConfig)
+    ),
+    ?assertEqual(anthropic_client:auth_header(Explicit), anthropic_client:auth_header(Short)),
+    ok = anthropic_client:close(Short),
+    ok = anthropic_client:close(Explicit),
+    true = os:putenv("ANTHROPIC_API_KEY", "invalid key"),
+    {error, Reason} = anthropic_client:new(#{}),
+    ?assertEqual({error, Reason}, anthropic_client:new()).
 
 %% api_key in Opts wins over the OS environment.
 -doc "api_key in Opts wins over the OS environment.".

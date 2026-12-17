@@ -1,6 +1,6 @@
 # API reference
 
-See the [Python to Erlang API mapping](PYTHON-ERLANG-API-MAPPING.md) for the corresponding definitions in the pinned Anthropic Python SDK v2.18.0.
+For step-by-step guides, see the [documentation index](README.md). See the [Python to Erlang API mapping](PYTHON-ERLANG-API-MAPPING.md) for the corresponding definitions in the pinned Anthropic Python SDK v2.18.0.
 
 ## Contents
 
@@ -9,6 +9,14 @@ See the [Python to Erlang API mapping](PYTHON-ERLANG-API-MAPPING.md) for the cor
 - Resources: [Message Batches](#message-batches), [Models](#models), [Files and Skills](#files-and-skills), [User Profiles](#user-profiles), [Organization](#organization), [managed beta resources](#beta-managed-resources).
 - Helpers: [Webhooks](#webhooks), [Messages runner](#messages-tool-runner), [Session runner and work leases](#session-tools-and-work-leases), [local MCP adapters](#local-mcp-adapters), [workspace tools](#local-workspace-file-tools), [browser and computer](#browser-and-computer-toolsets), [Bash](#local-bash-session).
 - Shared mechanisms: [Model projections](#model-projection-options), [Raw and Body](#generic-raw-and-body-responses), [Page](#generic-page), [Multipart](#multipart-requests), [inline sources](#inline-base64-sources), [limits of this SDK](#limitations).
+
+## `anthropic_client:new/0`
+
+```erlang
+-spec new() -> {ok, anthropic_client:client()} | {error, binary()}.
+```
+
+Equivalent to `new(#{})`. Start the application once before constructing a Client. Use [Quickstart Setup](first-steps/quickstart.md#setup) for application integration.
 
 ## `anthropic_client:new/1`
 
@@ -130,7 +138,7 @@ The Python SDK equivalent is `client.messages.create`, see its [pinned definitio
 `Client` is the handle returned by `anthropic_client:new/1`. The client supplies credentials, the URL, the API version and the timeouts. `Params` holds only the request body.
 
 ```erlang
-{ok, Client} = anthropic_client:new(#{}),
+{ok, Client} = anthropic_client:new(),
 {ok, Message} = anthropic_client_messages:create(Client, #{
     model => <<"claude-haiku-4-5-20251001">>,
     max_tokens => 1024,
@@ -147,7 +155,7 @@ The Python SDK equivalent is `client.messages.create`, see its [pinned definitio
 | `model` | `binary()` | yes | The model that completes the prompt, for example `<<"claude-haiku-4-5-20251001">>`. |
 | `max_tokens` | `pos_integer()` | yes | Maximum number of tokens to generate. The model may stop before it reaches this number. Each model has its own maximum. |
 | `messages` | `[message_param()]` | yes | Input messages, see [Messages](#messages). |
-| `system` | `binary()` \| `[map()]` | no | System prompt: context and instructions for the model, such as a goal or a role. A list holds text blocks. There is no `system` role in `messages`. |
+| `system` | `binary()` \| `[map()]` | no | System prompt: context and instructions for the model, such as a goal or a role. A list holds text blocks. The pinned schema supports a mid-conversation system role with separate service placement and model constraints. |
 | `stop_sequences` | `[binary()]` | no | Custom strings that make the model stop. When one is generated, `stop_reason` is `<<"stop_sequence">>` and `stop_sequence` holds the match. |
 | `stream` | `boolean()` | no | Receive the answer as a stream of server-sent events, see [Streaming](#streaming). With `true` the result is a stream to read the events from. Default `false`. |
 | `tools` | `[map()]` | no | Definitions of tools the model may use. Each client tool has `name`, `description` and `input_schema` (a JSON schema). The model answers with `tool_use` blocks. |
@@ -168,7 +176,7 @@ Keys that are not listed are sent in the body unchanged. Nested values (`thinkin
 
 Each element of `messages` is `#{role := binary(), content := binary() | [map()]}`.
 
-- `role` is `<<"user">>` or `<<"assistant">>`. The model works on alternating `user` and `assistant` turns. Consecutive turns with the same role are merged into one.
+- Ordinary turns use `<<"user">>` or `<<"assistant">>`. The model works on alternating `user` and `assistant` turns. Consecutive turns with the same role are merged into one.
 - `content` is a binary or a list of content blocks, each with a `type`. A binary is shorthand for one block `#{type => <<"text">>, text => Binary}`, so these two messages are equivalent:
 
 ```erlang
@@ -560,20 +568,20 @@ end.
 
 #### Print the text and keep the message
 
-With `Client` and `Params` already bound, run this shell snippet. The final accessor can use the original handle because the owner retains the terminal outcome:
+The owner can print text, read the terminal result from the same typed handle, then close.
 
 ```erlang
-{ok, Stream} = anthropic_client_messages:stream(Client, Params),
-Print = fun(Text, ok) -> io:format("~ts", [Text]), ok end,
-try
-    {ok, ok} = anthropic_message_stream:text_stream(Print, ok, Stream),
-    anthropic_message_stream:get_final_message(Stream)
-after
-    _ = anthropic_message_stream:close(Stream)
-end.
-```
+-module(stream_text_guide).
+-export([run/2]).
 
-In production, record or handle a failed close separately so it does not replace the primary error.
+run(Client, Params) ->
+    {ok, Stream} = anthropic_client_messages:stream(Client, Params),
+    Print = fun(Text, ok) -> io:format("~ts", [Text]), ok end,
+    {ok, ok} = anthropic_message_stream:text_stream(Print, ok, Stream),
+    Result = anthropic_message_stream:get_final_message(Stream),
+    ok = anthropic_message_stream:close(Stream),
+    Result.
+```
 
 In [messages_stream.erl](https://github.com/scalicon/anthropic-sdk-erlang/blob/main/examples/messages_stream.erl), `run/0` prints text and completed blocks, and `run_final/0` calls the final Message accessor directly.
 
@@ -582,29 +590,29 @@ In [messages_stream.erl](https://github.com/scalicon/anthropic-sdk-erlang/blob/m
 When the model calls a tool, the input of the call arrives in pieces of JSON. You don't have to join them: the derived `content_block_stop` event carries the whole block, with `input` already decoded into a map.
 
 ```erlang
-Tools = [#{
-    name => <<"get_weather">>,
-    description => <<"Get the current weather in a city">>,
-    input_schema => #{
-        type => <<"object">>,
-        properties => #{city => #{type => <<"string">>}},
-        required => [<<"city">>]
-    }
-}],
-{ok, Stream} = anthropic_client_messages:stream(Client, #{
-    model => <<"claude-haiku-4-5-20251001">>,
-    max_tokens => 1024,
-    tools => Tools,
-    messages => [#{role => <<"user">>, content => <<"What is the weather in Lviv?">>}]
-}),
-CallsResult = tool_calls(Stream, []),
-ok = anthropic_message_stream:close(Stream),
-{ok, Calls} = CallsResult.
-```
+-module(stream_tool_calls_guide).
+-export([run/1]).
 
-Place the helper in the same module as the calling function:
+run(Client) ->
+    Tools = [#{
+        name => <<"get_weather">>,
+        description => <<"Get the current weather in a city">>,
+        input_schema => #{
+            type => <<"object">>,
+            properties => #{city => #{type => <<"string">>}},
+            required => [<<"city">>]
+        }
+    }],
+    {ok, Stream} = anthropic_client_messages:stream(Client, #{
+        model => <<"claude-haiku-4-5-20251001">>,
+        max_tokens => 1024,
+        tools => Tools,
+        messages => [#{role => <<"user">>, content => <<"What is the weather in Lviv?">>}]
+    }),
+    CallsResult = tool_calls(Stream, []),
+    ok = anthropic_message_stream:close(Stream),
+    CallsResult.
 
-```erlang
 %% Collects every tool call of the answer.
 tool_calls(Stream, Calls) ->
     case anthropic_message_stream:next(Stream) of
@@ -633,7 +641,7 @@ Run the tool, then send its result back in a new request. The [tool use guide](h
 
 #### Extended thinking
 
-With [extended thinking](https://platform.claude.com/docs/en/build-with-claude/extended-thinking), the stream can yield `thinking` events before `text` events. Choose a configuration that the selected model supports. See the service's model-specific guidance before using legacy manual mode.
+With [extended thinking](https://platform.claude.com/docs/en/build-with-claude/thinking), the stream can yield `thinking` events before `text` events. Choose a configuration that the selected model supports. See the service's model-specific guidance before using legacy manual mode.
 
 | Mode | Params value | Budget |
 |---|---|---|
@@ -641,21 +649,20 @@ With [extended thinking](https://platform.claude.com/docs/en/build-with-claude/e
 | Manual | `#{type => <<"enabled">>, budget_tokens => N}` | Use at least 1024 tokens and keep the budget below `max_tokens`. Supported only on compatible models. |
 | Disabled | `#{type => <<"disabled">>}` | No thinking budget. |
 
-See the runnable [adaptive streaming example](../examples/README.md#thinking_streamerl). Use a model that supports adaptive thinking in this fragment. The helper consumes thinking and text events:
-
 ```erlang
-{ok, Stream} = anthropic_client_messages:stream(Client, Params#{
-    max_tokens => 4096,
-    thinking => #{type => <<"adaptive">>}
-}),
-ThinkingResult = print_thinking(Stream),
-ok = anthropic_message_stream:close(Stream),
-ThinkingResult.
-```
+-module(thinking_guide).
+-export([run/2]).
 
-Place the helper in the same module as the calling function:
+run(Client, Prompt) ->
+    {ok, Stream} = anthropic_client_messages:stream(Client, #{
+        model => <<"claude-sonnet-5-5">>, max_tokens => 4096,
+        thinking => #{type => <<"adaptive">>},
+        messages => [#{role => <<"user">>, content => Prompt}]
+    }),
+    Result = print_thinking(Stream),
+    ok = anthropic_message_stream:close(Stream),
+    Result.
 
-```erlang
 print_thinking(Stream) ->
     case anthropic_message_stream:next(Stream) of
         {ok, #{type := thinking, thinking := Thinking}, Next} ->
@@ -891,21 +898,7 @@ ok = anthropic_message_stream:close(Stream),
 CountResult.
 ```
 
-If `Fun` raises, the stream is closed and the exception reaches the caller with its class, reason and stacktrace. For a still-open stream, `Fun` can also stop the answer early with `throw/1`. Close explicitly on the normal path:
-
-```erlang
-Limit = fun(_Text, N) when N >= 100 -> throw(too_long);
-           (Text, N) -> io:format("~ts", [Text]), N + 1
-        end,
-try anthropic_message_stream:text_stream(Limit, 0, Stream) of
-    {ok, _Pieces} -> complete;
-    {error, Reason} -> {error, Reason}
-catch
-    throw:too_long -> cut_off
-after
-    _ = anthropic_message_stream:close(Stream)
-end.
-```
+If the callback raises, the stream closes and the caller receives the original exception. Close the handle explicitly after a normal result.
 
 `text_stream/3` returns only the accumulator, not the message. To get both, see [Print the text and keep the message](#print-the-text-and-keep-the-message).
 
@@ -1243,7 +1236,7 @@ Execute only commands the application trusts. Bash uses the BEAM account's permi
 
 ## Message batches
 
-The `anthropic_client_messages_batches` module sends many Messages requests at once for asynchronous processing, at half the token cost. It is the equivalent of `client.messages.batches` in the [Python SDK](PYTHON-ERLANG-API-MAPPING.md#message-batches). See the [batch processing guide](https://platform.claude.com/docs/en/build-with-claude/batch-processing).
+The `anthropic_client_messages_batches` module sends many Messages requests at once for asynchronous processing. It is the equivalent of `client.messages.batches` in the [Python SDK](PYTHON-ERLANG-API-MAPPING.md#message-batches). See the [batch processing guide](https://platform.claude.com/docs/en/build-with-claude/batch-processing).
 
 The flow is create, poll, collect:
 
@@ -1252,7 +1245,7 @@ The flow is create, poll, collect:
 3. `results/2` returns one result per request.
 
 ```erlang
-{ok, Client} = anthropic_client:new(#{}),
+{ok, Client} = anthropic_client:new(),
 {ok, #{<<"id">> := BatchId}} = anthropic_client_messages_batches:create(Client, #{
     requests => [
         #{custom_id => <<"my-first-request">>,
@@ -1592,7 +1585,7 @@ Use `by_alias`, `include`, `exclude`, `exclude_defaults`, `exclude_unset` and `e
 | `anthropic_model:model_dump/2` | `{ok, JsonValue}`. With `#{}`, emits canonical names and includes defaults. |
 | `anthropic_model:to_map/2` | `{ok, JsonValue}`, which can also be a scalar or array. Defaults to `by_alias => true, exclude_unset => true`. |
 | `anthropic_model:model_dump_json/2`, `anthropic_model:to_json/2` | `{ok, Utf8Binary}`, with the corresponding dump or wire options. |
-| `anthropic_serialization:serialize/3` | Takes an ID, input and `#{location := body | query, validation => strict | tolerant}`. Returns `{ok, JsonValue}` for the selected location; validation defaults to `strict`. Pass query outputs to the ordered query interface explicitly. |
+| `anthropic_serialization:serialize/3` | Takes an ID, input and `#{location := body \| query, validation => strict \| tolerant}`. Returns `{ok, JsonValue}` for the selected location; validation defaults to `strict`. Pass query outputs to the ordered query interface explicitly. |
 | `anthropic_serialization:transform_schema/1` | Accepts a binary descriptor ID or a binary-keyed JSON Schema object. Returns `{ok, SchemaObject}` or `{error, {schema_error, Details}}`. It transforms structural children for structured output, including object properties and supported combinators. It rejects invalid schemas and applies graph/tree bounds. It does not parse model instances or send requests. |
 
 Dump and serialization failures return `{error, ModelError}`. Dump flags are booleans. The `include` and `exclude` maps accept `true` or another selector as the value of each canonical key or index. With `model_dump/2`, boolean flags default to `false`. An omitted selector applies no filter.
@@ -1630,16 +1623,18 @@ Request failures return `{error, Reason}`. Invalid options return `{error, {inva
 
 Keep `UpdatedResponse` to reuse the single cached target and value. The cache key includes the validation mode for model targets. If a value exceeds the cache budget, parsing succeeds without caching it. Alternate targets can replace the cache. A failed parse leaves the original Response usable for another target and does not perform I/O.
 
-With a Client and an endpoint that serves JSON at `/entity`:
+Use Models list to inspect a real buffered response. This function borrows its Client.
 
 ```erlang
-{ok, Raw} = anthropic_client:get(Client, #{path => <<"/entity">>, mode => raw}),
-#{status := 200} = anthropic_response:metadata(Raw),
-{ok, Decoded, UpdatedResponse} = anthropic_response:parse(Raw, json),
-{ok, Decoded, UpdatedResponse} = anthropic_response:parse(UpdatedResponse, json).
-```
+-module(models_raw_guide).
+-export([run/1]).
 
-The second match assumes the decoded value fits the cache. A complete Client lifecycle is in the [representations example](../examples/README.md#sdkrepresentationserl).
+run(Client) ->
+    {ok, Raw} = anthropic_client_models:list(Client, #{limit => 2}, #{mode => raw}),
+    #{status := 200} = anthropic_response:metadata(Raw),
+    {ok, Decoded, Updated} = anthropic_response:parse(Raw, json),
+    {Decoded, Updated}.
+```
 
 ### Lazy Body
 
@@ -1649,28 +1644,24 @@ The second match assumes the decoded value fits the cache. A complete Client lif
 | `anthropic_body:read/2` | `{ok, Bytes, NextBody}`, `eof`, or `{error, BodyError}`. Pass `default` or a maximum chunk size of 1–65,536 bytes. |
 | `anthropic_body:buffer/1` | `{ok, Response}` or `{error, BodyError}`. Requires an untouched Body and collects it under the buffer and bulk time limits. |
 | `anthropic_body:close/1` | `ok` when release is confirmed, or `{error, BodyError}`. Safe after successful EOF or close. |
-| `anthropic_body:fold_jsonl/3` | `{ok, Acc}` or `{error, {jsonl_error, Details}}`. Pulls records with `fun(Value, Acc) -> {cont, Acc1} | {halt, Acc1}`; halt closes the Body. |
+| `anthropic_body:fold_jsonl/3` | `{ok, Acc}` or `{error, {jsonl_error, Details}}`. Pulls records with `fun(Value, Acc) -> {cont, Acc1} \| {halt, Acc1}`; halt closes the Body. |
 
 Operate from the owner process and pass only `NextBody` to the next read. Older cursors cannot replay bytes. EOF ends consumption; closing early discards unread bytes. Owner death cancels the operation. Request `timeout.total_ms` governs through handoff. Consumption then uses the Body read timeout and, for bulk operations, a separate bulk deadline. There is no automatic retry after handoff.
 
 `BodyError` is `{body_error, #{reason := Reason, partial := Bytes, bytes_consumed := Count, cleanup := Cleanup}}` with optional observed `metadata`. Reasons include `stale_body`, `body_consumed`, `body_closed`, `invalid_body_owner`, `body_limit`, `timeout` and `cleanup_timeout`. A driver's failure can be reported as `{transport, Reason}`. `partial` holds available bytes for the failing operation, such as the collected prefix on buffer failure. The cleanup value is `confirmed`, `pending` or `unconfirmed`. Check it independently of the reason; a failed precondition can leave the Body open. JSONL error details include one-based `line`, `reason`, `partial => #{acc, records_delivered, bytes}` and `cleanup`.
 
-An untouched Body can be buffered and then parsed without a second request:
+Buffer and parse a Models list Body from its owner process.
 
 ```erlang
-{ok, Body} = anthropic_client:get(Client, #{path => <<"/entity">>, mode => lazy}),
-Result =
-    try
-        case anthropic_body:buffer(Body) of
-            {ok, Buffered} -> anthropic_response:parse(Buffered, json);
-            {error, _} = Error -> Error
-        end
-    catch
-        Class:Reason:Stack ->
-            _ = anthropic_body:close(Body),
-            erlang:raise(Class, Reason, Stack)
-    end,
-{Result, anthropic_body:close(Body)}.
+-module(models_body_guide).
+-export([run/1]).
+
+run(Client) ->
+    {ok, Body} = anthropic_client_models:list(Client, #{limit => 2}, #{mode => lazy}),
+    Buffered = anthropic_body:buffer(Body),
+    ok = anthropic_body:close(Body),
+    {ok, Raw} = Buffered,
+    anthropic_response:parse(Raw, json).
 ```
 
 To save a download, `anthropic_body:write_to_file/3` takes the Body, a destination and `#{overwrite => boolean(), total_ms => Milliseconds}`. Both options are optional. It writes to a temporary sibling and publishes the completed file after cleanup, refusing an existing destination by default. `overwrite => true` opts into atomic replacement. Success returns `{ok, #{path := Path, bytes_written := Count}}`. `anthropic_body:write_to_sink/2` accepts `#{ownership := owned | borrowed, write := Write, cancel := Cancel, close => Close}` and returns `{ok, #{bytes_written := Count}}`. `Write(Bytes, Context)` and `Cancel(Context)`/ `Close(Context)` return `ok | {error, atom()}`. Context contains `max_bytes`, `deadline_ms` (absolute monotonic milliseconds) and `cancelled` (zero-argument function). An owned sink requires `close`; a borrowed sink remains the caller's responsibility. Both functions can return `{error, {sink_error, #{reason := Reason, partial := #{bytes_written := Count}, cleanup := confirmed | unconfirmed}}}` with optional `partial_path` for a file.
@@ -1710,14 +1701,16 @@ A missing, null or empty cursor has no continuation. Reuse the same Client view 
 
 `PageError` is `{page_error, #{reason := Reason}}` with optional observed `metadata`. Reasons include `invalid_page`, `invalid_continuation`, `client_closed`, `{dispatch, Reason}`, and the fold's `cycle`, `page_limit` and `item_limit`. `Batches.list` still returns one decoded map.
 
-For a service that serves `/page` and then `/page?after_id=next`:
+Count models across a bounded number of pages.
 
 ```erlang
-{ok, First} = anthropic_client:get_api_list(Client, #{
-    request => #{method => get, path => <<"/page">>}, kind => cursor
-}),
-Count = fun(Page, Acc) -> {cont, Acc + length(anthropic_page:items(Page))} end,
-anthropic_page:fold_pages(First, #{'fun' => Count, acc => 0}, #{max_pages => 10}).
+-module(models_page_guide).
+-export([run/1]).
+
+run(Client) ->
+    {ok, First} = anthropic_client_models:list(Client, #{limit => 2}, #{mode => page}),
+    Count = fun(Page, Acc) -> {cont, Acc + length(anthropic_page:items(Page))} end,
+    anthropic_page:fold_pages(First, #{'fun' => Count, acc => 0}, #{max_pages => 10}).
 ```
 
 ## Multipart requests
@@ -1736,21 +1729,18 @@ Optional part fields are binary basename `filename`, binary `content_type` and `
 
 The callback context carries zero-based `attempt`, `max_bytes` (up to 65,536, zero for control callbacks), `deadline_ms` (absolute monotonic milliseconds) and a zero-argument `cancelled` predicate for the callback deadline. Callbacks run under monitored cancellation and can execute in different processes. An interrupted attempt calls `cancel`; the SDK closes owned producers on release and never closes borrowed ones. An upload containing a `never` producer disables retries. A replayable producer rewinds before a subsequent attempt; unconfirmed cleanup prevents replay. Producer failures return `{error, {producer_error, #{phase := Phase, reason := Reason, partial := #{bytes_sent := Count}, cleanup := Cleanup}}}`. An early HTTP error can retain its status/body with `upload_cleanup` recorded separately.
 
-For a multipart route that returns JSON:
+The Files resource selects the endpoint and constructs the multipart request. Generic multipart is also available for an explicitly configured custom API.
 
 ```erlang
-anthropic_client:post(Client, #{
-    path => <<"/upload">>,
-    body => #{multipart => [
-        #{name => <<"label">>, source => #{bytes => <<"fixture">>}},
-        #{name => <<"file">>, filename => <<"sample.bin">>,
-          content_type => <<"application/octet-stream">>,
-          source => #{bytes => <<0, 255>>}}
-    ]}
-}).
-```
+-module(upload_guide).
+-export([run/2]).
 
-This generic upload requires a route supplied by the caller. For the Files API, use [Files upload](#files-and-skills), which selects the route and builds the multipart body.
+run(Client, Path) ->
+    anthropic_client_files:upload(Client, #{
+        file => #{filename => <<"sample.pdf">>, content_type => <<"application/pdf">>,
+                  source => #{file => Path}}
+    }).
+```
 
 ## Concurrent Client calls
 
@@ -1813,6 +1803,147 @@ A structured result is `#{message := Message, parsed_output := Projections}`. Ea
 
 Final accessors use the [typed stream terminal cache](#rules-for-every-stream).
 
+## Resource exports
+
+The following catalog lists exported operation arities for resource modules. Parameter and result details for each binding are in the [Python to Erlang API mapping](PYTHON-ERLANG-API-MAPPING.md). Resource options and response modes in this reference apply where that operation supports them.
+
+| Module | Operations |
+|---|---|
+| `anthropic_client_beta_agents` | `archive/2`, `archive/3`, `create/2`, `create/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_agents_versions` | `list/2`, `list/3` |
+| `anthropic_client_beta_bedrock_agents` | `archive/2`, `archive/3`, `create/2`, `create/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_bedrock_agents_versions` | `list/2`, `list/3` |
+| `anthropic_client_beta_bedrock_memory_stores` | `archive/2`, `archive/3`, `create/2`, `create/3`, `delete/2`, `delete/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_bedrock_memory_stores_memories` | `create/2`, `create/3`, `delete/2`, `delete/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_bedrock_memory_stores_memory_versions` | `list/2`, `list/3`, `redact/2`, `redact/3`, `retrieve/2`, `retrieve/3` |
+| `anthropic_client_beta_bedrock_sessions` | `archive/2`, `archive/3`, `create/2`, `create/3`, `delete/2`, `delete/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_bedrock_sessions_events` | `list/2`, `list/3`, `send/2`, `send/3`, `stream/2`, `stream/3` |
+| `anthropic_client_beta_bedrock_sessions_threads` | `archive/2`, `archive/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3` |
+| `anthropic_client_beta_bedrock_sessions_threads_events` | `list/2`, `list/3`, `stream/2`, `stream/3` |
+| `anthropic_client_beta_compliance_review_cases` | `list/2`, `list/3`, `respond/2`, `respond/3`, `retrieve/2`, `retrieve/3` |
+| `anthropic_client_beta_compliance_review_items` | `retrieve/2`, `retrieve/3` |
+| `anthropic_client_beta_compliance_review_notices` | `list/2`, `list/3` |
+| `anthropic_client_beta_deployment_runs` | `list/2`, `list/3`, `retrieve/2`, `retrieve/3` |
+| `anthropic_client_beta_deployments` | `archive/2`, `archive/3`, `pause/2`, `pause/3`, `retrieve/2`, `retrieve/3`, `run/2`, `run/3`, `unpause/2`, `unpause/3`, `create/2`, `create/3`, `list/2`, `list/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_dreams` | `archive/2`, `archive/3`, `cancel/2`, `cancel/3`, `create/2`, `create/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3` |
+| `anthropic_client_beta_environments` | `archive/2`, `archive/3`, `create/2`, `create/3`, `delete/2`, `delete/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_environments_work` | `ack/2`, `ack/3`, `heartbeat/2`, `heartbeat/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `stats/2`, `stats/3`, `stop/2`, `stop/3`, `update/2`, `update/3`, `poll/2`, `poll/3`, `poller/2`, `poller/3`, `worker/2`, `worker/3` |
+| `anthropic_client_beta_files` | `list/2`, `list/3`, `retrieve_metadata/2`, `retrieve_metadata/3`, `delete/2`, `delete/3`, `download/2`, `download/3`, `upload/2`, `upload/3` |
+| `anthropic_client_beta_memory_stores` | `archive/2`, `archive/3`, `delete/2`, `delete/3`, `retrieve/2`, `retrieve/3`, `create/2`, `create/3`, `update/2`, `update/3`, `list/2`, `list/3` |
+| `anthropic_client_beta_memory_stores_memories` | `create/2`, `create/3`, `delete/2`, `delete/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3`, `list/2`, `list/3` |
+| `anthropic_client_beta_memory_stores_memory_versions` | `redact/2`, `redact/3`, `retrieve/2`, `retrieve/3`, `list/2`, `list/3` |
+| `anthropic_client_beta_messages` | `create/2`, `create/3`, `count_tokens/2`, `count_tokens/3`, `parse/2`, `parse/3`, `stream/2`, `stream/3`, `wire_params/1`, `thread/2`, `thread/3`, `tool_runner/2`, `tool_runner/3` |
+| `anthropic_client_beta_messages_batches` | `create/2`, `create/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `delete/2`, `delete/3`, `cancel/2`, `cancel/3`, `results/2`, `results/3` |
+| `anthropic_client_beta_models` | `list/2`, `list/3`, `retrieve/2`, `retrieve/3` |
+| `anthropic_client_beta_organization` | `retrieve/2`, `retrieve/3` |
+| `anthropic_client_beta_organization_analytics_apps_chat_projects` | `list/2`, `list/3` |
+| `anthropic_client_beta_organization_analytics_artifacts` | `list/2`, `list/3` |
+| `anthropic_client_beta_organization_analytics_connectors` | `list/2`, `list/3` |
+| `anthropic_client_beta_organization_analytics_cost` | `list/2`, `list/3` |
+| `anthropic_client_beta_organization_analytics_cost_report` | `list/2`, `list/3` |
+| `anthropic_client_beta_organization_analytics_plugins` | `list/2`, `list/3` |
+| `anthropic_client_beta_organization_analytics_projects` | `list/2`, `list/3` |
+| `anthropic_client_beta_organization_analytics_skills` | `list/2`, `list/3` |
+| `anthropic_client_beta_organization_analytics_summaries` | `list/2`, `list/3` |
+| `anthropic_client_beta_organization_analytics_usage` | `list/2`, `list/3` |
+| `anthropic_client_beta_organization_analytics_usage_report` | `list/2`, `list/3` |
+| `anthropic_client_beta_organization_analytics_user_cost_report` | `list/2`, `list/3` |
+| `anthropic_client_beta_organization_analytics_user_usage_report` | `list/2`, `list/3` |
+| `anthropic_client_beta_organization_analytics_users` | `list/2`, `list/3` |
+| `anthropic_client_beta_organization_api_keys` | `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_organization_claude_code_managed_settings_configuration` | `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_organization_claude_code_managed_settings_rbac_group_default` | `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_organization_claude_code_managed_settings_rbac_groups` | `delete/2`, `delete/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `set/2`, `set/3` |
+| `anthropic_client_beta_organization_claude_tag_bundles` | `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_organization_claude_tag_bundles_targets` | `delete/2`, `delete/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `create/2`, `create/3` |
+| `anthropic_client_beta_organization_claude_tag_slack_channels` | `create/2`, `create/3`, `delete/2`, `delete/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_organization_claude_tag_slack_workspaces` | `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_organization_compliance_settings` | `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_organization_external_keys` | `delete/2`, `delete/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `validate/2`, `validate/3`, `create/2`, `create/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_organization_external_storage` | `activate/2`, `activate/3`, `create/2`, `create/3`, `delete/2`, `delete/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_organization_federation_issuers` | `archive/2`, `archive/3`, `create/2`, `create/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_organization_federation_rules` | `archive/2`, `archive/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `create/2`, `create/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_organization_federation_rules_workspaces` | `add/2`, `add/3`, `list/2`, `list/3`, `remove/2`, `remove/3` |
+| `anthropic_client_beta_organization_invites` | `create/2`, `create/3`, `delete/2`, `delete/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3` |
+| `anthropic_client_beta_organization_plugin_marketplaces` | `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3`, `validate_repository/2`, `validate_repository/3`, `validate_archive/2`, `validate_archive/3` |
+| `anthropic_client_beta_organization_plugins` | `delete/2`, `delete/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3`, `create/2`, `create/3` |
+| `anthropic_client_beta_organization_plugins_installation_settings` | `list/2`, `list/3`, `remove/2`, `remove/3`, `set/2`, `set/3` |
+| `anthropic_client_beta_organization_plugins_shares` | `list/2`, `list/3` |
+| `anthropic_client_beta_organization_plugins_versions` | `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `create/2`, `create/3`, `download/2`, `download/3` |
+| `anthropic_client_beta_organization_providers_google_projects_data_controls` | `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_organization_rate_limits` | `list/2`, `list/3` |
+| `anthropic_client_beta_organization_rbac_groups` | `create/2`, `create/3`, `delete/2`, `delete/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_organization_rbac_groups_members` | `add/2`, `add/3`, `list/2`, `list/3`, `remove/2`, `remove/3` |
+| `anthropic_client_beta_organization_rbac_roles` | `list/2`, `list/3`, `retrieve/2`, `retrieve/3` |
+| `anthropic_client_beta_organization_rbac_roles_permissions` | `list/2`, `list/3` |
+| `anthropic_client_beta_organization_service_accounts` | `archive/2`, `archive/3`, `create/2`, `create/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_organization_service_accounts_workspaces` | `add/2`, `add/3`, `list/2`, `list/3`, `remove/2`, `remove/3` |
+| `anthropic_client_beta_organization_spend_limits` | `delete/2`, `delete/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `set/2`, `set/3` |
+| `anthropic_client_beta_organization_spend_limits_effective` | `list/2`, `list/3` |
+| `anthropic_client_beta_organization_spend_limits_increase_requests` | `approve/2`, `approve/3`, `deny/2`, `deny/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3` |
+| `anthropic_client_beta_organization_telemetry_destinations` | `create/2`, `create/3`, `delete/2`, `delete/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `test/2`, `test/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_organization_telemetry_destinations_workspaces` | `add/2`, `add/3`, `list/2`, `list/3`, `remove/2`, `remove/3` |
+| `anthropic_client_beta_organization_users` | `list/2`, `list/3`, `remove/2`, `remove/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3`, `sign_out/2`, `sign_out/3` |
+| `anthropic_client_beta_organization_webhooks` | `create/2`, `create/3`, `delete/2`, `delete/3`, `list/2`, `list/3`, `regenerate_signing_secret/2`, `regenerate_signing_secret/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_organization_workspaces` | `archive/2`, `archive/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `create/2`, `create/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_organization_workspaces_members` | `add/2`, `add/3`, `list/2`, `list/3`, `remove/2`, `remove/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_organization_workspaces_rate_limits` | `list/2`, `list/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_organization_workspaces_service_accounts` | `add/2`, `add/3`, `list/2`, `list/3`, `remove/2`, `remove/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_sessions` | `archive/2`, `archive/3`, `create/2`, `create/3`, `delete/2`, `delete/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_sessions_events` | `list/2`, `list/3`, `send/2`, `send/3`, `stream/2`, `stream/3`, `tool_runner/2`, `tool_runner/3` |
+| `anthropic_client_beta_sessions_resources` | `add/2`, `add/3`, `delete/2`, `delete/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_sessions_threads` | `archive/2`, `archive/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3` |
+| `anthropic_client_beta_sessions_threads_events` | `list/2`, `list/3`, `stream/2`, `stream/3` |
+| `anthropic_client_beta_skills` | `create/2`, `create/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `delete/2`, `delete/3` |
+| `anthropic_client_beta_skills_versions` | `create/2`, `create/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `delete/2`, `delete/3`, `download/2`, `download/3` |
+| `anthropic_client_beta_tunnels` | `archive/2`, `archive/3`, `create/2`, `create/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `reveal_token/2`, `reveal_token/3`, `rotate_token/2`, `rotate_token/3` |
+| `anthropic_client_beta_tunnels_certificates` | `archive/2`, `archive/3`, `create/2`, `create/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3` |
+| `anthropic_client_beta_user_profiles` | `create/2`, `create/3`, `update/2`, `update/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `delete/2`, `delete/3`, `create_enrollment_url/2`, `create_enrollment_url/3` |
+| `anthropic_client_beta_user_profiles_action_urls` | `create/2`, `create/3` |
+| `anthropic_client_beta_user_profiles_eligibility_lists` | `download/2`, `download/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3` |
+| `anthropic_client_beta_user_profiles_providers_google_data_controls` | `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_vaults` | `archive/2`, `archive/3`, `create/2`, `create/3`, `delete/2`, `delete/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_vaults_credentials` | `archive/2`, `archive/3`, `create/2`, `create/3`, `delete/2`, `delete/3`, `list/2`, `list/3`, `mcp_oauth_validate/2`, `mcp_oauth_validate/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_beta_webhooks` | `parse_unverified/1`, `unwrap/3`, `unwrap/4`, `unwrap_at/4` |
+| `anthropic_client_files` | `list/2`, `list/3`, `retrieve_metadata/2`, `retrieve_metadata/3`, `delete/2`, `delete/3`, `download/2`, `download/3`, `upload/2`, `upload/3`, `list_resource/4`, `download_resource/4`, `download_target/3`, `file_request/4`, `upload_resource/4` |
+| `anthropic_client_messages` | `create/2`, `create/3`, `count_tokens/2`, `count_tokens/3`, `parse/2`, `parse/3`, `stream/2`, `stream/3`, `invoke_beta/4` |
+| `anthropic_client_messages_batches` | `create/2`, `retrieve/2`, `list/1`, `list/2`, `delete/2`, `cancel/2`, `results/2`, `create/3`, `retrieve/3`, `list/3`, `delete/3`, `cancel/3`, `results/3`, `create_resource/4`, `list_resource/4`, `member_resource/4`, `results_resource/4` |
+| `anthropic_client_models` | `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `list_resource/4`, `retrieve_resource/4` |
+| `anthropic_client_organization` | `retrieve/2`, `retrieve/3`, `retrieve_resource/4` |
+| `anthropic_client_organization_analytics_apps_chat_projects` | `list/2`, `list/3`, `list_resource/4` |
+| `anthropic_client_organization_analytics_artifacts` | `list/2`, `list/3`, `list_resource/4` |
+| `anthropic_client_organization_analytics_connectors` | `list/2`, `list/3`, `list_resource/4` |
+| `anthropic_client_organization_analytics_plugins` | `list/2`, `list/3`, `list_resource/4` |
+| `anthropic_client_organization_analytics_skills` | `list/2`, `list/3`, `list_resource/4` |
+| `anthropic_client_organization_analytics_summaries` | `list/2`, `list/3`, `list_resource/4` |
+| `anthropic_client_organization_analytics_users` | `list/2`, `list/3`, `list_resource/4` |
+| `anthropic_client_organization_api_keys` | `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3`, `list_resource/4`, `retrieve_resource/4`, `update_resource/4` |
+| `anthropic_client_organization_compliance_settings` | `retrieve/2`, `retrieve/3`, `update/2`, `update/3`, `retrieve_resource/4`, `update_resource/4` |
+| `anthropic_client_organization_external_keys` | `delete_resource/4`, `list_resource/4`, `retrieve_resource/4`, `validate_resource/4`, `create/2`, `create/3`, `delete/2`, `delete/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3`, `validate/2`, `validate/3` |
+| `anthropic_client_organization_federation_issuers` | `archive_resource/4`, `create_resource/4`, `list_resource/4`, `retrieve_resource/4`, `update_resource/4`, `archive/2`, `archive/3`, `create/2`, `create/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_organization_federation_rules` | `archive_resource/4`, `list_resource/4`, `retrieve_resource/4`, `archive/2`, `archive/3`, `create/2`, `create/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_organization_federation_rules_workspaces` | `add_resource/4`, `list_resource/4`, `remove_resource/4`, `add/2`, `add/3`, `list/2`, `list/3`, `remove/2`, `remove/3` |
+| `anthropic_client_organization_invites` | `create/2`, `create/3`, `delete/2`, `delete/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `create_resource/4`, `list_resource/4`, `member/4` |
+| `anthropic_client_organization_rate_limits` | `list/2`, `list/3`, `list_resource/4` |
+| `anthropic_client_organization_rbac_groups` | `create_resource/4`, `delete_resource/4`, `list_resource/4`, `retrieve_resource/4`, `update_resource/4`, `create/2`, `create/3`, `delete/2`, `delete/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_organization_rbac_groups_members` | `add_resource/4`, `list_resource/4`, `remove_resource/4`, `add/2`, `add/3`, `list/2`, `list/3`, `remove/2`, `remove/3` |
+| `anthropic_client_organization_rbac_roles` | `list_resource/4`, `retrieve_resource/4`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3` |
+| `anthropic_client_organization_rbac_roles_permissions` | `list_resource/4`, `list/2`, `list/3` |
+| `anthropic_client_organization_service_accounts` | `archive_resource/4`, `create_resource/4`, `list_resource/4`, `retrieve_resource/4`, `update_resource/4`, `archive/2`, `archive/3`, `create/2`, `create/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_organization_service_accounts_workspaces` | `add_resource/4`, `list_resource/4`, `remove_resource/4`, `add/2`, `add/3`, `list/2`, `list/3`, `remove/2`, `remove/3` |
+| `anthropic_client_organization_spend_limits_effective` | `list_resource/4`, `list/2`, `list/3` |
+| `anthropic_client_organization_spend_limits_increase_requests` | `approve_resource/4`, `deny_resource/4`, `list_resource/4`, `retrieve_resource/4`, `approve/2`, `approve/3`, `deny/2`, `deny/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3` |
+| `anthropic_client_organization_users` | `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3`, `remove/2`, `remove/3`, `list_resource/4`, `update_resource/4`, `member/5` |
+| `anthropic_client_organization_workspaces` | `archive/2`, `archive/3`, `create/2`, `create/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3`, `list_resource/4`, `lookup_resource/4` |
+| `anthropic_client_organization_workspaces_members` | `add_resource/4`, `list_resource/4`, `remove_resource/4`, `retrieve_resource/4`, `update_resource/4`, `add/2`, `add/3`, `list/2`, `list/3`, `remove/2`, `remove/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_organization_workspaces_rate_limits` | `list/2`, `list/3`, `update/2`, `update/3`, `list_resource/4`, `update_resource/4` |
+| `anthropic_client_organization_workspaces_service_accounts` | `add_resource/4`, `list_resource/4`, `remove_resource/4`, `retrieve_resource/4`, `update_resource/4`, `add/2`, `add/3`, `list/2`, `list/3`, `remove/2`, `remove/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3` |
+| `anthropic_client_skills` | `create/2`, `create/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `delete/2`, `delete/3`, `create_resource/4`, `list_resource/4`, `member/4`, `upload_skill/5` |
+| `anthropic_client_skills_versions` | `create/2`, `create/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `delete/2`, `delete/3`, `create_resource/4`, `list_resource/4`, `member/4` |
+| `anthropic_client_user_profiles` | `create/2`, `create/3`, `list/2`, `list/3`, `retrieve/2`, `retrieve/3`, `update/2`, `update/3`, `delete/2`, `delete/3` |
+| `anthropic_client_user_profiles_action_urls` | `create/2`, `create/3` |
+| `anthropic_resource_request` | `build/4`, `deadline/2`, `remaining/2`, `normalize/1`, `with_betas/2`, `dispatch/5`, `query_fields/2`, `form_parts/1`, `member/5`, `list_endpoint/4`, `with_endpoint/4`, `request_endpoint/4`, `with_betas/3`, `sse_endpoint/4` |
+
 ## Limitations
 
 | Area | Current scope |
@@ -1823,3 +1954,10 @@ Final accessors use the [typed stream terminal cache](#rules-for-every-stream).
 | Local Bash | Uses the BEAM user's permissions. There is no sandbox. Confirmed close covers the owned Bash process. Descendants can outlive it. |
 | Skill archives | ZIP32, TAR and TAR.GZ are supported. TAR.BZ2, TAR.XZ and ZIP64 are unsupported. Existing destinations remain intact on collision. |
 | Structured output | Local projection uses built-in descriptors. User JSON Schema can be sent to the API through `output_config`. |
+
+## Related documentation
+
+- [Claude API documentation](https://platform.claude.com/docs/en/api/messages)
+- [Claude API errors](https://platform.claude.com/docs/en/api/errors)
+- [Thematic documentation](README.md)
+- [Runnable examples](../examples/README.md)

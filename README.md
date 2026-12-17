@@ -4,11 +4,12 @@ The Anthropic SDK for Erlang provides access to the [Claude API](https://docs.an
 
 ## Documentation
 
-- [API reference](docs/API.md) for supported operations, options, and limitations
+- Full SDK documentation with built-in search at [https://scalicon.github.io/anthropic-erlang/sdk/latest/](https://scalicon.github.io/anthropic-erlang/sdk/latest)
+- [Documentation](docs/README.md) and [API reference](docs/API.md)
 - [Runnable examples](examples/README.md)
 - [Python to Erlang API mapping](docs/PYTHON-ERLANG-API-MAPPING.md)
 
-The SDK does not follow [HTTP redirects](docs/API.md#redirects). [Session Skills setup](docs/API.md#local-workspace-file-tools) supports ZIP, TAR, and TAR.GZ archives.
+The SDK does not follow [HTTP redirects](docs/reference/errors.md#redirects). [Session Skills setup](docs/skills/api.md#session-skill-installation) supports ZIP, TAR, and TAR.GZ archives.
 
 ## Installation
 
@@ -18,7 +19,7 @@ For rebar3, add the dependency to `rebar.config`:
 
 ```erlang
 {deps, [
-    {anthropic, "0.1.0", {pkg, anthropic_sdk_erlang}}
+    {anthropic, {pkg, anthropic_sdk_erlang}}
 ]}.
 ```
 
@@ -71,7 +72,7 @@ Example output
 ok
 ```
 
-In production, handle errors and ensure the Client closes even when a request fails. See [Client options and lifecycle](docs/API.md#anthropic_clientnew1).
+In production, handle errors and ensure the Client closes even when a request fails. See [Client options and lifecycle](docs/reference/client.md#client-lifetime-and-extensions).
 
 ## Requirements
 
