@@ -14,7 +14,7 @@ This SDK reads the environment variable directly. For other credential sources, 
 
 ## Install the SDK
 
-Add the dependency to your project's `rebar.config`. These instructions apply once the Hex package is published.
+Add the dependency to your project's `rebar.config`.
 
 ```erlang
 {deps, [
@@ -22,7 +22,7 @@ Add the dependency to your project's `rebar.config`. These instructions apply on
 ]}.
 ```
 
-The Hex package name is `anthropic_sdk_erlang` and the OTP application name is `anthropic`. Installation from Hex has not been verified before publication.
+The Hex package is [`anthropic_sdk_erlang`](https://hex.pm/packages/anthropic_sdk_erlang). The OTP application is `anthropic`.
 
 ## Setup
 

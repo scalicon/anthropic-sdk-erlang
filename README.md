@@ -19,7 +19,7 @@ The SDK does not follow [HTTP redirects](docs/reference/errors.md#redirects). [S
 
 ## Installation
 
-These instructions are for the upcoming `0.1.0` release. The Hex package `anthropic_sdk_erlang` has yet to be published. The OTP application is `anthropic`.
+The Hex package is [`anthropic_sdk_erlang`](https://hex.pm/packages/anthropic_sdk_erlang); the OTP application is `anthropic`.
 
 For rebar3, add the dependency to `rebar.config`:
 
