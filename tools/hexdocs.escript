@@ -418,6 +418,15 @@ verify_sidebar(Guides, Pages, #{<<"extras">> := Extras, <<"modules">> := Modules
     Ids = [maps:get(<<"id">>, Entry) || Entry <- Extras],
     Expected = [<<"api-reference">> | [Slug || {_, #{filename := Slug}} <- Guides]],
     require(Ids =:= Expected, "Incorrect HexDocs sidebar guide order"),
+    require(
+        lists:any(
+            fun(#{<<"id">> := Id, <<"title">> := Title, <<"group">> := Group}) ->
+                {Id, Title, Group} =:= {<<"release-notes">>, <<"Release notes">>, <<"Project">>}
+            end,
+            Extras
+        ),
+        "Missing Release notes in the HexDocs Project group"
+    ),
     ExpectedTitles = [<<"SDK API reference">>, <<"Python → Erlang mapping"/utf8>>],
     require(
         [maps:get(<<"title">>, Entry) || Entry <- lists:nthtail(length(Extras) - 2, Extras)] =:=

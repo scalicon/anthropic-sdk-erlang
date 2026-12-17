@@ -9,8 +9,9 @@ The Anthropic SDK for Erlang provides access to the [Claude API](https://docs.an
 
 ## Documentation
 
-- Full SDK documentation with built-in search at [https://scalicon.github.io/anthropic-erlang/sdk/latest/](https://scalicon.github.io/anthropic-erlang/sdk/latest)
-- [Documentation](docs/README.md) and [API reference](docs/API.md)
+- Full SDK documentation with built-in search at [https://scalicon.github.io/anthropic-erlang/sdk/latest/](https://scalicon.github.io/anthropic-erlang/sdk/latest/)
+- [HexDocs](https://hexdocs.pm/anthropic_sdk_erlang/) — generated module, function and type reference.
+- [Documentation](docs/README.md), [API reference](docs/API.md) and [Release notes](docs/RELEASE_NOTES.md)
 - [Runnable examples](examples/README.md)
 - [Python to Erlang API mapping](docs/PYTHON-ERLANG-API-MAPPING.md)
 

@@ -2,6 +2,8 @@
 
 Start with the [Quickstart](first-steps/quickstart.md). Use the [API reference](API.md) for native SDK contracts, the [Python mapping](PYTHON-ERLANG-API-MAPPING.md) for pinned source definitions, and the [runnable examples](../examples/README.md) for complete scenarios.
 
+[HexDocs](https://hexdocs.pm/anthropic_sdk_erlang/) provides the generated module, function and type reference. [Guides](https://scalicon.github.io/anthropic-erlang/sdk/latest/) contains the topic guides. See [Release notes](RELEASE_NOTES.md) for the 0.1.0 release.
+
 ## First steps
 
 - [Quickstart](first-steps/quickstart.md)
