@@ -36,6 +36,7 @@ jobs:
       run:
         shell: bash
     env:
+      ERL_FLAGS: "+fnu"
       RELEASE_TAG: ${{ github.ref_name }}
     steps:
       - name: Checkout
