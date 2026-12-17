@@ -33,3 +33,30 @@ jobs:
           find examples -type f -name '*.erl' -exec erlc -Werror -o /tmp {} +
           escript tools/test_inventory.escript
           escript tools/test_http_comparison.escript
+
+  docs:
+    runs-on: ubuntu-latest
+    container:
+      image: erlang:28
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Build and check HexDocs
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          escript tools/hexdocs.escript prepare
+          rebar3 hex build docs
+          escript tools/hexdocs.escript check
+          escript tools/hexdocs.escript test-checker
+
+      - name: Save documentation preview
+        uses: actions/upload-artifact@v7
+        with:
+          name: hexdocs-preview
+          if-no-files-found: error
+          path: |
+            doc/
+            _build/default/lib/anthropic/hex/*-docs.tar

@@ -1,0 +1,57 @@
+name: Bug report
+description: Report a reproducible problem with the Anthropic SDK for Erlang.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues before submitting a report.
+        Remove API keys, authorization headers, webhook secrets and private data from all examples and logs.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include a minimal Erlang example and the relevant client options. Use placeholders for secrets.
+      placeholder: |
+        1. Configure the client with ...
+        2. Call ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: input
+    id: sdk_version
+    attributes:
+      label: SDK version or commit
+      placeholder: Release version or full commit SHA
+    validations:
+      required: true
+  - type: input
+    id: otp_version
+    attributes:
+      label: Erlang/OTP version
+      placeholder: Include the full version if available
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Operating system and environment
+      placeholder: OS, architecture, rebar3 version and relevant proxy/provider configuration
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Error and diagnostic details
+      description: Include the error result, stack trace, HTTP status and request ID when available. Redact sensitive data.
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Include related issues, documentation or a known working SDK version, if relevant.

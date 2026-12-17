@@ -16,5 +16,13 @@
     {env, []},
     {modules, []},
     {licenses, ["Apache-2.0"]},
-    {links, []}
+    {pkg_name, "anthropic_sdk_erlang"},
+    {build_tools, ["rebar3"]},
+    {links, [
+        {"GitHub", "https://github.com/scalicon/anthropic-sdk-erlang"},
+        {"Documentation", "https://scalicon.github.io/anthropic-erlang/sdk/latest/"},
+        {"API Reference", "https://github.com/scalicon/anthropic-sdk-erlang/blob/main/docs/API.md"},
+        {"Examples", "https://github.com/scalicon/anthropic-sdk-erlang/tree/main/examples"},
+        {"Issues", "https://github.com/scalicon/anthropic-sdk-erlang/issues"}
+    ]}
 ]}.

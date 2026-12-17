@@ -82,3 +82,17 @@ $ escript tools/test_http_comparison.escript
 ```
 
 The workflow runs these checks on OTP 27, 28 and 29.
+
+## Build the HexDocs preview
+
+The SDK builds and runs with Erlang/OTP and rebar3. A separate Elixir installation is unnecessary. The HexDocs tooling uses Erlang/OTP and takes no additional language runtime.
+
+Run these commands from the repository root.
+
+```sh
+escript tools/hexdocs.escript prepare
+rebar3 hex build docs
+escript tools/hexdocs.escript check
+```
+
+Open `doc/index.html` for the HTML preview. The build also writes the `*-docs.tar` archive under `_build/default/lib/anthropic/hex/`.

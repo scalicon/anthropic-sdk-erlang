@@ -1,5 +1,10 @@
 # Anthropic SDK for Erlang
 
+[![CI](https://github.com/scalicon/anthropic-sdk-erlang/actions/workflows/ci.yml/badge.svg)](https://github.com/scalicon/anthropic-sdk-erlang/actions/workflows/ci.yml)
+[![Hex Docs](https://img.shields.io/badge/Hex-Docs-green)](https://hexdocs.pm/anthropic_sdk_erlang/)
+[![Guides](https://img.shields.io/badge/Guides-blue)](https://scalicon.github.io/anthropic-erlang/sdk/latest/)
+[![Hex.pm](https://img.shields.io/badge/Hex.pm-anthropic__sdk__erlang-purple)](https://hex.pm/packages/anthropic_sdk_erlang)
+
 The Anthropic SDK for Erlang provides access to the [Claude API](https://docs.anthropic.com/en/api/) from Erlang applications.
 
 ## Documentation

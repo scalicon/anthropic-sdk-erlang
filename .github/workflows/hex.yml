@@ -1,0 +1,116 @@
+name: Publish to hex.pm
+
+on:
+  push:
+    tags: ['*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hex-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-tag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate release tag
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # The trigger is a glob; accept only stable MAJOR.MINOR.PATCH tags.
+          if [[ ! "$RELEASE_TAG" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo '::error::Expected a release tag such as 0.1.0, without v or leading zeroes.'
+            exit 1
+          fi
+
+  publish:
+    needs: release-tag
+    runs-on: ubuntu-latest
+    environment: release
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Erlang and rebar3
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
+        with:
+          otp-version: '28'
+          rebar3-version: '3.27.1'
+
+      - name: Verify Git history and tagged commit
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse --is-shallow-repository)" = false
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse --verify "refs/tags/${RELEASE_TAG}^{commit}")" = "$GITHUB_SHA"
+          git log -1 --format='%H %s'
+
+      - name: Build package
+        run: rebar3 hex build package
+
+      - name: Verify actual archive metadata
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          Archives=(_build/default/lib/anthropic/hex/*.tar)
+          if [[ ${#Archives[@]} -ne 1 ]]; then
+            echo '::error::Expected exactly one anthropic_sdk_erlang package archive.'
+            exit 1
+          fi
+          export PACKAGE_METADATA="$RUNNER_TEMP/hex-metadata.config"
+          tar -xOf "${Archives[0]}" metadata.config > "$PACKAGE_METADATA"
+          erl -noshell -eval '
+            {ok, Terms} = file:consult(os:getenv("PACKAGE_METADATA")),
+            Metadata = maps:from_list(Terms),
+            <<"anthropic_sdk_erlang">> = maps:get(<<"name">>, Metadata),
+            <<"anthropic">> = maps:get(<<"app">>, Metadata),
+            ReleaseTag = list_to_binary(os:getenv("RELEASE_TAG")),
+            ReleaseTag = maps:get(<<"version">>, Metadata),
+            io:format("Verified anthropic_sdk_erlang (~s), application anthropic~n", [ReleaseTag]),
+            halt().'
+
+      - name: Build and verify documentation archive
+        run: |
+          set -euo pipefail
+          escript tools/hexdocs.escript prepare
+          rebar3 hex build docs
+          escript tools/hexdocs.escript check
+          archive="_build/default/lib/anthropic/hex/anthropic_sdk_erlang-${RELEASE_TAG}-docs.tar"
+          tar -tf "$archive" > "$RUNNER_TEMP/hex-docs-files.txt"
+          grep -Fxq index.html "$RUNNER_TEMP/hex-docs-files.txt"
+          grep -Fxq documentation.html "$RUNNER_TEMP/hex-docs-files.txt"
+          grep -Fxq api-reference.html "$RUNNER_TEMP/hex-docs-files.txt"
+          grep -Fxq anthropic_client.html "$RUNNER_TEMP/hex-docs-files.txt"
+          grep -Fq "/blob/${RELEASE_TAG}/src/client/anthropic_client.erl" doc/anthropic_client.html
+
+      - name: Publish package and documentation to public hex.pm
+        env:
+          HEX_API_KEY: ${{ secrets.HEX_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${HEX_API_KEY:-}" ]]; then
+            echo '::error::HEX_API_KEY is required.'
+            exit 1
+          fi
+          rebar3 hex publish -r hexpm --doc-dir doc --yes --wait
+
+      - name: Record publish command outcome
+        run: |
+          {
+            echo '### Hex publish command completed'
+            echo 'With --wait, a staged release must be approved before this step succeeds.'
+            echo 'A package owner must approve staged releases on hex.pm with 2FA within the job timeout.'
+          } >> "$GITHUB_STEP_SUMMARY"
